@@ -13,6 +13,47 @@ preserved upstream history.
 Releases before 0.2.1 are only listed on the
 [GitHub releases page](https://github.com/juananzzz/resonus/releases).
 
+## [0.8.16.1] - 2027-01-02
+
+Android 正式版 / Stable · ARM64 · versionCode `253`
+
+本版将 252 的功能带入稳定更新通道。已安装 252 的用户可直接覆盖安装，无需卸载。跨多个版本升级前，建议先备份个人设置和本地资料。
+
+This release brings build 252 to the stable channel. Install it over the existing app. Back up settings and local data before upgrading from older releases.
+
+> 为兼容已有安装，GitHub 版沿用公开的测试签名。签名本身无法确认来源，请只从 [RenaSongs 官方发布页](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.16.1) 下载并核对 SHA-256。
+>
+> For compatibility, this APK uses the existing public test key. The signature alone cannot prove origin. Download only from this repository and verify the SHA-256 below.
+
+### Added
+
+- 可在「设置 → 首页与浏览 → 首页按钮」开关或排序云朵、队列、搜索、历史和设置。隐藏齿轮后点首页标题即可进入设置。
+- Show, hide or reorder the five Home buttons. Tap the Home title to open Settings when the gear is hidden.
+- 首页、播放器和歌词布局支持实时预览。曲库工具支持重复歌曲试听、元数据规则和分类备份恢复。
+- Preview Home, player and lyrics layouts. Compare duplicate tracks, manage metadata rules and restore selected backup categories.
+
+### Changed
+
+- 玻璃菜单展开与收回时减少重复裁剪和纹理上传，保留玻璃材质和图标回弹。
+- Glass menus reuse textures and reduce redundant clipping while keeping the existing finish and icon bounce.
+- 默认仅检查正式版。可在「版本与更新」中选择同时接收预发布版。
+- Update checks default to stable releases. Opt in to previews under Version & updates.
+
+### Fixed
+
+- 首页「最新节目」会刷新过期的播客订阅。重启后保留修正的歌单曲目数，下载续传前会先核对文件版本。
+- Home refreshes stale podcast subscriptions. Corrected playlist counts persist across restarts, and downloads check the file version before resuming.
+
+### Validation
+
+2,847 项自动化测试通过。Android 15 模拟器分别从 132、252 覆盖升级至 253，测试账号均保留，252 的首页按钮偏好也保留。253 与三星实测的 252 使用相同的 Hermes 应用脚本，253 未另做三星实测。
+
+All 2,847 automated tests passed. In-place upgrades from 132 and 252 on an Android 15 emulator retained the test profile and the Home button preferences configured in 252. The Hermes bundle matches the Samsung-tested build 252. Build 253 was tested on the emulator only.
+
+本版选择性适配 Resonus 0.8.16，独立 Jam 实验包未包含在内。
+
+Includes selected changes from Resonus 0.8.16. The separate Jam experiment is excluded.
+
 ## [0.8.16.1-preview.25] - 2027-01-02
 
 Android 预发布 / Android preview · ARM64 · versionCode `252`

@@ -14,21 +14,23 @@ RenaSongs（原名 Resonus Glass）基于 [juananzzz/resonus](https://github.com
 
 ## 安装
 
-从 [本仓库最新 Release](https://github.com/zskruc/RenaSongs/releases/latest) 下载 **RenaSongs APK**。当前正式版为 `0.8.5.1`，APK 为 `Resonus-Glass-v0.8.5.1-arm64-v8a.apk`，适用于 ARM64 Android 设备。原项目 Releases 中的 APK 是原版 Resonus，不包含本分支的改动。
+下载 **[RenaSongs 0.8.16.1（253）正式版 APK](https://github.com/zskruc/RenaSongs/releases/download/v0.8.16.1/RenaSongs-v0.8.16.1-code253-arm64-v8a.apk)**，适用于 ARM64 Android 设备。可从 252 预发布版或上一正式版直接覆盖安装，无需卸载。[查看发布说明与校验值](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.16.1)
+
+> 为兼容已有安装，GitHub 版沿用历史公开测试签名。仅凭签名无法确认安装包来源，请只从本仓库下载并核对发布页的 SHA-256。
 
 此前发布的安装包仍可能显示旧名称 Resonus Glass；RenaSongs 名称与图标随新版安装包生效，历史附件文件名保留不变。
 
-最新预发布版 **[RenaSongs 0.8.16.1-preview.25](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.16.1-preview.25)**（Android 更新编号 `252`）支持在 **设置 → 首页与浏览 → 首页按钮** 中开关和排序全部五个顶栏图标。隐藏齿轮后，点首页标题即可打开设置。
+在 **设置 → 首页与浏览 → 首页按钮** 中，可以独立开关和拖动排序全部五个顶栏图标。隐藏齿轮后，点首页标题即可打开设置。
 
 Android 13 及以上支持原生折射和定向高光；Android 12 使用 GPU 模糊；更早版本使用界面回退效果。实际效果与流畅度取决于设备和系统状态。
 
 构建时启用 `RESONUS_GLASS_PREVIEW=1`，应用名为 **RenaSongs**，Android 包名为 `com.zskruc.resonus.glasspreview`，可与原版并存。两者的登录和离线资料互相独立。更名保留已有包名、深链接与数据目录；覆盖更新已有 Glass 安装时，包名和签名必须一致；请勿通过卸载来解决签名不一致，否则会丢失应用内资料。
 
-252 版的 **设置 → 版本与更新 → 更新通道** 默认只检查稳定版。选择 **稳定版和测试版** 即可检查本仓库已发布的预览版本。安装前会校验 APK 摘要和签名证书。
+**设置 → 版本与更新 → 更新通道** 默认只检查稳定版。选择 **稳定版和测试版** 即可检查本仓库已发布的预览版本。安装前会校验 APK 摘要和签名证书。
 
 需要自行验证时，可进入 **Actions → Glass ARM64 test APK → Run workflow** 手动构建测试 APK。每次任务使用随机生成的一次性测试签名，不能覆盖当前手机上已有的 Glass 安装，也不能保证与前一次 CI 构建互相覆盖；请使用独立测试设备或模拟器。正式下载以 Releases 中明确标注的安装包为准。
 
-当前正式版 **[0.8.5.1](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.5.1)** 已整合艺人上滑、保留页面图片资源与遮罩生命周期修复。三星已完成连续详情跳转、滚动和旧页返回检查；具体范围与内存限制见[本版说明](./docs/RELEASE-0.8.5.1.md)。
+此前的正式版 **[0.8.5.1](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.5.1)** 已整合艺人上滑、保留页面图片资源与遮罩生命周期修复。三星已完成连续详情跳转、滚动和旧页返回检查；具体范围与内存限制见[本版说明](./docs/RELEASE-0.8.5.1.md)。
 
 ## Glass 的主要改动
 
@@ -65,7 +67,8 @@ Android 13 及以上支持原生折射和定向高光；Android 12 使用 GPU �
 
 | 渠道 | 版本 | Android 更新编号 | 获取方式 |
 | --- | --- | --- | --- |
-| 当前预发布 | `0.8.16.1-preview.25` | `252` | [预发布 APK](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.16.1-preview.25) · [改动与验证](./CHANGELOG.md#08161-preview25---2027-01-02) |
+| 当前正式版 | `0.8.16.1` | `253` | [Release 与 APK](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.16.1) · [改动与验证](./CHANGELOG.md#08161---2027-01-02) |
+| 先前预发布 | `0.8.16.1-preview.25` | `252` | [预发布 APK](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.16.1-preview.25) · [改动与验证](./CHANGELOG.md#08161-preview25---2027-01-02) |
 | 先前预发布 | `0.8.15.1-preview.2` | `226` | [预发布 APK](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.15.1-preview.2) · [改动与验证](./CHANGELOG.md#08151-preview2---2026-12-27) |
 | 先前预发布 | `0.8.11.1-preview.2` | `212` | [预发布 APK](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.11.1-preview.2) |
 | 先前预发布 | `0.8.10.1-preview.3` | `208` | [预发布 APK](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.10.1-preview.3) · [改动与验证](./CHANGELOG.md#08101-preview3---2026-12-10) |
@@ -74,7 +77,7 @@ Android 13 及以上支持原生折射和定向高光；Android 12 使用 GPU �
 | 先前预发布 | `0.8.7.1-preview.6` | `152` | [预发布 APK](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.7.1-preview.6) · [改动与验证](./docs/RELEASE-0.8.7.1-preview.6.md) |
 | 先前预发布 | `0.8.7.1-preview.2` | `148` | [预发布 APK](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.7.1-preview.2) · [改动与验证](./docs/RELEASE-0.8.7.1-preview.2.md) |
 | 先前预发布 | `0.8.5.2-preview.14` | `146` | [预发布 APK](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.5.2-preview.14) · [改动与验证](./docs/RELEASE-0.8.5.2-preview.14.md) |
-| 正式版 | `0.8.5.1` | `132` | [Release 与 APK](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.5.1) · [改动与验证](./docs/RELEASE-0.8.5.1.md) |
+| 先前正式版 | `0.8.5.1` | `132` | [Release 与 APK](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.5.1) · [改动与验证](./docs/RELEASE-0.8.5.1.md) |
 | 测试预发布 | `0.8.5.1-preview.6` | `128` | [Release 与 APK](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.5.1-preview.6) · [改动与验证](./docs/ALBUM-ARTIST-PREVIEW-6.md) |
 
 先前 `0.8.7.1-preview.2` 汇总 `147–148` 的选择性适配：扩展已下载浏览、分类排序／隐藏、歌单自动保存、播客收藏／续播／下载及排序、有声书章节进度、倍速记忆、歌词断词、播放器取消和弹窗关闭修复。三星基本检查及自动测试范围见[发布说明](./docs/RELEASE-0.8.7.1-preview.2.md)。
@@ -111,7 +114,7 @@ Android 13 及以上支持原生折射和定向高光；Android 12 使用 GPU �
 
 `.27` 新增参考 [Volta](https://github.com/countervolts/Volta) 的 **Apple Music风格**，可在 **设置 → 外观 → 界面风格** 与 **Spotify风格** 之间切换。首页、资料库、艺人和专辑／歌单详情采用可切换的页面布局，保留现有播放器、玻璃参数及用户资料。范围和验证限制见 [双风格预览说明](./docs/VOLTA-UI-PREVIEW.md)。下方早期版本说明保留为开发历史。
 
-当前正式版为 `v0.8.5.1`。各版本 tag 固定对应各自的发布源码，`glass` 分支包含 `0.8.16.1-preview.25` 的改动。播放页结合 [AMLL](https://github.com/amll-dev/applemusic-like-lyrics) 派生的原生控件与 SVG，以及独立实现的封面／歌词界面和网格流动背景。「设置 → 播放器 → 播放器布局」可切回 Resonus 原有布局；下方「播放器背景」仅影响原有布局。控件与 SVG 的 **AGPL-3.0-only** 来源、保留的原有许可证和实现范围见 [第三方声明](./THIRD_PARTY_NOTICES.md#amll-player-controls-and-artwork-background-reference) 与 [预览说明](./docs/AMLL-PLAYER-PREVIEW.md)。
+当前正式版为 `v0.8.16.1`。各版本 tag 固定对应各自的发布源码，`glass` 分支包含 `0.8.16.1` 的改动。播放页结合 [AMLL](https://github.com/amll-dev/applemusic-like-lyrics) 派生的原生控件与 SVG，以及独立实现的封面／歌词界面和网格流动背景。「设置 → 播放器 → 播放器布局」可切回 Resonus 原有布局；下方「播放器背景」仅影响原有布局。控件与 SVG 的 **AGPL-3.0-only** 来源、保留的原有许可证和实现范围见 [第三方声明](./THIRD_PARTY_NOTICES.md#amll-player-controls-and-artwork-background-reference) 与 [预览说明](./docs/AMLL-PLAYER-PREVIEW.md)。
 
 `.15` 保留 `.14` 的五项修改：移除播放／歌词页顶部白条，保留原高度、顶部下拉和封面无障碍关闭；移除随机／循环按钮，仅保留原位置的上一首、播放／暂停、下一首，播放模式仍可在菜单设置；返回时冻结底栏已绘制进度，等来源页面状态恢复就绪后再交接，并保留来源页选中透镜透明度；逐字歌词只预备当前与下一行遮罩，下一行延后 720ms 准备，不改模糊、光学或歌词计时；有完整歌单镜像时先显示保存内容并在后台请求服务器，离线复用元数据避免重复 SQL，本地只查询当前歌单的歌曲 ID。没有缓存的首次打开仍可能等待，不能保证所有歌单立即出现。
 
@@ -184,7 +187,7 @@ bash scripts/build-glass-preview.sh
 
 | 内容 | 链接 |
 | --- | --- |
-| 本次预发布 | [252 版改动与验证](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.16.1-preview.25) |
+| 本次正式版 | [253 版改动与验证](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.16.1) |
 | 版本变化与 APK | [更新日志](./CHANGELOG.md) · [Releases](https://github.com/zskruc/RenaSongs/releases) |
 | 功能与验证范围 | [Glass 说明](./docs/LIQUID-GLASS-PREVIEW.md) |
 | 歌单双布局与七项音乐工具 | [入口、用法、边界与后续建议（中英）](./docs/PLAYLIST-MUSIC-TOOLS-PREVIEW-3.md) |

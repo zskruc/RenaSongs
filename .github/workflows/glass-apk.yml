@@ -54,6 +54,12 @@ jobs:
           echo "RESONUS_KEYSTORE_FILE=$ci_key_file" >> "$GITHUB_ENV"
           echo "RESONUS_KEYSTORE_PASSWORD=$ci_key_password" >> "$GITHUB_ENV"
           echo "RESONUS_KEY_PASSWORD=$ci_key_password" >> "$GITHUB_ENV"
+      - name: Reserve Gradle memory for R8 and Android Lint
+        shell: bash
+        run: |
+          gradle_home="${GRADLE_USER_HOME:-$HOME/.gradle}"
+          mkdir -p "$gradle_home"
+          printf '\n%s\n' 'org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1536m -Dfile.encoding=UTF-8' 'org.gradle.workers.max=2' >> "$gradle_home/gradle.properties"
       - name: Build Glass ARM64 APK
         run: bash scripts/build-glass-preview.sh
       - name: Label test-only build
