@@ -45,6 +45,18 @@ test('partial membership counts unique selected IDs; additions skip duplicates a
   assert.equal(rules.completeTracklist({ songCount: 4 }, ['a', 'b']), false);
 });
 
+test('own playlists allow case differences but preserve accents and read-only flags', async () => {
+  assert.equal(rules.ownsPlaylist({ owner: 'José' }, 'JOSÉ'), true);
+  assert.equal(rules.ownsPlaylist({ owner: 'José' }, 'Jose'), false);
+  assert.equal(rules.canEditTracks({ owner: 'ME', readonly: true }, 'me'), false);
+  assert.equal(rules.canEditTracks({ owner: 'ME' }), false);
+  const h = harness();
+  h.setPlaylist({ owner: 'ME' });
+  assert.equal(h.api.canEditPlaylist(h.snapshot().playlist), true);
+  assert.deepEqual(plain(await h.api.addSongsToPlaylist('p', [song('new')])), ['new']);
+  assert.equal(h.calls.every((call) => call.owner === h.originalAuth), true);
+});
+
 test('edit queue serializes the same playlist, releases failures, and does not block an unrelated playlist', async () => {
   const queue = new rules.PlaylistEditQueue();
   const first = deferred<void>(); const events: string[] = [];

@@ -3,6 +3,7 @@ import { customizationScope as artworkScope } from '@/lib/localCustomizations';
 import { downloadedFiles } from '@/lib/downloadsDb';
 import { completeDownloadedPlaylists } from '@/lib/downloadedPlaylists';
 import { guardDownloadedRead } from '@/lib/downloadedBrowse';
+import { canEditTracks } from '@/lib/playlistMembership';
 /**
  * Unified data layer. Screens use these functions instead of calling the
  * Subsonic API directly. The module automatically decides whether to read
@@ -1672,8 +1673,8 @@ async function flushOutbox(auth: Subsonic.SubsonicAuth, file: string): Promise<v
         if (edit.needsInitialVerification) {
           const fresh = await Subsonic.getPlaylist(auth, id); check();
           const ids = edit.songIds ?? [];
-          if (fresh.playlist.id !== id || fresh.playlist.readonly || (fresh.playlist.name !== edit.createdName && fresh.playlist.name !== edit.name)
-            || (fresh.playlist.owner && fresh.playlist.owner !== auth.username)
+          if (fresh.playlist.id !== id || !canEditTracks(fresh.playlist, auth.username)
+            || (fresh.playlist.name !== edit.createdName && fresh.playlist.name !== edit.name)
             || (fresh.songs.length > 0 && (fresh.songs.length !== ids.length || fresh.songs.some((song, index) => song.id !== ids[index]))))
             throw new Error('The new playlist changed before import');
         }
@@ -2022,8 +2023,7 @@ async function createFreshServerPlaylist(
   if (before.has(id)) throw new Error('The server did not return a new playlist');
   await onCreated?.(id); check();
   const fresh = await Subsonic.getPlaylist(owner, id); check();
-  if (fresh.playlist.id !== id || fresh.playlist.name !== title || fresh.playlist.readonly
-    || (fresh.playlist.owner && fresh.playlist.owner !== owner.username)
+  if (fresh.playlist.id !== id || fresh.playlist.name !== title || !canEditTracks(fresh.playlist, owner.username)
     || fresh.songs.length || (fresh.playlist.songCount ?? 0) !== 0)
     throw new Error('The new playlist changed before import');
   if (ids.length) { await Subsonic.reorderPlaylist(owner, id, ids); check(); }
@@ -2229,7 +2229,7 @@ async function writePlaylistTracklist(id: string, songIds: string[], expectedSon
 
 /** The picker checks editability both before offering a row and on its fresh mutation snapshot. */
 export function canEditPlaylist(playlist: Subsonic.Playlist): boolean {
-  return !playlist.readonly && (!playlist.owner || playlist.owner === useAuthStore.getState().auth?.username);
+  return canEditTracks(playlist, useAuthStore.getState().auth?.username);
 }
 
 function playlistEditContext() {

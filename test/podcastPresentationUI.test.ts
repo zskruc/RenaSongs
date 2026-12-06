@@ -31,7 +31,9 @@ test('the real episode-screen play callback builds the full offline queue, prese
   const mod = execute(`${play.getText(source)}; exports.play = play;`, {}, {
     useCallback: (callback: unknown) => callback,
     current: () => active, profile: 'one', playRequest: { current: 0 },
-    realChannel: { id: 'show', title: 'Show' }, files: { b: 'file:///b', a: 'file:///a' },
+    realChannel: { id: 'show', title: 'Show' }, getPodcastEpisodeFiles: (owner: string) => {
+      assert.equal(owner, 'one'); return { b: 'file:///b', a: 'file:///a' };
+    },
     captureLyricOwner: () => { const owner = epoch; return () => owner === epoch; },
     listEpisodes: async (id: string) => {
       assert.equal(id, 'show'); reads++;

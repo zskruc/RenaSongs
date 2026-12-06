@@ -34,6 +34,17 @@ const isWifi = (network: Network.NetworkState | null) => network?.type === Netwo
 const generations = new Map<string, number>();
 const groups = new Map<string, Map<string, number>>();
 const activeScope = () => hashKey(profileScopeId());
+
+/** Each visible episode follows just its own file, including profile switches. */
+export function usePodcastEpisodeDownloaded(profile: string, episodeId: string | undefined): boolean {
+  const own = hashKey(profile);
+  return usePodcastDownloads((state) => !!episodeId && state.scope === own && !!state.files[episodeId]);
+}
+
+export function getPodcastEpisodeFiles(profile: string): Record<string, string> {
+  const state = usePodcastDownloads.getState();
+  return state.scope === hashKey(profile) ? state.files : {};
+}
 const savedScopes = async () => {
   const scopes = await FileSystem.readDirectoryAsync(Db.podcastDbDir('')).catch(() => [] as string[]);
   const found: string[] = [];
@@ -43,10 +54,11 @@ const savedScopes = async () => {
   }
   return found;
 };
-const invalidate = () => {
+const invalidate = (profile?: string, offlineOnly = false) => {
   void queryClient.invalidateQueries({ queryKey: ['podcastDownloads'] });
   void queryClient.invalidateQueries({ queryKey: ['podcastChannels'] });
-  void queryClient.invalidateQueries({ queryKey: ['podcastLibrary'] });
+  void queryClient.invalidateQueries({ queryKey: profile ? ['podcastLibrary', profile, 'downloaded'] : ['podcastLibrary'] });
+  void queryClient.invalidateQueries({ queryKey: ['podcastNextEpisodes', ...(profile ? [profile] : []), ...(offlineOnly ? [true] : [])] });
 };
 const validAudio = (headers: Record<string, string> | undefined) => {
   const type = Object.entries(headers ?? {}).find(([name]) => name.toLowerCase() === 'content-type')?.[1]?.toLowerCase();
@@ -64,6 +76,7 @@ export const usePodcastDownloads = create<PodcastDownloadsState>((set, get) => (
   },
   async download(channel, episodes, automatic = false) {
     const owner = useAuthStore.getState().auth, own = activeScope();
+    const profile = profileScopeId();
     if (!owner || isManualOffline() || useAuthStore.getState().offline) return;
     if (automatic) {
       // Auto means a new arrival over actual Wi-Fi, never a guess from an old
@@ -114,7 +127,7 @@ export const usePodcastDownloads = create<PodcastDownloadsState>((set, get) => (
           if (existing.exists && (existing.size ?? 0) > 0) {
             const saved = durable;
             set((state) => state.scope === own ? { files: { ...state.files, [episode.id]: saved.uri } } : {});
-            context.progress(saved.bytes, saved.bytes); invalidate(); return;
+            context.progress(saved.bytes, saved.bytes); invalidate(profile, true); return;
           }
           durable = undefined;
         }
@@ -140,7 +153,7 @@ export const usePodcastDownloads = create<PodcastDownloadsState>((set, get) => (
           durable = { uri: final, bytes: info.size };
           check();
           set((state) => state.scope === own ? { files: { ...state.files, [episode.id]: final } } : {});
-          invalidate();
+          invalidate(profile, true);
         } finally {
           release(); await cleanup();
           if (moved && !committed) await FileSystem.deleteAsync(final, { idempotent: true }).catch(() => {});
@@ -157,6 +170,7 @@ export const usePodcastDownloads = create<PodcastDownloadsState>((set, get) => (
   },
   async deleteEpisodes(ids) {
     const own = activeScope(), auth = useAuthStore.getState().auth, epoch = removalEpoch;
+    const profile = profileScopeId();
     const current = () => own === activeScope() && auth === useAuthStore.getState().auth && epoch === removalEpoch;
     // An accepted native move/DB commit may not be abortable. Let this exact
     // entry settle before reading its final recorded path and unlinking it.
@@ -171,7 +185,7 @@ export const usePodcastDownloads = create<PodcastDownloadsState>((set, get) => (
       const files = { ...state.files }; for (const id of ids) delete files[id]; return { files };
     });
     for (const id of ids) if (saved[id]) await FileSystem.deleteAsync(saved[id], { idempotent: true }).catch(() => {});
-    invalidate();
+    invalidate(profile);
     return ids.length;
   },
   async deleteShow(channelId) {
@@ -183,6 +197,7 @@ export const usePodcastDownloads = create<PodcastDownloadsState>((set, get) => (
     if (own === activeScope()) await get().deleteEpisodes([...new Set([...queued, ...saved.ids])]);
   },
   async clearAll(allProfiles = false) {
+    const profile = profileScopeId();
     const own = activeScope(), scopes = allProfiles ? new Set([own, ...await savedScopes()]) : new Set([own]);
     for (const scope of scopes) {
       generations.set(scope, (generations.get(scope) ?? 0) + 1);
@@ -193,7 +208,7 @@ export const usePodcastDownloads = create<PodcastDownloadsState>((set, get) => (
       if (scope !== activeScope()) await Db.closePodcastDb(scope);
     }
     if (scopes.has(activeScope())) set({ files: {} });
-    invalidate();
+    invalidate(allProfiles ? undefined : profile);
   },
   async usageBytes() {
     let bytes = 0;

@@ -461,6 +461,7 @@ export default function RootLayout() {
                 <Stack.Screen name="settings/playlist-exchange" />
                 <Stack.Screen name="settings/playback" />
                 <Stack.Screen name="settings/player" />
+                <Stack.Screen name="settings/customize-player" />
                 <Stack.Screen name="settings/lyrics-tools" />
                 <Stack.Screen name="settings/lyric-sources" />
                 <Stack.Screen name="settings/long-audio" />

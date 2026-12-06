@@ -345,6 +345,25 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "anchor": "Stop after current chapter"
   },
   {
+    "id": "/settings/customize-player",
+    "route": "/settings/customize-player",
+    "title": "Customize player",
+    "chinese": "自定义播放器",
+    "section": "Customize player",
+    "breadcrumbs": [
+      "Player & lyrics",
+      "Customize player"
+    ],
+    "aliases": [
+      "播放器与歌词",
+      "自定义播放器",
+      "Customize player"
+    ],
+    "legacyIds": [
+      "/settings/player#Customize player"
+    ]
+  },
+  {
     "id": "/settings/data-tools",
     "route": "/settings/data-tools",
     "title": "Backup & transfer",
@@ -1640,6 +1659,38 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "资料库"
     ],
     "anchor": "Add another folder"
+  },
+  {
+    "id": "/settings/library#Songs",
+    "route": "/settings/library",
+    "title": "Songs",
+    "chinese": "歌曲",
+    "section": "Library",
+    "breadcrumbs": [
+      "Library & metadata",
+      "Library"
+    ],
+    "aliases": [
+      "曲库与元数据",
+      "资料库"
+    ],
+    "anchor": "Songs"
+  },
+  {
+    "id": "/settings/library#Last checked",
+    "route": "/settings/library",
+    "title": "Last checked",
+    "chinese": "上次检查",
+    "section": "Library",
+    "breadcrumbs": [
+      "Library & metadata",
+      "Library"
+    ],
+    "aliases": [
+      "曲库与元数据",
+      "资料库"
+    ],
+    "anchor": "Last checked"
   },
   {
     "id": "/settings/library#Rescan",

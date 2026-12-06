@@ -1,3 +1,4 @@
+import { canEditTracks } from '../src/lib/playlistMembership';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -53,7 +54,7 @@ function flushHarness() {
   class RequestError extends Error { code: number; network: boolean; constructor(code: number, network = false) { super('Server error'); this.code = code; this.network = network; } }
   const tree = ts.createSourceFile('data.ts', readFileSync(new URL('../src/api/data.ts', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true);
   const functions = ['flushOutbox', 'createFreshServerPlaylist'].map((name) => tree.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === name)!.getText(tree)).join('\n');
-  const context: Record<string, any> = { exports: {}, useAuthStore: h.auth, profileScopeId: h.authModule.profileScopeId,
+  const context: Record<string, any> = { canEditTracks, exports: {}, useAuthStore: h.auth, profileScopeId: h.authModule.profileScopeId,
     captureLyricOwner: h.owner.captureLyricOwner, useOfflineQueue: h.api.useOfflineQueue, outboxFileFor: h.api.outboxFileFor, bump() {},
     Subsonic: { SubsonicRequestError: RequestError, getPlaylists: async () => [],
       createPlaylist: async () => { creates++; await afterCreate(); return 'real'; }, getPlaylist: async () => ({ playlist: { id: 'real', name: 'List', owner: 'A', songCount: ids.length }, songs: ids.map((id) => ({ id, title: id })) }),

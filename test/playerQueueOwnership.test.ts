@@ -11,7 +11,8 @@ const source = readFileSync(new URL('../src/store/player.ts', import.meta.url), 
 const ast = ts.createSourceFile('player.ts', source, ts.ScriptTarget.Latest, true);
 const names = new Set(['queueRequestOwner', 'ownsQueueRequest', 'safeKey', 'queueStorageKey', 'savedSpeed',
   'jukeboxUpcoming', 'syncJukeboxUpcoming', 'serverQueueIsSomeoneElses', 'markWeOwnServerQueue', 'markPlayedHere', 'clearPlayedHere', 'syncQueueNow', 'adoptNewerServerQueue']);
-const variables = new Set(['loadToken', 'resumeSeekGeneration', 'speedIntentGeneration', 'lastOwnerCheck', 'OWNER_CHECK_TTL', 'playedHere', 'localSavedAt', 'lastAdoptCheck']);
+const variables = new Set(['loadToken', 'resumeSeekGeneration', 'speedIntentGeneration', 'lastOwnerCheck', 'OWNER_CHECK_TTL',
+  'playedHere', 'playedSavedQueueId', 'installingSavedQueueId', 'localSavedAt', 'lastAdoptCheck']);
 const declarations = ast.statements.filter((node) => ts.isFunctionDeclaration(node) && names.has(node.name?.text ?? '')
   || ts.isVariableStatement(node) && node.declarationList.declarations.some((decl) => variables.has(decl.name.getText(ast))))
   .map((node) => node.getText(ast)).join('\n');
@@ -36,12 +37,14 @@ function harness() {
   const store = createStore<any>(() => ({ queue: [], index: 0, positionSec: 0, isPlaying: false }));
   const disk = deferred<string | null>(), serverReads: ReturnType<typeof deferred<any>>[] = [], loads: string[] = [], seeks: number[] = [], saves: any[][] = [], timers: (() => void)[] = [];
   let loadWait: Promise<boolean> | undefined;
+  let generation = 0;
   const api: Record<string, any> = {}, noop = () => {};
   const state = () => store.getState();
   const host: Record<string, any> = { exports: api, useAuthStore: { getState: () => authState }, usePlayerStore: store,
     get: state, set: store.setState, getItem: () => disk.promise, primaryUrl: (auth: typeof authA) => auth.serverUrl,
     playbackCheckpointIdentity: () => undefined, readPlaybackCheckpoint: async () => undefined,
     profileScopeId: () => authState.auth.serverUrl, attachAppState: noop, clearPlayedHere: noop, queueOrigin: null,
+    newPlaybackQueueGeneration: () => `queue-${++generation}`, savedQueueScope: () => authState.auth.serverUrl,
     isRepeatMode: () => true, seekActive: (position: number) => seeks.push(position),
     loadIndex: async (index: number) => { api.loading(); loads.push(state().queue[index].id); return loadWait ? await loadWait : true; },
     startBootQuiet: noop, timed: (_name: string, work: () => unknown) => work(), setTimeout: (work: () => void) => timers.push(work),

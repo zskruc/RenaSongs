@@ -11,7 +11,7 @@ import { GlassSurface, GlassPressable } from '@/components/glass';
 import MaskedView from '@react-native-masked-view/masked-view';
 import { LinearGradient } from 'expo-linear-gradient';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View, type TextStyle } from 'react-native';
+import { ActivityIndicator, BackHandler, Platform, Pressable, ScrollView, Share, StyleSheet, Text, View, type TextStyle } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
@@ -40,9 +40,13 @@ import { useLyrics } from '@/hooks/useLyrics';
 import { useT } from '@/i18n';
 import { lyricBlurRadius } from '@/lib/lyricMotion';
 import { retainedLyricFocus } from '@/lib/lyricLifecycle';
+import { captureLyricOwner } from '@/lib/lyricOwner';
+import { lyricsShareText } from '@/lib/lyricShare';
 import { collectLyricMeasurements, lyricViewportWindow, sameLyricViewportWindow, updateLyricViewportVisibility, type LyricViewportWindow } from '@/lib/lyricViewport';
 import { pushOnce } from '@/lib/pushOnce';
+import { useAuthStore } from '@/store/auth';
 import { currentSong, usePlayerStore } from '@/store/player';
+import { useToast } from '@/store/toast';
 import {
   LYRICS_SIZE_DEFAULT,
   type LyricsSize,
@@ -170,6 +174,7 @@ export function SyncedLyricsView({
   focusAnchor,
   active = true,
   onLinePress,
+  shareSong,
 }: {
   lines: LyricLine[];
   translationProvider?: 'google-mlkit';
@@ -187,7 +192,11 @@ export function SyncedLyricsView({
   active?: boolean;
   /** Optional player action; without it, every existing lyric surface only seeks. */
   onLinePress?: (seconds: number) => void;
+  /** A track passed only by full-screen lyrics. */
+  shareSong?: { id: string; title: string; artist?: string } | null;
 }) {
+  const t = useT();
+  const toast = useToast((state) => state.show);
   const displayMode = useLyricDisplayMode();
   const amll = appearance === 'amll';
   // The line, not the position: the position moves twice a second and the
@@ -245,6 +254,39 @@ export function SyncedLyricsView({
   const resumeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [viewH, setViewH] = useState(0);
   const [browsing, setBrowsing] = useState(false);
+  const shareId = shareSong?.id;
+  const profile = useAuthStore((state) => shareId === undefined ? null : state.auth);
+  const offline = useAuthStore((state) => shareId === undefined ? false : state.offline);
+  const offlineSource = useAuthStore((state) => shareId === undefined ? null : state.offlineSource);
+  const autoOffline = useAuthStore((state) => shareId === undefined ? false : state.autoOffline);
+  const selectionKey = useMemo(
+    () => active && shareId !== undefined ? { shareId, lines, profile, offline, offlineSource, autoOffline } : null,
+    [active, shareId, lines, profile, offline, offlineSource, autoOffline],
+  );
+  const selectionSession = useRef<{
+    key: NonNullable<typeof selectionKey>;
+    ownsProfile: () => boolean;
+    picking: boolean;
+  } | null>(null);
+  const [selection, setSelection] = useState<{ key: NonNullable<typeof selectionKey>; picked: ReadonlySet<number> } | null>(null);
+  const picked = selection?.key === selectionKey ? selection?.picked : undefined;
+  const picking = picked !== undefined;
+  useLayoutEffect(() => {
+    selectionSession.current = selectionKey ? { key: selectionKey, ownsProfile: captureLyricOwner(), picking: false } : null;
+    return () => { selectionSession.current = null; };
+  }, [selectionKey]);
+  const stopPicking = useCallback(() => {
+    if (selectionSession.current) selectionSession.current.picking = false;
+    setSelection(null);
+  }, []);
+  useEffect(() => {
+    if (!picking) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      stopPicking();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [picking, stopPicking]);
   useLayoutEffect(() => {
     if (active) {
       if (!activeRef.current) {
@@ -278,7 +320,7 @@ export function SyncedLyricsView({
   const alignment = useSettings((s) => s.lyricsAlign);
   const centered = !amll && alignment === 'center';
   const blurInactiveLyrics = useSettings((s) => s.blurInactiveLyrics);
-  const blurEnabled = Platform.OS === 'android' && blurInactiveLyrics && !browsing;
+  const blurEnabled = Platform.OS === 'android' && blurInactiveLyrics && !browsing && !picking;
 
   const onMeasure = useCallback((index: number, y: number, h: number) => {
     const previous = offsets.current[index];
@@ -320,27 +362,74 @@ export function SyncedLyricsView({
   // Taps are detected with a separate gesture (not each line's onPress): the
   // gesture coexists with scroll and works even while auto-scroll is active.
   // The line is located by vertical position using actual measurements.
-  const handleTap = useCallback(
+  const lineAt = useCallback(
     (yInView: number) => {
       const contentY = yInView + liveY.value;
       for (let i = 0; i < lines.length; i++) {
         const m = offsets.current[i];
-        if (m && contentY >= m.y && contentY < m.y + m.h) {
-          if (lines[i].start !== undefined) onLineTap(lines[i].start! / 1000);
-          return;
-        }
+        if (m && contentY >= m.y && contentY < m.y + m.h) return i;
       }
+      return -1;
     },
-    [lines, onLineTap, liveY],
+    [lines, liveY],
   );
 
-  const tapGesture = Gesture.Tap()
+  const ownsSelection = useCallback(() => {
+    const session = selectionSession.current;
+    return !!session && session.key === selectionKey && session.ownsProfile()
+      && currentSong(usePlayerStore.getState())?.id === session.key.shareId;
+  }, [selectionKey]);
+  const pickLine = useCallback((index: number, start: boolean) => {
+    const session = selectionSession.current;
+    if (!selectionKey || !session || !ownsSelection() || !lines[index]?.value.trim() || (!start && !session.picking)) return;
+    session.picking = true;
+    if (resumeTimer.current) clearTimeout(resumeTimer.current);
+    userScroll.current = false;
+    setBrowsing(false);
+    cancelAnimation(targetY);
+    setSelection((previous) => {
+      const current = previous?.key === selectionKey ? previous.picked : undefined;
+      if (!current && !start) return previous;
+      const next = new Set(current);
+      if (next.has(index)) next.delete(index);
+      else next.add(index);
+      return { key: selectionKey, picked: next };
+    });
+  }, [lines, selectionKey, ownsSelection, targetY]);
+  const handleTap = useCallback((yInView: number) => {
+    const index = lineAt(yInView);
+    if (selectionSession.current?.picking) {
+      pickLine(index, false);
+      return;
+    }
+    if (selectionKey && !ownsSelection()) return;
+    const start = lines[index]?.start;
+    if (start !== undefined) onLineTap(start / 1000);
+  }, [lineAt, lines, onLineTap, ownsSelection, pickLine, selectionKey]);
+  const handleHold = useCallback((yInView: number) => {
+    pickLine(lineAt(yInView), true);
+  }, [lineAt, pickLine]);
+  const selectLineLabel = t('Select');
+  const sharePicked = useCallback(() => {
+    if (!picked?.size || !ownsSelection()) return;
+    const message = lyricsShareText(lines, picked, shareSong?.title, shareSong?.artist);
+    if (!message) return;
+    void Share.share({ message }).catch(() => toast(t("Couldn't complete the action")));
+  }, [lines, ownsSelection, picked, shareSong, t, toast]);
+
+  const tap = Gesture.Tap()
     .enabled(active)
     .maxDuration(300)
     // eslint-disable-next-line react-hooks/refs -- RNGH invokes this after a native gesture; the callback reads the committed activity gate then.
     .onEnd((e, success) => {
       if (success) scheduleOnRN(handleTap, e.y);
     });
+  const hold = Gesture.LongPress()
+    .minDuration(450)
+    .maxDistance(8)
+    // eslint-disable-next-line react-hooks/refs -- The native long press dispatches after commit.
+    .onStart((e) => scheduleOnRN(handleHold, e.y));
+  const tapGesture = selectionKey ? Gesture.Exclusive(hold, tap) : tap;
 
   useLayoutEffect(() => {
     if (!active) {
@@ -350,7 +439,7 @@ export function SyncedLyricsView({
       userScroll.current = false;
       return;
     }
-    if (current < 0 || viewH === 0 || userScroll.current) return;
+    if (current < 0 || viewH === 0 || userScroll.current || picking) return;
     const m = offsets.current[current];
     if (m === undefined) return;
     const dest = Math.max(0, m.y - viewH * anchor);
@@ -368,7 +457,7 @@ export function SyncedLyricsView({
       reduceMotion: motion.reduceMotion.essential,
     }));
     return () => cancelAnimation(targetY);
-  }, [current, viewH, anchor, targetY, liveY, placed, active]);
+  }, [current, viewH, anchor, targetY, liveY, placed, active, picking]);
 
   useEffect(
     () => () => {
@@ -390,14 +479,14 @@ export function SyncedLyricsView({
           setViewH(e.nativeEvent.layout.height);
         }}
         onScrollBeginDrag={() => {
-          if (!activeRef.current) return;
+          if (!activeRef.current || picking) return;
           userScroll.current = true;
           setBrowsing(true);
           cancelAnimation(targetY);
           if (resumeTimer.current) clearTimeout(resumeTimer.current);
         }}
         onScrollEndDrag={() => {
-          if (!activeRef.current) return;
+          if (!activeRef.current || picking) return;
           resumeTimer.current = setTimeout(() => {
             if (!activeRef.current) return;
             userScroll.current = false;
@@ -423,8 +512,12 @@ export function SyncedLyricsView({
             romanization={line.romanization}
             displayMode={displayMode}
             words={line.words}
-            warmWords={active && !!line.words?.length && i === current + 1}
-            highlighted={i === current}
+            warmWords={active && !picking && !!line.words?.length && i === current + 1}
+            highlighted={!picking && i === current}
+            selecting={picking}
+            selected={picked?.has(i) === true}
+            selectLineLabel={selectionKey && line.value.trim() ? selectLineLabel : undefined}
+            onPick={selectionKey ? pickLine : undefined}
             active={active}
             past={current >= 0 && i < current}
             blurRadius={lyricBlurRadius(i, current, blurEnabled)}
@@ -459,7 +552,7 @@ export function SyncedLyricsView({
           {lyrics}
         </MaskedView>
       ) : lyrics}
-      {!amll && fadeColor ? (
+      {!amll && fadeColor && !picking ? (
         <>
           <LinearGradient
             pointerEvents="none"
@@ -473,6 +566,22 @@ export function SyncedLyricsView({
           />
         </>
       ) : null}
+      {picking && (
+        <View style={styles.selectionBar}>
+          <Pressable hitSlop={8} accessibilityRole="button" accessibilityLabel={t('Cancel')}
+            onPress={stopPicking} style={styles.selectionAction}>
+            <Icon name="close" size={21} color={colors.text} />
+          </Pressable>
+          <Text accessibilityLiveRegion="polite" style={styles.selectionCount}>
+            {t('{n} selected', { n: picked.size })}
+          </Text>
+          <Pressable hitSlop={8} accessibilityRole="button" accessibilityLabel={t('Share')}
+            accessibilityState={{ disabled: picked.size === 0 }} disabled={picked.size === 0}
+            onPress={sharePicked} style={styles.selectionAction}>
+            <Icon name="share-outline" size={21} color={picked.size ? colors.text : colors.textSecondary} />
+          </Pressable>
+        </View>
+      )}
     </View>
   );
 }
@@ -487,6 +596,10 @@ const LyricRow = memo(({
   words,
   warmWords,
   highlighted,
+  selecting,
+  selected,
+  selectLineLabel,
+  onPick,
   active = true,
   past,
   blurRadius,
@@ -506,6 +619,10 @@ const LyricRow = memo(({
   words?: LyricWord[];
   warmWords: boolean;
   highlighted: boolean;
+  selecting: boolean;
+  selected: boolean;
+  selectLineLabel?: string;
+  onPick?: (index: number, start: boolean) => void;
   active?: boolean;
   /** Lines before the current one: same colour as active, slightly dimmer. */
   past: boolean;
@@ -527,7 +644,7 @@ const LyricRow = memo(({
   // Blur takes a gentler path because Android's filter is visually stronger
   // and a fast change reads as the completed line suddenly losing focus.
   const focus = useSharedValue(highlighted ? 1 : 0);
-  const inactiveOpacity = amll ? past ? 0.32 : 0.42 : past ? 0.36 : 0.46;
+  const inactiveOpacity = selecting ? 0.76 : amll ? past ? 0.32 : 0.42 : past ? 0.36 : 0.46;
   const dim = useSharedValue(highlighted ? 1 : inactiveOpacity);
   const blur = useSharedValue(blurRadius);
   const targetBlur = useSharedValue(blurRadius);
@@ -602,6 +719,14 @@ const LyricRow = memo(({
 
   return (
     <View
+      style={selected ? (amll ? styles.selectedAmll : styles.selectedLyric) : undefined}
+      accessible={!!selectLineLabel || undefined}
+      accessibilityLabel={selectLineLabel ? text : undefined}
+      accessibilityActions={selectLineLabel ? [{ name: 'selectLyric', label: selectLineLabel }] : undefined}
+      onAccessibilityAction={selectLineLabel ? (event) => {
+        if (event.nativeEvent.actionName === 'selectLyric') onPick?.(index, true);
+      } : undefined}
+      accessibilityState={selecting ? { selected } : undefined}
       onLayout={(e) => onMeasure(index, e.nativeEvent.layout.y, e.nativeEvent.layout.height)}
     >
       <Animated.View style={[centered ? styles.centerOrigin : styles.leftOrigin, anim]}>
@@ -614,7 +739,7 @@ const LyricRow = memo(({
             centered={centered}
             textStyle={wordTextStyle}
             activeColor={amll ? '#FFFFFF' : colors.text}
-            inactiveColor={amll ? '#FFFFFF66' : `${colors.text}6B`}
+            inactiveColor={selecting ? (amll ? '#FFFFFF' : colors.text) : amll ? '#FFFFFF66' : `${colors.text}6B`}
             paddingVertical={paddingVertical}
           />
         ) : (
@@ -715,6 +840,15 @@ const styles = themed((colors) => ({
   // Centred, the 8% growth spills to both sides, so the margin is split.
   contentCentered: { paddingRight: '5%', paddingLeft: '5%' },
   fade: { position: 'absolute', left: 0, right: 0 },
+  selectedLyric: { borderRadius: radius.md, backgroundColor: `${colors.text}20` },
+  selectedAmll: { borderRadius: radius.md, backgroundColor: '#FFFFFF28' },
+  selectionBar: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    borderRadius: radius.pill, backgroundColor: colors.surface,
+    paddingHorizontal: spacing.sm, marginVertical: spacing.xs,
+  },
+  selectionAction: { alignItems: 'center', justifyContent: 'center', width: 44, height: 44 },
+  selectionCount: { color: colors.text, fontWeight: '600', fontSize: fontSize.sm },
   expand: {
     position: 'absolute',
     right: spacing.md,

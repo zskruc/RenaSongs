@@ -52,11 +52,17 @@ function screenHarness(route: 'player' | 'lyrics' | 'playback') {
     '@/store/toast': { useToast: (select: (state: unknown) => unknown) => select({ show: () => {} }) },
     '@/theme': { useTheme: () => ({}) },
   };
-  const source = ts.transpileModule(readFileSync(new URL(`../src/app/settings/${route}.tsx`, import.meta.url), 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
-  }).outputText;
-  const exports: Record<string, any> = {};
-  runInNewContext(source, { exports, require: (name: string) => { assert.ok(name in imports, name); return imports[name]; } });
+  function load(file: string): Record<string, any> {
+    const source = ts.transpileModule(readFileSync(new URL(`../src/${file}.tsx`, import.meta.url), 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+    }).outputText;
+    const exports: Record<string, any> = {};
+    runInNewContext(source, { exports, require: (name: string) => { assert.ok(name in imports, name); return imports[name]; } });
+    return exports;
+  }
+  if (route === 'player') imports['@/components/PlayerPreferenceSections'] = load('components/PlayerPreferenceSections');
+  if (route === 'lyrics') imports['@/components/LyricsPreferenceSections'] = load('components/LyricsPreferenceSections');
+  const exports = load(`app/settings/${route}`);
   let renderer!: ReactTestRenderer;
   const rows = (type: string, label?: string) => renderer.root.findAll((node) => node.type === type as any
     && (label === undefined || node.props.label === label));
@@ -99,8 +105,13 @@ test('player groups keep appearance and gesture controls, navigate to lyrics, an
     assert.equal(h.rows('SelectList', 'On cover double tap')[0].props.value, 'screen');
     assert.equal(h.rows('SelectList', 'Lyrics source').length, 0, 'lyrics editing has one dedicated destination');
     assert.ok(h.toggles().some((row) => row.label === 'Show rating'));
-    await act(async () => { h.rows('SettingRow', 'Lyrics')[0].props.onPress(); h.rows('SelectList', 'Player background')[0].props.onChange('color'); });
-    assert.deepEqual(h.pushes, ['/settings/lyrics']); assert.deepEqual(h.updates, [['playerBackground', 'color']]);
+    await act(async () => {
+      h.rows('SettingRow', 'Customize player')[0].props.onPress();
+      h.rows('SettingRow', 'Lyrics')[0].props.onPress();
+      h.rows('SelectList', 'Player background')[0].props.onChange('color');
+    });
+    assert.deepEqual(h.pushes, ['/settings/customize-player', '/settings/lyrics']);
+    assert.deepEqual(h.updates, [['playerBackground', 'color']]);
     h.context.local = true;
     await act(async () => { h.auth.setState({ auth: null }); });
     assert.ok(!h.toggles().some((row) => row.label === 'Show artist card' || row.label === 'Show rating'));

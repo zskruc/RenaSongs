@@ -54,6 +54,10 @@ export async function writePodcastProgress(
   if (!current()) return;
   writes.delete(id); writes.set(id, { position, duration, at: now });
   while (writes.size > 128) writes.delete(writes.keys().next().value!);
+  const played = (pos: number, length: number) => length > 0 && pos >= Math.max(length * .9, length - 30);
+  if (force || (position >= 5 && (!previous || previous.position < 5))
+    || (previous && played(position, duration) !== played(previous.position, previous.duration)))
+    void queryClient.invalidateQueries({ queryKey: ['podcastNextEpisodes', owner] });
 }
 
 export async function markPodcastPlayed(song: Song, played: boolean): Promise<void> {
@@ -69,6 +73,7 @@ export async function markPodcastPlayed(song: Song, played: boolean): Promise<vo
     void queryClient.invalidateQueries({ queryKey: ['podcastLibrary'] });
     void queryClient.invalidateQueries({ queryKey: ['podcastFavoriteChannels'] });
     void queryClient.invalidateQueries({ queryKey: ['podcastFavoriteEpisodes'] });
+    if (!played) void queryClient.invalidateQueries({ queryKey: ['podcastNextEpisodes', owner] });
   }
 }
 
@@ -85,5 +90,6 @@ export async function markPodcastManyPlayed(songs: Song[]): Promise<void> {
     void queryClient.invalidateQueries({ queryKey: ['podcastPlayed'] });
     void queryClient.invalidateQueries({ queryKey: ['podcastProgress'] });
     void queryClient.invalidateQueries({ queryKey: ['podcastLibrary'] });
+    void queryClient.invalidateQueries({ queryKey: ['podcastNextEpisodes', owner] });
   }
 }

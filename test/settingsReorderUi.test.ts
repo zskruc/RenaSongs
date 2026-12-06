@@ -54,10 +54,15 @@ function harness(name: keyof typeof screens, local = false) {
     '@/store/auth': { useAuthStore: (select: (value: any) => any) => select({ offline: false }) }, '@/store/toast': { useToast: (select: (value: any) => any) => select({ show() {} }) },
     '@/theme': { colors, useTheme: () => colors, fontSize: { sm: 14, md: 16 }, radius: { lg: 16 }, spacing: { xs: 4, sm: 8, md: 12, lg: 16 }, SCREEN_BOTTOM_PADDING: 180, themed: (factory: any) => factory(colors) },
   };
-  const exports: Record<string, any> = {};
-  runInNewContext(ts.transpileModule(readFileSync(new URL(`../src/app/settings/${name}.tsx`, import.meta.url), 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
-  }).outputText, { exports, require(id: string) { assert.ok(Object.hasOwn(dependencies, id), `${name}: ${id}`); return dependencies[id]; } });
+  function load(file: string): Record<string, any> {
+    const exports: Record<string, any> = {};
+    runInNewContext(ts.transpileModule(readFileSync(new URL(`../src/${file}.tsx`, import.meta.url), 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+    }).outputText, { exports, require(id: string) { assert.ok(Object.hasOwn(dependencies, id), `${name}: ${id}`); return dependencies[id]; } });
+    return exports;
+  }
+  if (name === 'player-buttons') dependencies['@/components/PlayerButtonsEditor'] = load('components/PlayerButtonsEditor');
+  const exports = load(`app/settings/${name}`);
   return { Screen: exports.default, writes, drags, info, preferenceWrites, dockHandler };
 }
 

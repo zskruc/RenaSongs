@@ -33,6 +33,8 @@ function harness() {
     usePlayerStore: { getState: () => state }, get: () => state,
     set: (value: Partial<typeof state>) => Object.assign(state, value),
     profileScopeId: () => scope, queueStorageKey: () => 'legacy-shared-offline-key',
+    playedSavedQueueId: undefined, savedQueueScope: () => scope,
+    archiveSavedQueue: async () => false,
     setItemStrict: async (key: string, value: string) => { writes.push({ key, data: JSON.parse(value) }); },
     captureLyricOwner: () => { const before = scope; return () => scope === before; },
     newPlaybackQueueGeneration: () => 'test-generation',

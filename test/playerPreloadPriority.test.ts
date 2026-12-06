@@ -48,9 +48,12 @@ function harness(enabled = true) {
     request: async (url) => { requests.push(url); } });
   const exported: Record<string, any> = {};
   const noop = () => {};
+  let generation = 0;
   const set = (next: Record<string, unknown>) => { Object.assign(state, next); exported.warmUpcoming(); };
   runInNewContext(executable, {
     captureSnapshot, restoreSnapshot, cueDeletionBlocked, exports: exported, streamWarming: warmer, bootQuiet: false, PRELOAD_AHEAD: 5, listeningIntent: 0,
+    newPlaybackQueueGeneration: () => `queue-${++generation}`, playedSavedQueueId: undefined, installingSavedQueueId: undefined,
+    loadToken: 0, resumeSeekGeneration: 0, savedQueueScope: () => authState.auth.serverUrl, markPlayedHere: noop,
     rememberListeningState: noop, currentListeningSource: () => undefined, sessionSpace: () => 'music', isAudiobookTrack: () => false, currentSong: (value: any) => value.queue[value.index] ?? null,
     remoteKind: () => null, awaitingSpeculativeSource: null,
     useAuthStore: { getState: () => authState }, useSettings: { getState: () => settings },

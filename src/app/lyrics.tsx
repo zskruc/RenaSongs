@@ -8,7 +8,7 @@ import { GlassPressable } from '@/components/glass';
 import MaskedView from '@react-native-masked-view/masked-view';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRouter } from 'expo-router';
+import { useIsFocused, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { buildPlayerPalette } from '@/lib/playerPalette';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -34,6 +34,7 @@ export default function LyricsScreen() {
   // mounted while you are on another one, out of reach of anything else.
   useTheme();
   const router = useRouter();
+  const focused = useIsFocused();
   const t = useT();
   const { width } = useScreenSize();
   const song = usePlayerStore(currentSong);
@@ -74,10 +75,11 @@ export default function LyricsScreen() {
       {isLoading ? (
         <ActivityIndicator style={{ marginTop: spacing.xxl }} color={colors.text} />
       ) : data?.synced ? (
-        <SyncedLyricsView translationProvider={data.translationProvider} lines={data.lines} large fadeColor={fadeColor} />
+        <SyncedLyricsView translationProvider={data.translationProvider} lines={data.lines} large fadeColor={fadeColor}
+          active={imageLease.active} shareSong={focused ? song : null} />
       ) : data ? (
         <ScrollView contentContainerStyle={styles.plainContent} showsVerticalScrollIndicator={false}>
-          <PlainLyrics style={plainLineStyle} lyrics={data} />
+          <PlainLyrics style={plainLineStyle} lyrics={data} selectable={focused} />
         </ScrollView>
       ) : (
         <Text style={styles.empty}>{t('No lyrics available for this song.')}</Text>

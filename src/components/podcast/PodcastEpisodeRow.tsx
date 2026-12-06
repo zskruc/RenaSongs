@@ -9,16 +9,19 @@ import { useT } from '@/i18n';
 import { formatDuration } from '@/lib/format';
 import { podcastListeningState, type PodcastProgress } from '@/lib/podcastLibrary';
 import type { PrimuseAlbumPalette } from '@/lib/primuseAlbumPalette';
+import { usePodcastEpisodeDownloaded } from '@/store/podcastDownloads';
 import { currentSong, usePlayerStore } from '@/store/player';
 
 interface Props {
   episode: PodcastEpisode; channel?: PodcastChannel; palette: PrimuseAlbumPalette; saved?: PodcastProgress;
-  downloaded: boolean; favorite?: boolean; fresh?: boolean; unavailable: boolean; first: boolean; last: boolean;
+  profile: string; offline: boolean; favorite?: boolean; fresh?: boolean; first: boolean; last: boolean;
   language: string; onPlay(): void; onDetails(): void; onMenu(): void;
 }
-export const PodcastEpisodeRow = memo(function PodcastEpisodeRow({ episode, channel, palette, saved, downloaded, favorite, fresh, unavailable,
+export const PodcastEpisodeRow = memo(function PodcastEpisodeRow({ episode, channel, palette, saved, profile, offline, favorite, fresh,
   first, last, language, onPlay, onDetails, onMenu }: Props) {
   const t = useT();
+  const downloaded = usePodcastEpisodeDownloaded(profile, episode.id);
+  const unavailable = offline && !downloaded;
   // Only the visible, currently playing row changes, at most once per second.
   const live = usePlayerStore((state) => currentSong(state)?.id === episode.id ? Math.floor(state.positionSec) : undefined);
   const state = podcastListeningState(episode, saved, live);

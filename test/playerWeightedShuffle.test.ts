@@ -29,7 +29,10 @@ function harness(mode: ShuffleMode) {
   const noop = () => {};
   const api: Record<string, any> = {};
   const auth = {};
+  let generation = 0;
   runInNewContext(code, { captureSnapshot, restoreSnapshot, cueDeletionBlocked, exports: api, listeningIntent: 0, get: () => state, set: (value: object) => Object.assign(state, value),
+    newPlaybackQueueGeneration: () => `queue-${++generation}`, playedSavedQueueId: undefined, installingSavedQueueId: undefined,
+    loadToken: 0, resumeSeekGeneration: 0, savedQueueScope: () => 'test-profile',
     usePlayerStore: { getState: () => state }, useAuthStore: { getState: () => ({ auth, offline: false }) },
     getShuffleMode: () => mode, ownedPlayCounts: () => local, isAudiobookTrack: (song: Song | null) => song?.genre === 'audiobook',
     rememberListeningState: noop, currentListeningSource: () => undefined, sessionSpace, currentSong: (value: any) => value.queue[value.index] ?? null, shuffleLinkedGroups,

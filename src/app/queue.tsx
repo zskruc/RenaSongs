@@ -41,8 +41,9 @@ import { formatTotalDuration } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
 import { listPerf } from '@/lib/listPerf';
 import { useAuthStore } from '@/store/auth';
-import { mixSeedOf, SOURCE_FAVORITES, SOURCE_HISTORY, usePlayerStore } from '@/store/player';
+import { mixSeedOf, saveCurrentQueueToHistory, SOURCE_FAVORITES, SOURCE_HISTORY, usePlayerStore } from '@/store/player';
 import { usePlaylistPicker } from '@/store/playlistPicker';
+import { savedQueueScope } from '@/store/savedQueues';
 import { useSettings } from '@/store/settings';
 import { useToast } from '@/store/toast';
 import { colors, fontSize, spacing, themed, useTheme, tracking } from '@/theme';
@@ -408,6 +409,24 @@ export default function QueueScreen() {
       <SheetModal openRef={menuRef}>
         {(close) => (
           <>
+            {queue.length > 0 ? (
+              <MenuMorphItem
+                style={({ pressed }) => [styles.action, pressed && { opacity: 0.6 }]}
+                onPress={() => {
+                  const scope = savedQueueScope();
+                  const queueId = usePlayerStore.getState().savedQueueId;
+                  const report = (saved: boolean) => {
+                    if (scope === savedQueueScope()) toast(saved ? t('Queue saved') : t("Couldn't save the queue"));
+                  };
+                  close(() => {
+                    if (scope !== savedQueueScope() || usePlayerStore.getState().savedQueueId !== queueId) return;
+                    void saveCurrentQueueToHistory().then(report).catch(() => report(false));
+                  });
+                }}>
+                <Icon name="bookmark-outline" size={24} color={colors.text} />
+                <Text style={styles.actionText}>{t('Save queue')}</Text>
+              </MenuMorphItem>
+            ) : null}
             {queue.some(canGoIntoPlaylist) ? <MenuMorphItem
               style={({ pressed }) => [styles.action, pressed && { opacity: 0.6 }]}
               onPress={() => {

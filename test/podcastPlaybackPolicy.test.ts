@@ -139,7 +139,8 @@ test('the actual natural-end branch keeps manual music behavior while honoring p
     runInNewContext(ts.transpileModule(`exports.finish=function(){${branch.getText(file)}}`, {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
     }).outputText, { exports, status: { didJustFinish: true },
-      handleSleepAtSongEnd: () => mode === 'sleep',
+      finishSongCount: () => mode === 'sleep',
+      cancelSongCountSleep: () => {},
       usePlayerStore: { getState: () => state, setState: (patch: any) => Object.assign(state, patch) },
       currentSong: () => ({ podcastChannelId: mode === 'music' ? undefined : 'show' }),
       getPodcastPreferences: () => ({ continuous: mode !== 'stop' && mode !== 'repeat' }),

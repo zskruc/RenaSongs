@@ -192,6 +192,7 @@ function SleepButton({ onPress, color }: { onPress: () => void; color: string })
   const t = useT();
   const endsAt = usePlayerStore((s) => s.sleepEndsAt);
   const atSongEnd = usePlayerStore((s) => s.sleepAtSongEnd);
+  const songsLeft = usePlayerStore((s) => s.sleepSongsLeft);
   const [, tick] = useReducer((n: number) => n + 1, 0);
   useForegroundEffect(useCallback(() => {
     if (!endsAt) return;
@@ -201,12 +202,12 @@ function SleepButton({ onPress, color }: { onPress: () => void; color: string })
     const id = setInterval(tick, 15_000);
     return () => clearInterval(id);
   }, [endsAt]));
-  const on = !!endsAt || atSongEnd;
+  const on = !!endsAt || atSongEnd || songsLeft > 0;
   return (
     <GlassPressable
       hitSlop={10}
       accessibilityRole="button"
-      accessibilityLabel={t('Sleep timer')}
+      accessibilityLabel={songsLeft > 0 ? t('Sleep timer ({n} songs left)', { n: songsLeft }) : t('Sleep timer')}
       onPress={onPress}
       style={styles.bottomButton}
     >
@@ -215,7 +216,7 @@ function SleepButton({ onPress, color }: { onPress: () => void; color: string })
         <Text style={styles.speedText}>
           {`${Math.max(1, Math.ceil((endsAt - Date.now()) / 60_000))}′`}
         </Text>
-      ) : null}
+      ) : songsLeft > 0 ? <Text style={styles.speedText}>{songsLeft}</Text> : null}
     </GlassPressable>
   );
 }

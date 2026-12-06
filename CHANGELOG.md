@@ -13,6 +13,26 @@ preserved upstream history.
 Releases before 0.2.1 are only listed on the
 [GitHub releases page](https://github.com/juananzzz/resonus/releases).
 
+## [0.8.8.1-preview.25] - 2026-12-07
+
+Android 测试版 / Android preview · versionCode `204` · ARM64
+
+### Added
+
+- 首页可展示已收藏播客的下一集和本机保存的播放队列，两个栏目均可调整顺序或隐藏。
+- Home can show the next episodes of favorite podcasts and locally saved queues. Both shelves can be reordered or hidden.
+- 播放器设置新增播放器、歌词和队列预览，歌词可选行分享纯文本。歌曲菜单加入歌单、下一首、队列和收藏快捷按钮。
+- Preview player, lyrics and queue settings, share selected lyric lines as text, and use shortcuts for playlist, Play next, queue and favorites.
+- 睡眠定时可按实际播完的歌曲数暂停。
+- A sleep timer can pause after a chosen number of completed songs.
+
+### Fixed
+
+- 连续「下一首播放」按加入顺序排队，恢复播放遇到静默停滞时做一次受控重试。
+- Preserve insertion order for Play next and retry a stalled local resume once.
+- 已有歌单允许所有者姓名大小写不同。播客单集只跟踪自己的下载状态。服务端明确拒绝转码时，下载可回退到原文件。
+- Match playlist owners case-insensitively, isolate each podcast row's download subscription, and retry with the original file when the server explicitly refuses transcoding.
+
 ## [0.8.8.1-preview.24] - 2026-11-19
 
 Android 预发布 / Android prerelease · versionCode `203` · ARM64

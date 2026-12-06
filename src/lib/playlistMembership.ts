@@ -21,8 +21,15 @@ export function indicesToRemove(tracklist: readonly string[], wanted: readonly s
   const drop = new Set(wanted);
   return tracklist.flatMap((id, index) => drop.has(id) ? [index] : []).reverse();
 }
+/** Match display casing only. Keep account scope and server permissions separate. */
+export function ownsPlaylist(playlist: Pick<Playlist, 'owner'>, username?: string): boolean {
+  if (!playlist.owner) return true;
+  const account = username?.trim();
+  return !!account && playlist.owner.trim().toLowerCase() === account.toLowerCase();
+}
+
 export function canEditTracks(playlist: Pick<Playlist, 'owner' | 'readonly'>, username?: string) {
-  return !playlist.readonly && (!playlist.owner || playlist.owner === username);
+  return !playlist.readonly && ownsPlaylist(playlist, username);
 }
 export function sameTracklist(first: readonly string[], second: readonly string[]) {
   return first.length === second.length && first.every((id, index) => id === second[index]);

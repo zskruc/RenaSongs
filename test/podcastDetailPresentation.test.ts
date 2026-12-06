@@ -58,18 +58,34 @@ test('the actual podcast episode row shows saved and live progress with separate
   runInNewContext(ts.transpileModule(fn.getText(source), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText,
     { exports: policy, episodePlayed, episodeResumeAt });
   const player = createStore<any>(() => ({ song: null, positionSec: 0 }));
+  const downloads = createStore(() => ({ scope: 'A', files: { 'rss/id': 'file:///episode' } as Record<string, string> }));
+  const storeSource = ts.createSourceFile('podcastDownloads.ts', readFileSync(new URL('../src/store/podcastDownloads.ts', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true);
+  const selector = storeSource.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'usePodcastEpisodeDownloaded')!;
+  const downloadStore: Record<string, any> = {};
+  runInNewContext(ts.transpileModule(selector.getText(storeSource), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText,
+    { exports: downloadStore, hashKey: (scope: string) => scope, usePodcastDownloads: downloads });
+  let renders = 0;
   const Row = load('../src/components/podcast/PodcastEpisodeRow.tsx', { ...shared,
+    '@/i18n': { useT: () => { renders++; return t; } },
     '@/api/podcasts': { podcastCover: (channel: any) => channel.imageUrl },
     '@/components/primuse/PrimuseTrackPanelRow': { PrimuseTrackPanelRow: 'Panel' }, '@/lib/format': { formatDuration },
     '@/lib/podcastLibrary': policy, '@/store/player': { usePlayerStore: player, currentSong: (state: any) => state.song },
+    '@/store/podcastDownloads': downloadStore,
   }).PodcastEpisodeRow;
   const calls: string[] = []; let root!: ReactTestRenderer;
   try {
     await act(async () => { root = create(React.createElement(Row, { episode: { id: 'rss/id', title: 'Episode', duration: 600 },
       palette: buildPrimuseAlbumPalette('#4466aa', true), saved: { positionSec: 200, durationSec: 600 }, first: true, last: true, language: 'en',
-      downloaded: true, unavailable: false, onPlay: () => calls.push('play'), onDetails: () => calls.push('notes'), onMenu: () => calls.push('menu') })); });
+      profile: 'A', offline: true, onPlay: () => calls.push('play'), onDetails: () => calls.push('notes'), onMenu: () => calls.push('menu') })); });
     assert.match(JSON.stringify(root.toJSON()), /6:40 left/);
     assert.equal(root.root.findByProps({ accessibilityRole: 'progressbar' }).props.accessibilityValue.now, 33);
+    const beforeOther = renders;
+    await act(async () => { downloads.setState((state) => ({ files: { ...state.files, 'rss/other': 'file:///other' } })); });
+    assert.equal(renders, beforeOther, 'another episode download cannot redraw this row');
+    await act(async () => { downloads.setState({ scope: 'B' }); });
+    assert.equal(root.root.findByProps({ accessibilityLabel: 'Continue playing' }).props.disabled, true);
+    await act(async () => { downloads.setState({ scope: 'A' }); });
+    assert.equal(root.root.findByProps({ accessibilityLabel: 'Continue playing' }).props.disabled, false);
     await act(async () => { player.setState({ song: { id: 'rss/id' }, positionSec: 300 }); });
     assert.match(JSON.stringify(root.toJSON()), /5:00 left/);
     assert.equal(root.root.findByProps({ accessibilityRole: 'progressbar' }).props.accessibilityValue.now, 50);

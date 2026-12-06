@@ -2,7 +2,7 @@ import type { Song } from '@/api/subsonic';
 import type { ListeningSession } from './listeningTools';
 import { currentRecommendationSongs } from './recommendationPlaybackSource';
 import { getSong } from '@/api/data';
-import { getRadioStations } from '@/api/backend';
+import { getRadioStations, getSong as getServerSong } from '@/api/backend';
 import { hashKey } from './localLibrary';
 import * as PodcastDb from './podcastDb';
 import { profileScopeId, useAuthStore } from '@/store/auth';
@@ -58,16 +58,24 @@ export async function prepareListeningSession(session: ListeningSession, current
     }));
   } else {
     songs = await currentRecommendationSongs([...session.songs, ...(session.originalSongs ?? [])], current); check();
-    if (useAuthStore.getState().auth && !useAuthStore.getState().offline) {
-      // Same-account safe catalog metadata retains ReplayGain and audiobook
-      // classification; playable URLs still come solely from current auth.
-      for (const saved of [...session.songs, ...(session.originalSongs ?? [])]) if (songs.has(saved.id)) songs.set(saved.id, { ...songs.get(saved.id)!, ...saved });
+    const selectedId = session.songs[session.index].id;
+    const { auth, offline } = useAuthStore.getState();
+    let selected = songs.get(selectedId);
+    if (auth && !offline) {
+      // Preserve safe same-account metadata for the rest of the queue.
+      for (const saved of [...session.songs, ...(session.originalSongs ?? [])]) {
+        const song = songs.get(saved.id);
+        if (song) songs.set(saved.id, { ...song, ...saved });
+      }
+      // Only the selected song needs immediate validation. It may have been
+      // played from Search or Random without ever entering the local mirror.
+      const cached = await getSong(selectedId); check();
+      selected = cached ?? await getServerSong(auth, selectedId) ?? undefined;
+      check();
     }
-    // Validate the chosen media immediately. Remaining same-profile IDs can be
-    // streamed with current auth without hundreds of network metadata requests.
-    const selected = await getSong(session.songs[session.index].id); check();
-    if (!selected || selected.url || selected.podcastChannelId) return;
-    songs.set(selected.id, selected);
+    if (selected?.id !== selectedId || selected.unavailable || selected.podcastChannelId ||
+      (selected.url && !selected.cueSourceId)) return;
+    songs.set(selectedId, selected);
   }
   check(); return resolveSessionOccurrences(session, songs);
 }

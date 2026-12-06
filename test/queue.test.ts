@@ -24,12 +24,12 @@ const ids = (q: Song[]) => q.map((s) => s.id).join(' ');
 const album = (): QueueState => ({ queue: list('a b c d e'), index: 1, queuedCount: 0 });
 
 describe('Play next and Add to queue (#184)', () => {
-  it('Play next goes right after the current song and grows the block', () => {
+  it('Play next grows the block in the order songs were added', () => {
     const once = insertNext(album(), [song('x')]);
     assert.equal(ids(once.queue), 'a b x c d e');
     assert.equal(once.queuedCount, 1);
     const twice = insertNext(once, [song('y')]);
-    assert.equal(ids(twice.queue), 'a b y x c d e');
+    assert.equal(ids(twice.queue), 'a b x y c d e');
     assert.equal(twice.queuedCount, 2);
     assert.equal(twice.index, 1);
   });

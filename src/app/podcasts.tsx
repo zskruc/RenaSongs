@@ -38,8 +38,7 @@ import { PodcastOPMLManager } from '@/components/podcast/PodcastOPMLManager';
 import { PodcastEpisodeRow } from '@/components/podcast/PodcastEpisodeRow';
 import { isManualOffline } from '@/api/netGate';
 import { PODCAST_LIBRARY_PAGE_SIZE, readPodcastLibrary, type PodcastLibraryFilter } from '@/lib/podcastLibrary';
-import { usePodcastDownloads } from '@/store/podcastDownloads';
-import { hashKey } from '@/lib/localLibrary';
+import { getPodcastEpisodeFiles } from '@/store/podcastDownloads';
 import { captureLyricOwner } from '@/lib/lyricOwner';
 import { podcastCover } from '@/api/podcasts';
 import { useLiquidDockScrollHandler } from '@/hooks/useLiquidDock';
@@ -66,7 +65,6 @@ import {
 
 /** Channels from which the list stops being read at a glance. */
 const SEARCH_FROM = 8;
-const EMPTY_FILES: Record<string, string> = {};
 
 export default function PodcastsScreen() {
   return <PodcastsBrowser />;
@@ -97,7 +95,7 @@ export function PodcastsBrowser({ embedded, actionRef, searchOpen }: BrowserProp
   const lang = useSettings((s) => s.language);
   const toast = useToast((s) => s.show);
   const auth = useAuthStore((state) => state.auth), profile = profileScopeId();
-  const files = usePodcastDownloads((state) => state.scope === hashKey(profile) ? state.files : EMPTY_FILES);
+  const manualOffline = useAuthStore((state) => state.offline && !state.autoOffline);
   const current = () => auth === useAuthStore.getState().auth && profileScopeId() === profile;
 
   const [adding, setAdding] = useState(false);
@@ -129,6 +127,7 @@ export function PodcastsBrowser({ embedded, actionRef, searchOpen }: BrowserProp
   // Home's shelf is built from the same rows.
   const reload = () =>
     Promise.all([queryClient.invalidateQueries({ queryKey: ['podcastChannels'] }),
+      queryClient.invalidateQueries({ queryKey: ['podcastNextEpisodes', profile] }),
       queryClient.invalidateQueries({ queryKey: ['podcastRecentEpisodes'] }), queryClient.invalidateQueries({ queryKey: ['podcastLibrary'] })]);
 
   async function refresh() {
@@ -234,9 +233,9 @@ export function PodcastsBrowser({ embedded, actionRef, searchOpen }: BrowserProp
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { void refresh(); }} tintColor={colors.accent} />}
         renderItem={({ item }) => <View style={{ backgroundColor: colors.surfaceHighlight, borderRadius: 20 }}>
           <PodcastEpisodeRow episode={item.episode} channel={item.channel} palette={rowPalette}
-            saved={{ positionSec: item.positionSec, durationSec: item.durationSec }} downloaded={item.downloaded} first last language={lang}
-            unavailable={isManualOffline() && !files[item.episode.id]}
-            onPlay={() => { if (current() && (!isManualOffline() || files[item.episode.id])) queueEpisode(item.episode, item.channel); }}
+            saved={{ positionSec: item.positionSec, durationSec: item.durationSec }} first last language={lang}
+            profile={profile} offline={manualOffline}
+            onPlay={() => { if (current() && (!isManualOffline() || getPodcastEpisodeFiles(profile)[item.episode.id])) queueEpisode(item.episode, item.channel); }}
             onMenu={() => { if (current()) openPodcastEpisodeMenu(item.channel, item.episode); }}
             onDetails={() => { if (current()) router.push({ pathname: '/podcast-episode/[id]', params: { id: item.episode.id, channelId: item.channel.id } }); }} />
         </View>}

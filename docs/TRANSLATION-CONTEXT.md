@@ -5,7 +5,7 @@
      `src/i18n/context.jsonc`, and where a string shows up is read off the
      code, so both are fixed at the source and this page follows. -->
 
-Every string the app can show, under the screen it shows up on. 2158 of them.
+Every string the app can show, under the screen it shows up on. 2179 of them.
 The second column is only filled in where the English is ambiguous on its own
 If one tripped you up and the column is empty, that is worth telling us, and
 the answer goes into `src/i18n/context.jsonc` where the next translator of the
@@ -65,6 +65,7 @@ you are actually typing into, which is easier than reading it here.
 | `1 month` | How long a shared link lasts, counted from the moment it is made |
 | `1 week` | How long a shared link lasts, counted from the moment it is made |
 | `A–B repeat` |  |
+| `After {n} songs` |  |
 | `Align lyric words` |  |
 | `Allow downloads` | Whether whoever gets the link can download the music, not only listen to it |
 | `Android may stop playback in the background, interrupt downloads or delay the sleep timer. Allowing unrestricted battery use fixes it.` |  |
@@ -81,7 +82,6 @@ you are actually typing into, which is easier than reading it here.
 | `Couldn't find anything to mix with this song` | Toast: the server had nothing similar to carry on with |
 | `Couldn't save the file` | Toast: writing to the chosen folder failed |
 | `Couldn't send the file` | Toast: handing it to another app failed |
-| `Cover art` | Three places, one word: a section header in Settings › Player, a line of the storage bar in Settings › Downloads, and what the screen reader calls the picture in the song information sheet |
 | `Current lyrics` |  |
 | `Date added` |  |
 | `Devices` | The audio output devices to cast to |
@@ -107,7 +107,6 @@ you are actually typing into, which is easier than reading it here.
 | `Local song metadata` |  |
 | `Long audio and bookmarks` |  |
 | `Lyric poster` |  |
-| `Lyrics tools` |  |
 | `Metadata and local artwork` |  |
 | `min remaining` |  |
 | `Mix started` | The toast that says the app is now picking the songs |
@@ -123,6 +122,7 @@ you are actually typing into, which is easier than reading it here.
 | `Pin to top` | Keep this at the top of its list, above everything else. `Unpin` undoes it |
 | `Play count` |  |
 | `Playback stopped` | The mini player when there is nothing playing any more |
+| `Playlist` | A list saved on the server. Not the queue |
 | `Playlist exported` |  |
 | `Plays` | How many times the song has been played |
 | `Rate` | Verb: give it stars. Used for a song and for an artist. Not "bitrate" |
@@ -140,11 +140,11 @@ you are actually typing into, which is easier than reading it here.
 | `Send to another app` | A value of `Export`: hand the file to another app |
 | `Sending to another app isn't available on this device` | Toast: this phone has nothing that takes a shared file |
 | `Server didn't allow downloads` | Warning after sharing: the link was made and works, but the call that turns downloading on did not go through |
-| `Share` | Make a link on the server that others can open. Getting the file itself out is `Export` |
 | `Share “{name}”` | The sheet's title, with what is being shared |
 | `Shuffle favorites` | Shortcut on the app's launcher icon (long press). Short: launchers cut long labels |
 | `Size` | The size of the quick grid tiles |
 | `Sleep timer ({n} min left)` | The menu row while it is counting down. `{n}` is minutes still to go |
+| `Sleep timer ({n} songs left)` |  |
 | `Sleep timer (end of song)` | The same row when it is set to stop at the end of this song |
 | `Sleep timer off` | The toast that says it was turned off |
 | `Something went wrong` |  |
@@ -163,6 +163,7 @@ you are actually typing into, which is easier than reading it here.
 | `View queue` | Read out by the screen reader for the button that opens the queue |
 | `What's new` | Opens what changed in this version |
 | `When the song ends` | A value of the sleep timer: stop when this song finishes, however long that is |
+| `Will pause after {n} songs` |  |
 | `Will pause in {n} min` | Toast when it is set |
 | `Will pause when the song ends` | Toast when it is set to the end of the song |
 | `Year` | Label of a field in the song information sheet: the year of the release |
@@ -379,7 +380,6 @@ you are actually typing into, which is easier than reading it here.
 | String | What it is |
 | --- | --- |
 | `Clear history` | Throw the listening history away |
-| `History` | The listening history: what was played and when |
 | `History cleared` | Toast |
 | `Nothing played yet` | Empty state: this phone has not played anything yet |
 | `Songs you play will show up here.` | The line under an empty state, saying how to fill it |
@@ -390,11 +390,13 @@ you are actually typing into, which is easier than reading it here.
 
 | String | What it is |
 | --- | --- |
+| `{time} left` |  |
 | `A mix of favorites and discoveries` |  |
 | `another device` |  |
 | `Back online` | The toast shown when the server answers again and the app comes out of offline mode |
 | `Could not refresh recommendations. Your saved picks are kept.` |  |
 | `Couldn't reach the server. Check your connection.` | Error on Home when the server does not answer at all |
+| `Couldn't resume the queue` |  |
 | `Daily mix` |  |
 | `Discover` | Home section: discovery suggestions |
 | `From the archives` |  |
@@ -408,6 +410,7 @@ you are actually typing into, which is easier than reading it here.
 | `Made for you` |  |
 | `Most played albums` | A section of Home: the records played most |
 | `Most played songs` | A section of Home: the songs played most, as songs |
+| `Next episode` |  |
 | `Older music worth revisiting` |  |
 | `Paused on {player}` |  |
 | `Picks for you` |  |
@@ -419,7 +422,12 @@ you are actually typing into, which is easier than reading it here.
 | `Recent episodes` |  |
 | `Recent releases in your library` |  |
 | `Refresh recommendations` |  |
+| `Remove saved queue: {name}` |  |
+| `Resume queue: {name}` |  |
 | `Saved for today` |  |
+| `Saved queue` |  |
+| `Saved queue removed` |  |
+| `Saved queues` |  |
 | `Scanning your music…` | Going through the phone's own files |
 | `Your saved recommendations` |  |
 
@@ -650,7 +658,6 @@ you are actually typing into, which is easier than reading it here.
 | `Korean` |  |
 | `Lyrics are too large` |  |
 | `Manage downloaded models` |  |
-| `None` | One of the values of “Buttons next to play” |
 | `Offline lyric translation` |  |
 | `On-device translation is available on Android` |  |
 | `Polish` |  |
@@ -674,6 +681,7 @@ you are actually typing into, which is easier than reading it here.
 | String | What it is |
 | --- | --- |
 | `No lyrics available for this song.` | Empty state on the lyrics screen |
+| `Select` |  |
 | `Show cover` | Lyrics screen: the button that goes back to the cover art |
 | `Show remaining time` |  |
 | `Show total time` |  |
@@ -1015,7 +1023,6 @@ you are actually typing into, which is easier than reading it here.
 | `Explicit` | A value of `Content`: the recording carries a parental advisory (strong language). Also read out for the E badge next to a title |
 | `Forward {n} seconds` | Read out by the screen reader for the seek button. `{n}` is how many seconds it is set to |
 | `Headphones` |  |
-| `History` | The listening history: what was played and when |
 | `Local audio` |  |
 | `Media volume` |  |
 | `No devices found` |  |
@@ -1032,10 +1039,12 @@ you are actually typing into, which is easier than reading it here.
 | `Repeat` | Start again at the end |
 | `Search again` |  |
 | `Searching for devices…` | In the output sheet: looking for speakers and TVs to cast to |
+| `Select` |  |
 | `Server speakers (Jukebox)` | Playing out of the speakers attached to the server itself, rather than the phone. Subsonic calls this jukebox mode |
 | `Show cover` | Lyrics screen: the button that goes back to the cover art |
 | `Show remaining time` |  |
 | `Show total time` |  |
+| `Sleep timer ({n} songs left)` |  |
 | `Song info` |  |
 | `Streamed audio` |  |
 | `Synchronized with the phone volume buttons` |  |
@@ -1081,7 +1090,6 @@ you are actually typing into, which is easier than reading it here.
 | `Remove cover` | Screen reader label for the small x on a chosen picture |
 | `Removed from playlist` | Toast, with an undo button next to it |
 | `Reorder requires at least two songs` |  |
-| `Share` | Make a link on the server that others can open. Getting the file itself out is `Export` |
 | `Suggested tracks` | Section heading at the bottom of a playlist: songs the server recommends based on what is already in the playlist |
 | `This playlist is empty` | Empty state heading |
 | `Turn on` | The confirm button of that question |
@@ -1258,16 +1266,18 @@ you are actually typing into, which is easier than reading it here.
 | --- | --- |
 | `At the end of the queue` | Queue screen header: the songs 'Add to queue' put after everything else |
 | `Clear queue` | Menu action: empty the list of what is coming |
+| `Couldn't save the queue` |  |
 | `Explicit` | A value of `Content`: the recording carries a parental advisory (strong language). Also read out for the E badge next to a title |
 | `Get the server's queue` | Queue screen action: replace what is playing here with the queue the server has, which is the one left on another player |
-| `History` | The listening history: what was played and when |
 | `Next from {name}` | Heading on the queue screen: what is coming, and where it comes from. `{name}` is an album, a playlist or a mix |
 | `Next in queue` | Queue screen header: the track that plays next |
 | `Now playing` | Heading on the queue screen over the song sounding right now. The player's own label is `NOW PLAYING`, a different string |
 | `Play a song or album to start the queue.` | The line under the empty queue |
 | `Queue brought over` | The toast that says it worked |
 | `Queue cleared` | Toast |
+| `Queue saved` |  |
 | `Removed from queue` | Toast |
+| `Save queue` |  |
 | `Stop the mix` | Stop the app carrying on with similar songs when the queue runs out |
 | `The current song keeps playing.` | The line under the clear-queue dialog: only what is coming goes |
 | `The mix won't grow any further` | Toast after stopping the mix: what is in the queue stays, nothing new is added |
@@ -1477,6 +1487,92 @@ you are actually typing into, which is easier than reading it here.
 | `This chapter cannot be selected for stopping.` |  |
 | `TXT example: 00:00 Introduction. JSON uses title, start and optional end. Maximum 1 MiB.` |  |
 
+## Settings › Customize player
+
+| String | What it is |
+| --- | --- |
+| `Always previous track` | A value of `Previous button`: never restarts, always goes back a song |
+| `AMLL reference` | One of the values of “Player layout” |
+| `AMLL uses a shared cover transition, full-page lyrics and an artwork mesh background. Your previous player remains available.` | The line under “Lyrics”, explaining it |
+| `Animated cover background` | A setting: an animated cover (GIF, animated WebP) is shown full screen behind the player instead of inside the square |
+| `Arrangement` |  |
+| `Artwork palette in full player` |  |
+| `Background` | Section header over what is drawn behind the player. Its two values are `Plain` and `Blurred cover` |
+| `Blur inactive lyrics` | A switch in the Lyrics section: progressively softens synchronized lyric rows away from the current line |
+| `Blurred cover` | A value of `Background`: the album art, blurred, behind the player |
+| `Bold font weight` | One of the values of “Lyrics weight” |
+| `Bottom row` |  |
+| `Buttons` | Which player buttons to show |
+| `Buttons next to play` |  |
+| `Centered` | One of the values of “Lyrics alignment” |
+| `Cover color` | The colour taken from the cover art |
+| `Customize player` |  |
+| `Devices` | The audio output devices to cast to |
+| `Disable online search` | A value of `Lyrics source`: only ever use the ones that came with the file |
+| `Elements` | Which player elements to show |
+| `Fit cover art` | Show the whole cover even if it is not square, instead of cropping it to fill |
+| `Floating popup glass` |  |
+| `Go to album` | Leave this sheet and open the album the song is on |
+| `Grouped in the middle` | One of the values of “Arrangement” |
+| `Keep paused when skipping` |  |
+| `Left` | One of the values of “Lyrics alignment” |
+| `Light font weight` | One of the values of “Lyrics weight” |
+| `Lyrics alignment` |  |
+| `Lyrics background` | What is drawn behind the lyrics screen, the full screen one |
+| `Lyrics card background` | What is drawn behind the small lyrics card that peeks under the player. Not the same thing as `Lyrics background` |
+| `Lyrics size` |  |
+| `Lyrics source` | Where lyrics are looked for. Its values are the three `Prefer…`/`Disable…` lines |
+| `Lyrics weight` |  |
+| `Medium font weight` | One of the values of “Lyrics weight” |
+| `Mini player` |  |
+| `Mini player blur` |  |
+| `No` | A setting value meaning none or zero, not the answer to a question: no crossfade, no seek buttons |
+| `Nothing` | A value of `On cover tap`: tapping the cover does nothing |
+| `On cover double tap` | Settings > Player: what tapping the album artwork twice does |
+| `On cover tap` | What tapping the cover art in the player does. One tap and two share the same values, listed below |
+| `Open lyrics screen` | A value of `On cover tap` |
+| `Plain` | A value of `Background`: a flat colour behind the player, no picture |
+| `Play or pause` | One of its options: the same as the play button |
+| `Player appearance` |  |
+| `Player background` | What is drawn behind the player: the blurred artwork, or a flat tint |
+| `Player layout` |  |
+| `Popup presets keep their reference blur. Artwork colors affect only the full player, never the mini player or tabs.` | The line under “Floating popup glass”, explaining it |
+| `Prefer local lyrics` | A value of `Lyrics source`: use the ones that came with the file first |
+| `Prefer online search` | A value of `Lyrics source`: look them up on the internet first |
+| `Previous and next` | One of the values of “Buttons next to play” |
+| `Previous appearance` | One of the values of “Floating popup glass” |
+| `Previous button` | What the previous button does when a song is already playing. Its values are the two lines below it |
+| `Regular font weight` | One of the values of “Lyrics weight” |
+| `Reset player appearance?` |  |
+| `Resonus layout` |  |
+| `Restart, then previous track` | A value of `Previous button`: the first press goes back to the start of this song, the second to the one before |
+| `Same as bottom bar` | One of the values of “Floating popup glass” |
+| `Same as More menu` | One of the values of “Floating popup glass” |
+| `Sample album` |  |
+| `Sample artist` |  |
+| `Sample lyric line {n}` |  |
+| `Sample track` |  |
+| `Scroll long titles` | A title too long to fit slides sideways, over and over, instead of being cut off |
+| `Semi-bold font weight` | One of the values of “Lyrics weight” |
+| `Show album & year` |  |
+| `Show artist card` |  |
+| `Show lyrics card` |  |
+| `Show lyrics on the cover` | A value of `On cover tap`: the lyrics take the cover's place, without leaving the player |
+| `Show output device name` |  |
+| `Show previous tracks` | Whether the queue keeps the songs already played, dimmed, above the current one |
+| `Show quality label` |  |
+| `Show rating` |  |
+| `Show system volume` |  |
+| `Skip buttons` | The seek forward / back buttons setting |
+| `Slightly blur synchronized lyrics other than the current line to emphasize what is playing.` | Help text under that switch. Only the current synchronized lyric line stays sharp |
+| `Sources, fonts, blur and lyric backgrounds.` |  |
+| `Spread across the width` | One of the values of “Arrangement” |
+| `Swap favorite and menu` | Exchange the places of those two buttons in the player, for whichever hand you hold the phone in |
+| `This also resets the bottom row order.` |  |
+| `Timing, translation and lyric editing for the selected song.` |  |
+| `Untinted glass` | One of the values of “Floating popup glass” |
+| `Where to get lyrics from. Online search uses LRCLIB (sends the artist and title).` |  |
+
 ## Settings › Diagnostics
 
 | String | What it is |
@@ -1491,7 +1587,6 @@ you are actually typing into, which is easier than reading it here.
 | `Measured over the last {n} min of use.` |  |
 | `Measuring is off (Settings › About), so there is nothing to show.` | Empty state on the Diagnostics screen when `Measure performance` has never been switched on |
 | `Moments when the app stopped responding, longest first.` |  |
-| `None` | One of the values of “Buttons next to play” |
 | `None over 120 ms.` |  |
 | `Nothing measured yet.` |  |
 | `Profile` | Section header over what kind of server the profile is. Not a user profile |
@@ -1564,7 +1659,6 @@ you are actually typing into, which is easier than reading it here.
 | `Cache size` |  |
 | `Cache songs you play` |  |
 | `Cached songs` |  |
-| `Cover art` | Three places, one word: a section header in Settings › Player, a line of the storage bar in Settings › Downloads, and what the screen reader calls the picture in the song information sheet |
 | `Delete all downloads` |  |
 | `Delete all downloads?` |  |
 | `Download codec` |  |
@@ -1644,7 +1738,6 @@ you are actually typing into, which is easier than reading it here.
 | `Active` |  |
 | `Couldn't load the font` |  |
 | `default` | Lower case on purpose: it goes in brackets after the system font label, `System font (default)` |
-| `Font` |  |
 | `Load a .ttf or .otf file` |  |
 | `Loaded` |  |
 | `Make sure the file is a valid .ttf or .otf font.` |  |
@@ -2003,7 +2096,6 @@ you are actually typing into, which is easier than reading it here.
 | `Exact artist aliases` |  |
 | `Local corrections` |  |
 | `Local display correction` | The line under “Preview affected loaded items”, explaining it |
-| `Lyric fonts` |  |
 | `Map explicitly entered full names to one display name. This never merges artist IDs, moves music or matches similar names automatically.` |  |
 | `No matching loaded items.` |  |
 | `Preview affected loaded items` |  |
@@ -2089,7 +2181,6 @@ you are actually typing into, which is easier than reading it here.
 | `Japanese lyric font` |  |
 | `Korean lyric font` |  |
 | `Latin lyric font` |  |
-| `Lyric fonts` |  |
 | `Medium sans serif` |  |
 | `Restore default lyric fonts` |  |
 | `Sans serif` |  |
@@ -2138,16 +2229,13 @@ you are actually typing into, which is easier than reading it here.
 | `Centered` | One of the values of “Lyrics alignment” |
 | `Cover color` | The colour taken from the cover art |
 | `Disable online search` | A value of `Lyrics source`: only ever use the ones that came with the file |
-| `Font` |  |
 | `Left` | One of the values of “Lyrics alignment” |
 | `Light font weight` | One of the values of “Lyrics weight” |
-| `Lyric fonts` |  |
 | `Lyrics alignment` |  |
 | `Lyrics background` | What is drawn behind the lyrics screen, the full screen one |
 | `Lyrics card background` | What is drawn behind the small lyrics card that peeks under the player. Not the same thing as `Lyrics background` |
 | `Lyrics size` |  |
 | `Lyrics source` | Where lyrics are looked for. Its values are the three `Prefer…`/`Disable…` lines |
-| `Lyrics tools` |  |
 | `Lyrics weight` |  |
 | `Medium font weight` | One of the values of “Lyrics weight” |
 | `Plain` | A value of `Background`: a flat colour behind the player, no picture |
@@ -2170,7 +2258,6 @@ you are actually typing into, which is easier than reading it here.
 | `Lyric poster` |  |
 | `Lyric timing` |  |
 | `Lyric timing could not be loaded. Your saved values have not been changed.` |  |
-| `Lyrics tools` |  |
 | `Negative values show lyrics earlier; positive values show them later. Saved for this song only.` | The line under “Lyric timing”, explaining it |
 | `Offline lyric translation` |  |
 | `Original lyric files and downloaded copies stay unchanged.` |  |
@@ -2377,7 +2464,6 @@ you are actually typing into, which is easier than reading it here.
 | `Appearance, accent color and artwork colors` |  |
 | `Apple Music or Spotify, album, playlist and song lists` |  |
 | `Bottom tabs, startup page, swipes and haptics` |  |
-| `Font` |  |
 | `Glass presets and material parameters` |  |
 | `Glass tuning` |  |
 | `Home & browsing` |  |
@@ -2453,10 +2539,9 @@ you are actually typing into, which is easier than reading it here.
 | `Bottom row` |  |
 | `Buttons` | Which player buttons to show |
 | `Buttons next to play` |  |
-| `Cover art` | Three places, one word: a section header in Settings › Player, a line of the storage bar in Settings › Downloads, and what the screen reader calls the picture in the song information sheet |
 | `Cover color` | The colour taken from the cover art |
+| `Customize player` |  |
 | `Elements` | Which player elements to show |
-| `Favorite` | One of the values of “Buttons next to play” |
 | `Fit cover art` | Show the whole cover even if it is not square, instead of cropping it to fill |
 | `Floating popup glass` |  |
 | `Go to album` | Leave this sheet and open the album the song is on |
@@ -2464,7 +2549,6 @@ you are actually typing into, which is easier than reading it here.
 | `Mini player` |  |
 | `Mini player blur` |  |
 | `No` | A setting value meaning none or zero, not the answer to a question: no crossfade, no seek buttons |
-| `None` | One of the values of “Buttons next to play” |
 | `Nothing` | A value of `On cover tap`: tapping the cover does nothing |
 | `On cover double tap` | Settings > Player: what tapping the album artwork twice does |
 | `On cover tap` | What tapping the cover art in the player does. One tap and two share the same values, listed below |
@@ -2476,6 +2560,7 @@ you are actually typing into, which is easier than reading it here.
 | `Player background` | What is drawn behind the player: the blurred artwork, or a flat tint |
 | `Player layout` |  |
 | `Popup presets keep their reference blur. Artwork colors affect only the full player, never the mini player or tabs.` | The line under “Floating popup glass”, explaining it |
+| `Preview changes to the player, lyrics and queue.` |  |
 | `Previous and next` | One of the values of “Buttons next to play” |
 | `Previous appearance` | One of the values of “Floating popup glass” |
 | `Previous button` | What the previous button does when a song is already playing. Its values are the two lines below it |
@@ -2760,7 +2845,6 @@ you are actually typing into, which is easier than reading it here.
 | `Does not contain` |  |
 | `Enter a name and valid year range` |  |
 | `Equals` |  |
-| `Favorite` | One of the values of “Buttons next to play” |
 | `Favorites only` |  |
 | `From year` |  |
 | `Genre` | Label of a field in the song information sheet |
@@ -2970,6 +3054,7 @@ you are actually typing into, which is easier than reading it here.
 | `Couldn't load songs.` | Error on the screen, with a Retry button |
 | `Couldn't play the song` | Toast: the app could not start it at all |
 | `Couldn't save podcast settings.` |  |
+| `Cover art` | Three places, one word: a section header in Settings › Player, a line of the storage bar in Settings › Downloads, and what the screen reader calls the picture in the song information sheet |
 | `Create` | The confirm button of the new-playlist dialog. A verb |
 | `Created playlist not found` |  |
 | `CUE audio is being cleared` |  |
@@ -3005,8 +3090,11 @@ you are actually typing into, which is easier than reading it here.
 | `Export, import or restore app preferences` |  |
 | `Exporting…` | The file is being copied out |
 | `failed` |  |
+| `Favorite` | One of the values of “Buttons next to play” |
 | `Favorites` | The songs, albums and artists you starred |
 | `Find in playlist` | Placeholder of the search box hidden above a tracklist, for finding a song within it |
+| `Font` |  |
+| `History` | The listening history: what was played and when |
 | `Hold to go back to {tab}` | The hint on holding the back arrow. `{tab}` is Home, Search or Library |
 | `Home` | The first tab, and a folder in the car |
 | `Import, export & transfer` |  |
@@ -3025,8 +3113,10 @@ you are actually typing into, which is easier than reading it here.
 | `Local edits and artist aliases` |  |
 | `Local metadata changed. Review again.` |  |
 | `Lost the connection to {name}` |  |
+| `Lyric fonts` |  |
 | `Lyric sources` |  |
 | `Lyrics` | The words of the song. Also a line of the storage bar, where it is their size on the phone |
+| `Lyrics tools` |  |
 | `Manage playlists` |  |
 | `Manage where music comes from, organize your collection and enrich its information.` |  |
 | `Mark all as played` |  |
@@ -3047,6 +3137,7 @@ you are actually typing into, which is easier than reading it here.
 | `Next` | Player control: the next track (accessibility label) |
 | `No results` | Nothing matched what was typed |
 | `No results for “{q}”` | Empty state. `{q}` is what was typed |
+| `None` | One of the values of “Buttons next to play” |
 | `Not available offline` | This one is not downloaded, so it cannot play without a connection |
 | `Nothing here is downloaded` | Toast when playing something that is not downloaded, offline |
 | `Nothing to shuffle yet` | Empty state: there is nothing here to play in random order |
@@ -3111,6 +3202,7 @@ you are actually typing into, which is easier than reading it here.
 | `Server libraries, scanning and local music` |  |
 | `Server took too long to respond` |  |
 | `Session expired: sign in again` |  |
+| `Share` | Make a link on the server that others can open. Getting the file itself out is `Export` |
 | `Show all` | Opens the full list of what the row is showing a few of |
 | `Show less` | Folds it back |
 | `Show more` | Unfolds the rest of a text that was cut short |

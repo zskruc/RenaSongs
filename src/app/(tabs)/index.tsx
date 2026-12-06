@@ -39,6 +39,7 @@ import { ArtistRow } from '@/components/ArtistRow';
 import { AlbumCard } from '@/components/AlbumCard';
 import { AlbumCardsSkeleton } from '@/components/AlbumCardsSkeleton';
 import { ArtistCard } from '@/components/ArtistCard';
+import { SavedQueueCard, useSavedQueueEntries } from '@/components/SavedQueueCard';
 import { PlayingElsewhereCard } from '@/components/PlayingElsewhereCard';
 import { DailyRecommendationsSection } from '@/components/DailyRecommendationsSection';
 import { Cover } from '@/components/Cover';
@@ -47,6 +48,7 @@ import { Message } from '@/components/Message';
 import { OfflineIndicator } from '@/components/OfflineIndicator';
 import { PlaylistCard } from '@/components/PlaylistCard';
 import { PodcastEpisodeCard } from '@/components/PodcastEpisodeCard';
+import { NextPodcastEpisodeShelf } from '@/components/podcast/NextPodcastEpisodeShelf';
 import { TrackRow } from '@/components/TrackRow';
 import { useLiquidDockScrollHandler } from '@/hooks/useLiquidDock';
 import { useDominantColor } from '@/hooks/useDominantColor';
@@ -632,6 +634,42 @@ function PodcastEpisodesSection({ title }: { title: string }) {
   );
 }
 
+function SavedQueuesSection() {
+  const t = useT();
+  const preference = useContext(ShelfContext);
+  const card = useShelfCard();
+  const compact = useShelfRows();
+  const entries = useShelfItems(useSavedQueueEntries());
+  if (!entries?.length) return null;
+  return (
+    <HomeShelf>
+      <HomeShelfTitle>{t('Saved queues')}</HomeShelfTitle>
+      {compact ? (
+        <View style={styles.savedQueueRows}>
+          {entries.map((entry) => <SavedQueueCard key={entry.id} entry={entry} compact />)}
+        </View>
+      ) : preference?.layout === 'grid' ? (
+        <HomeShelfGrid items={entries} rows={preference.rows} cardWidth={card}
+          keyFor={(entry) => entry.id} renderCard={(entry) => <SavedQueueCard entry={entry} width={card} />} />
+      ) : (
+        <FlatList {...listPerf} horizontal data={entries} keyExtractor={(entry) => entry.id}
+          showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rowContent}
+          renderItem={({ item }) => <SavedQueueCard entry={item} width={card} />} />
+      )}
+    </HomeShelf>
+  );
+}
+
+function NextPodcastEpisodesSection() {
+  const t = useT();
+  const preference = useContext(ShelfContext);
+  const card = useShelfCard();
+  const rows = useShelfRows();
+  return <NextPodcastEpisodeShelf title={t('Next episode')} limit={preference?.limit}
+    cardWidth={card} rows={rows} gridRows={preference?.layout === 'grid' ? preference.rows : undefined}
+    renderShelf={(content, title) => <HomeShelf><HomeShelfTitle>{title}</HomeShelfTitle>{content}</HomeShelf>} />;
+}
+
 /** Pick one (Fisher-Yates); for the "random" sections. */
 function shuffled<T>(arr: T[]): T[] {
   const a = arr.slice();
@@ -930,7 +968,7 @@ function ScanningPanel() {
 const HOME_ALBUM_CONFIG: Record<
   Exclude<
     HomeSectionKey,
-    'randomArtists' | 'discover' | 'playlists' | 'mostPlayedSongs' | 'randomSongs' | 'podcasts' | 'dailyRecommendations'
+    'randomArtists' | 'discover' | 'playlists' | 'mostPlayedSongs' | 'randomSongs' | 'podcasts' | 'nextPodcastEpisode' | 'savedQueues' | 'dailyRecommendations'
   >,
   { title: string; type: 'newest' | 'recent' | 'frequent' | 'random' | 'byYear' }
 > = {
@@ -1148,10 +1186,14 @@ export default function HomeScreen() {
         {showPlayingElsewhere ? <PlayingElsewhereCard /> : null}
         <HomeChips offline={offline} />
         {!offline && serverUnreachable ? (
-          <Message
-            text={t("Couldn't reach the server. Check your connection.")}
-            onRetry={onRefresh}
-          />
+          <>
+            <Message text={t("Couldn't reach the server. Check your connection.")} onRetry={onRefresh} />
+            {homeSections.some((section) => section.key === 'savedQueues' && section.enabled) ? (
+              <ShelfContext.Provider value={presentation.data.shelves.savedQueues}>
+                <SavedQueuesSection />
+              </ShelfContext.Provider>
+            ) : null}
+          </>
         ) : (
           <>
             {showQuickGrid ? <QuickGrid /> : null}
@@ -1189,6 +1231,10 @@ export default function HomeScreen() {
               if (s.key === 'podcasts') {
                 return wrap(<PodcastEpisodesSection key={s.key} title={t('Recent episodes')} />);
               }
+              if (s.key === 'nextPodcastEpisode') {
+                return wrap(<NextPodcastEpisodesSection />);
+              }
+              if (s.key === 'savedQueues') return wrap(<SavedQueuesSection />);
               if (s.key === 'mostPlayedSongs') {
                 return wrap(<MostPlayedSongsSection key={s.key} title={t('Most played songs')} />);
               }
@@ -1232,6 +1278,7 @@ const voltaStyles = themed((colors) => ({
 }));
 
 const styles = themed((colors) => ({
+  savedQueueRows: { paddingHorizontal: spacing.lg, gap: spacing.sm },
   safe: { flex: 1, backgroundColor: colors.background },
   topHeader: { paddingTop: spacing.md },
   content: { paddingBottom: spacing.md },

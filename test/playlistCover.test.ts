@@ -1,3 +1,4 @@
+import * as playlistMembership from '../src/lib/playlistMembership';
 import { completeDownloadedPlaylists } from '../src/lib/downloadedPlaylists';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -29,6 +30,7 @@ function harness() {
   const index = createCoverIndex();
   const requests: { owner: Owner; id: string; size: number }[] = [];
   const imports: Record<string, unknown> = {
+    '@/lib/playlistMembership': playlistMembership,
     '@/lib/downloadsDb': {},
     '@/lib/downloadedPlaylists': { completeDownloadedPlaylists },
     '@/lib/downloadedBrowse': { guardDownloadedRead: async (read: () => Promise<unknown>) => read() },

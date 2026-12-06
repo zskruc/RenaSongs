@@ -1,3 +1,4 @@
+import { canEditTracks } from '../src/lib/playlistMembership';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -67,7 +68,7 @@ function harness() {
       return (folder.songs[folderId ?? 'all'] ?? []).slice(offset, offset + Math.min(count, folder.cap)).map(song);
     },
   };
-  const context: Record<string, any> = { captureLyricOwner: () => () => state.auth === owner && profile === 'original' && !state.offline, exports: {}, Subsonic: backend, Local: { getSongList: async (_sort: string, count: number, offset: number) => ['local-one', 'local-two'].slice(offset, offset + count).map(song) },
+  const context: Record<string, any> = { canEditTracks, captureLyricOwner: () => () => state.auth === owner && profile === 'original' && !state.offline, exports: {}, Subsonic: backend, Local: { getSongList: async (_sort: string, count: number, offset: number) => ['local-one', 'local-two'].slice(offset, offset + count).map(song) },
     profileScopeId: () => profile, useAuthStore: { getState: () => state }, useLibraries: { getState: () => ({ disabled: folder }) }, useOfflineQueue: { getState: () => queue },
     queryClient: { invalidateQueries: (key: unknown) => { invalidations.push(plain(key)); } },
     enabledFolderIds: (auth: SubsonicAuth) => { assert.equal(auth, owner); return folder.ids; }, outboxFileFor: outboxFile,

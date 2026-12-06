@@ -31,7 +31,7 @@ function navigationTarget(initializer, source) {
 /** Match the categories visible on Settings home. Routes and saved search IDs stay stable. */
 const categoryRoutes = {
   'Playback & sound': ['playback', 'equalizer', 'scrobbling', 'shuffle', 'shuffle-links', 'silence-trim', 'loudness-analysis'],
-  'Player & lyrics': ['player', 'player-buttons', 'lyrics', 'lyrics-tools', 'lyric-fonts', 'lyric-sources'],
+  'Player & lyrics': ['player', 'customize-player', 'player-buttons', 'lyrics', 'lyrics-tools', 'lyric-fonts', 'lyric-sources'],
   'Podcasts & long audio': ['longform', 'audiobooks', 'long-audio', 'chapters', 'listening-tools'],
   'Appearance & layout': ['personalization', 'page-layouts', 'home-layout', 'interface', 'theme', 'glass', 'font', 'language', 'discovery-layout', 'home-title', 'home-buttons', 'home-sections', 'home-chips', 'quick-grid', 'greeting', 'home-widgets', 'navigation-bar', 'explore-sections', 'library-chips', 'song-lists'],
   'Library & metadata': ['music-tools', 'library', 'music-search', 'listening-stats', 'smart-playlists', 'duplicates', 'local-customizations'],
@@ -78,10 +78,19 @@ function visitNavigation(node) {
 }
 visitNavigation(navigationSource);
 const entries = [], navigationTargets = new Map();
+// Shared preview controls stay indexed under their original standalone pages.
+const sharedControls = {
+  'settings/player.tsx': 'PlayerPreferenceSections.tsx',
+  'settings/lyrics.tsx': 'LyricsPreferenceSections.tsx',
+  'settings/player-buttons.tsx': 'PlayerButtonsEditor.tsx',
+};
 for (const { file, route, category } of [...pages, ...externalPages]) {
-  const source = ts.createSourceFile(file, readFileSync(new URL(`src/app/${file}`, root), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const fileText = readFileSync(new URL(`src/app/${file}`, root), 'utf8');
+  const controls = sharedControls[file] ? readFileSync(new URL(`src/components/${sharedControls[file]}`, root), 'utf8') : '';
+  const source = ts.createSourceFile(file, `${fileText}\n${controls}`, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const labels = new Set(), optionAliases = new Map(), labelDestinations = new Map(); let heading;
   function recordLabel(label, destination) {
+    if (route === '/settings/customize-player') return;
     labels.add(label);
     const destinations = labelDestinations.get(label) ?? new Set();
     destinations.add(destination);

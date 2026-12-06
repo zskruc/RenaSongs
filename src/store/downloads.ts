@@ -90,6 +90,7 @@ class TransferError extends Error {
   constructor(
     message: string,
     readonly status?: number,
+    readonly transcodeRefused = false,
   ) {
     super(message);
   }
@@ -510,6 +511,44 @@ export function isErrorBody(headers: Record<string, string> | undefined): boolea
   return /^\s*(application\/json|application\/xml|text\/xml|text\/html)/i.test(
     header(headers, 'content-type'),
   );
+}
+
+const MAX_TRANSCODE_ERROR_BYTES = 16 * 1024;
+
+/** Only a complete, structured refusal of the requested transcode can change the source. */
+async function isTranscodeRefusal(response: FileSystem.FileSystemDownloadResult, part: string, expectedTotal: number): Promise<boolean> {
+  if (![200, 406, 415, 500, 501].includes(response.status) || header(response.headers, 'retry-after')) return false;
+  const mime = header(response.headers, 'content-type');
+  const json = /^\s*application\/json\b/i.test(mime);
+  if (!json && !/^\s*(application|text)\/xml\b/i.test(mime)) return false;
+
+  try {
+    const bytes = await fileSize(part);
+    if (bytes <= 0 || bytes > MAX_TRANSCODE_ERROR_BYTES || expectedTotal > 0 && bytes !== expectedTotal) return false;
+    const body = await FileSystem.readAsStringAsync(part);
+    let code: unknown, message: unknown;
+    if (json) {
+      const result = JSON.parse(body)?.['subsonic-response'];
+      if (result?.status !== 'failed') return false;
+      code = result.error?.code;
+      message = result.error?.message;
+    } else {
+      const envelope = /^(?:\s*<\?xml[^>]*\?>)?\s*<subsonic-response\b([^>]*)>([\s\S]*)<\/subsonic-response>\s*$/i.exec(body);
+      const error = envelope && /\bstatus=["']failed["']/i.test(envelope[1]) && /<error\s+([^>]*?)\s*\/?>/i.exec(envelope[2]);
+      if (!error) return false;
+      code = /\bcode=["'](\d+)["']/i.exec(error[1])?.[1];
+      message = /\bmessage=(?:"([^"]*)"|'([^']*)')/i.exec(error[1])?.slice(1).find((value) => value !== undefined);
+    }
+    if (code !== 0 && code !== '0' || typeof message !== 'string') return false;
+    if (/\b(timeout|timed out|temporar\w*|too many|try again|retry|busy|quota|forbidden|unauthori[sz]ed|denied access)\b/i.test(message)) return false;
+    // Navidrome may report just the failed cache path, with its configured
+    // "transcoding" directory. A similarly missing source song is unrelated.
+    return /\btranscod(?:ing|er|e)\b/i.test(message) && /\b(?:disabled|unsupported|not supported|cannot|could not|failed|no transcoding command)\b/i.test(message)
+      || /\btranscod(?:ing|e) cache\b/i.test(message) && /\b(?:missing|not found|no such file|error accessing|permission denied|not a directory)\b/i.test(message)
+      || /[\\/]transcoding[\\/]/i.test(message) && /\b(?:no such file or directory|permission denied|not a directory)\b/i.test(message);
+  } catch {
+    return false;
+  }
 }
 
 // File extension the server returns when transcoding to each codec.
@@ -1174,6 +1213,7 @@ export const useDownloads = create<DownloadsState>((set, get) => {
       const suffix = ++sequence;
       let transfer: ReturnType<typeof FileSystem.createDownloadResumable> | undefined;
       let transferAuth: SubsonicAuth | undefined, transferUrl = '', resume = false, offset = 0;
+      let originalFallback: SubsonicAuth | undefined;
       let response: FileSystem.FileSystemDownloadResult | undefined;
       let part = '', final = '', dlBitRate: number | undefined, moved = false, committed = false, ownsFinal = false, expectedTotal = 0;
       let diagnosticTarget: { ext: string; bitRate?: number } | undefined;
@@ -1195,7 +1235,7 @@ export const useDownloads = create<DownloadsState>((set, get) => {
           await ensureAlbum(song, context); context.check();
           for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
             try {
-              const source = songFileUrl(context.auth, song);
+              const source = originalFallback === context.auth ? fileUrlFor(context.auth, song, 0, '') : songFileUrl(context.auth, song);
               diagnosticTarget = { ext: source.ext, bitRate: source.bitRate };
               const destination = `${dir}files/${hashKey(song.id)}.${source.ext}`;
               if (!part) { final = destination; part = `${dir}files/${hashKey(song.id)}.queue-${suffix}.${source.ext}`; dlBitRate = source.bitRate; }
@@ -1253,6 +1293,10 @@ export const useDownloads = create<DownloadsState>((set, get) => {
                   expectedTotal = header(response.headers, 'content-encoding') ? 0 : Number(header(response.headers, 'content-length')) || 0;
                 }
               }
+              if (source.bitRate != null && !moved && !resume && response && await isTranscodeRefusal(response, part, expectedTotal)) {
+                context.check();
+                throw new TransferError('Server refused audio transcoding', response.status, true);
+              }
               if (!response || (response.status !== 200 && response.status !== 206)) throw new TransferError(`HTTP ${response?.status}`, response?.status);
               if (isErrorBody(response.headers)) throw new TransferError('error body, not audio', 200);
               context.check();
@@ -1272,14 +1316,27 @@ export const useDownloads = create<DownloadsState>((set, get) => {
               context.check();
               await Db.addToCatalog(dir, { songs: [toLocalSong(song, final, dlBitRate, bytes,
                 song.coverArt ? trackArt.get(song.coverArt) : undefined)] }); committed = true; context.check();
-              set((state) => ({ files: { ...state.files, [song.id]: final }, dlBitRates: dlBitRate != null
-                ? { ...state.dlBitRates, [song.id]: dlBitRate } : state.dlBitRates }));
+              set((state) => {
+                const dlBitRates = { ...state.dlBitRates };
+                if (dlBitRate == null) delete dlBitRates[song.id];
+                else dlBitRates[song.id] = dlBitRate;
+                return { files: { ...state.files, [song.id]: final }, dlBitRates };
+              });
               resetCatalogCache();
               return;
             } catch (error) {
               if (!context.current()) throw new DownloadInterrupted('Download paused or cancelled');
               const status = error instanceof TransferError ? error.status : undefined;
               if (!moved) { response = undefined; transfer = undefined; resume = false; offset = 0; await cleanup(); }
+              if (error instanceof TransferError && error.transcodeRefused && originalFallback !== context.auth) {
+                context.check();
+                originalFallback = context.auth;
+                part = ''; final = ''; expectedTotal = 0; transferUrl = '';
+                context.progress(0, 0);
+                note(`transcode refused, taking the original instead of ${diagnosticTarget?.ext} ${diagnosticTarget?.bitRate}k`);
+                attempt--;
+                continue;
+              }
               if (attempt === ATTEMPTS || !worthRetrying(status)) throw error;
               const lease = protection?.auth === context.auth ? protection.lease : undefined;
               if (lease) await lease.wait(RETRY_PAUSE_MS * attempt);

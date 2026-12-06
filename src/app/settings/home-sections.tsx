@@ -43,6 +43,8 @@ const LABEL: Record<HomeSectionKey, string> = {
   discover: 'Discover',
   playlists: 'Playlists',
   podcasts: 'Recent episodes',
+  nextPodcastEpisode: 'Next episode',
+  savedQueues: 'Saved queues',
   randomAlbums: 'Random albums',
   randomArtists: 'Random artists',
 };

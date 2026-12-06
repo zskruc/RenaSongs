@@ -285,11 +285,12 @@ export function AmllPlayerScreen() {
   const lyricContent = lyricsMounted ? (
     lyrics.data?.lines.length ? (lyrics.data.synced ? (
       <SyncedLyricsView key={song?.id} translationProvider={lyrics.data.translationProvider} lines={lyrics.data.lines} large
-        nested={!horizontal && layout.scrollable} appearance="amll" active={interactive && showLyrics} onLinePress={playFromLyric} focusAnchor={horizontal ? 0.42 : 0.1} />
+        nested={!horizontal && layout.scrollable} appearance="amll" active={interactive && showLyrics} onLinePress={playFromLyric} focusAnchor={horizontal ? 0.42 : 0.1}
+        shareSong={focused && foreground && showLyrics ? song : null} />
     ) : (
       <ScrollView key={song?.id} nestedScrollEnabled showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.plainLyricsContent}>
-        <PlainLyrics style={styles.plainLyrics} lyrics={lyrics.data} />
+        <PlainLyrics style={styles.plainLyrics} lyrics={lyrics.data} selectable={interactive && focused && foreground && showLyrics} />
       </ScrollView>
     )) : (
       <View style={styles.lyricsEmpty}>

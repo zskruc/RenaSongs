@@ -48,7 +48,7 @@ import { useLyricToolTarget } from '@/store/lyricToolTarget';
 import { useLongAudioTarget } from '@/store/longAudioTarget';
 import { canRememberLongAudio } from '@/lib/longAudio';
 import { useDownloads } from '@/store/downloads';
-import { usePlayerStore } from '@/store/player';
+import { canSetSleepSongCount, usePlayerStore } from '@/store/player';
 import { useSongInfo } from '@/store/songInfo';
 import { useSongMenu } from '@/store/songMenu';
 import { showUndoToast, useToast } from '@/store/toast';
@@ -138,6 +138,25 @@ function Action({
     >
       <Icon name={icon} size={card ? 20 : 24} color={colors.text} />
       <Text style={[styles.actionText, card && styles.cardActionText]}>{label}</Text>
+    </MenuMorphItem>
+  );
+}
+
+function SongShortcut({ icon, label, accessibilityLabel, selected = false, onPress }: {
+  icon: keyof typeof Icon.glyphMap;
+  label: string;
+  accessibilityLabel: string;
+  selected?: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <MenuMorphItem menuItemId={`song-shortcut:${label}`} fullWidth={false} selected={selected}
+      accessibilityRole="button" accessibilityLabel={accessibilityLabel}
+      onPress={onPress} style={({ pressed }) => [styles.shortcut, pressed && { opacity: 0.65 }]}>
+      <View style={styles.shortcutIcon}>
+        <Icon name={icon} size={22} color={selected ? colors.accent : colors.text} />
+      </View>
+      <Text style={styles.shortcutLabel} numberOfLines={1}>{label}</Text>
     </MenuMorphItem>
   );
 }
@@ -301,6 +320,8 @@ function SongMenuContent({ song, session }: { song: Song; session: number }) {
   const cancelSleepTimer = usePlayerStore((s) => s.cancelSleepTimer);
   const sleepEndsAt = usePlayerStore((s) => s.sleepEndsAt);
   const sleepAtSongEnd = usePlayerStore((s) => s.sleepAtSongEnd);
+  const sleepSongsLeft = usePlayerStore((s) => s.sleepSongsLeft);
+  const canCountSleepSongs = usePlayerStore(canSetSleepSongCount);
   const toast = useToast((s) => s.show);
   const t = useT();
   const downloaded = useDownloads((s) => !!(song && s.files[song.id]));
@@ -520,7 +541,18 @@ function SongMenuContent({ song, session }: { song: Song; session: number }) {
                     <Icon name="musical-note-outline" size={rowIconSize} color={colors.text} />
                     <Text style={actionTextStyle}>{t('When the song ends')}</Text>
                   </MenuMorphItem>
-                  {sleepEndsAt || sleepAtSongEnd ? (
+                  {canCountSleepSongs ? [3, 5, 10].map((n) => (
+                    <MenuMorphItem key={n}
+                      style={({ pressed }) => [...actionStyle, pressed && { opacity: 0.6 }]}
+                      onPress={() => {
+                        if (setSleepAtSongEnd(n)) toast(t('Will pause after {n} songs', { n }));
+                        close();
+                      }}>
+                      <Icon name="musical-notes-outline" size={rowIconSize} color={colors.text} />
+                      <Text style={actionTextStyle}>{t('After {n} songs', { n })}</Text>
+                    </MenuMorphItem>
+                  )) : null}
+                  {sleepEndsAt || sleepAtSongEnd || sleepSongsLeft > 0 ? (
                     <MenuMorphItem
                       style={({ pressed }) => [...actionStyle, pressed && { opacity: 0.6 }]}
                       onPress={() => {
@@ -593,55 +625,49 @@ function SongMenuContent({ song, session }: { song: Song; session: number }) {
                   scrollEventThrottle={16}
                   onScroll={(e) => { if (!isCard) setAtTop(e.nativeEvent.contentOffset.y <= 0); }}
                 >
+                  <View style={styles.shortcuts}>
+                    {canGoIntoPlaylist(song) ? (
+                      <SongShortcut icon="add-circle-outline" label={t('Playlist')} accessibilityLabel={t('Add to a playlist')}
+                        onPress={() => {
+                          if (!isOpenSession() || !ownsMenuProfile()) return;
+                          dismissAction(() => {
+                            if (ownsMenuProfile()) usePlaylistPicker.getState().open([song]);
+                          });
+                        }} />
+                    ) : null}
+                    <SongShortcut icon="play-forward-outline" label={t('Next')} accessibilityLabel={t('Play next')}
+                      onPress={() => {
+                        if (!isOpenSession() || !ownsMenuProfile()) return;
+                        playNext(song);
+                        toast(t('Playing next'));
+                        close();
+                      }} />
+                    <SongShortcut icon="list-outline" label={t('Queue')} accessibilityLabel={t('Add to queue')}
+                      onPress={() => {
+                        if (!isOpenSession() || !ownsMenuProfile()) return;
+                        addToQueue(song);
+                        toast(t('Added to queue'));
+                        close();
+                      }} />
+                    <SongShortcut icon={favorited ? 'heart' : 'heart-outline'} label={t('Favorite')} selected={favorited}
+                      accessibilityLabel={favorited ? t('Remove from favorites') : t('Add to favorites')}
+                      onPress={() => {
+                        if (!isOpenSession() || !ownsMenuProfile()) return;
+                        (favorited ? unstar(song.id) : star(song.id))
+                          .then(() => {
+                            if (ownsMenuProfile()) applyStarChange('song', song.id, !favorited, song);
+                          })
+                          .catch(() => { if (ownsMenuProfile()) resyncFavorites(); });
+                        toast(favorited ? t('Removed from favorites') : t('Added to favorites'));
+                        close();
+                      }} />
+                  </View>
+                  <View style={styles.divider} />
                   {extras.playbackModes ? <PlaybackModeActions canChange={isOpenSession} /> : null}
-                  {canGoIntoPlaylist(song) ? <Action
-                    icon="add-circle-outline"
-                    label={t('Add to a playlist')}
-                    onPress={() => {
-                      const owner = useAuthStore.getState().auth;
-                      const wasOffline = useAuthStore.getState().offline;
-                      dismissAction(() => {
-                        if (useAuthStore.getState().auth === owner && useAuthStore.getState().offline === wasOffline) usePlaylistPicker.getState().open([song]);
-                      });
-                    }}
-                  /> : null}
                   {canGoIntoPlaylist(song) && context ? (
-                    <Action
-                      icon="remove-circle-outline"
-                      label={t('Remove from playlist')}
-                      keepOpen
-                      onPress={removeFromList}
-                    />
+                    <Action icon="remove-circle-outline" label={t('Remove from playlist')}
+                      keepOpen onPress={removeFromList} />
                   ) : null}
-                  <Action
-                    icon="play-forward-outline"
-                    label={t('Play next')}
-                    onPress={() => {
-                      playNext(song);
-                      toast(t('Playing next'));
-                      close();
-                    }}
-                  />
-                  <Action
-                    icon="list-outline"
-                    label={t('Add to queue')}
-                    onPress={() => {
-                      addToQueue(song);
-                      toast(t('Added to queue'));
-                      close();
-                    }}
-                  />
-                  <Action
-                    icon={favorited ? 'heart' : 'heart-outline'}
-                    label={favorited ? t('Remove from favorites') : t('Add to favorites')}
-                    onPress={() => {
-                      (favorited ? unstar(song.id) : star(song.id))
-                        .then(() => applyStarChange('song', song.id, !favorited, song))
-                        .catch(resyncFavorites);
-                      toast(favorited ? t('Removed from favorites') : t('Added to favorites'));
-                      close();
-                    }}
-                  />
                   {song.albumId || song.album ? (
                     <Action
                       icon="disc-outline"
@@ -833,9 +859,11 @@ function SongMenuContent({ song, session }: { song: Song; session: number }) {
                     label={
                       sleepEndsAt
                         ? t('Sleep timer ({n} min left)', { n: minutesLeft(sleepEndsAt) })
-                        : sleepAtSongEnd
-                          ? t('Sleep timer (end of song)')
-                          : t('Sleep timer')
+                        : sleepSongsLeft > 0
+                          ? t('Sleep timer ({n} songs left)', { n: sleepSongsLeft })
+                          : sleepAtSongEnd
+                            ? t('Sleep timer (end of song)')
+                            : t('Sleep timer')
                     }
                     keepOpen onPress={() => setMode('sleep')}
                   />
@@ -896,6 +924,13 @@ const styles = themed((colors) => ({
   cardArtist: { fontSize: 13 },
   cardAction: { minHeight: 48, paddingVertical: 10, gap: 12 },
   cardActionText: { fontSize: 17, flex: 1, flexShrink: 1 },
+  shortcuts: { flexDirection: 'row', gap: 4, marginBottom: spacing.sm },
+  shortcut: { flex: 1, minWidth: 0, alignItems: 'center', gap: 4, paddingVertical: 4 },
+  shortcutIcon: {
+    width: 42, height: 42, borderRadius: radius.pill, backgroundColor: colors.surfaceHighlight,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  shortcutLabel: { maxWidth: '100%', color: colors.text, fontSize: fontSize.xs },
   modeValue: { color: colors.textSecondary, fontSize: 12, lineHeight: 18 },
   cardNote: { paddingLeft: 0 },
   cardNewPlaylistIcon: { width: 32, height: 32 },

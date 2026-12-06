@@ -1,3 +1,4 @@
+import * as playlistMembership from '../src/lib/playlistMembership';
 import { completeDownloadedPlaylists } from '../src/lib/downloadedPlaylists';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -40,6 +41,7 @@ function harness() {
   const writes: unknown[][] = [], published: unknown[][] = [], timers: (() => void)[] = [];
   class ApiError extends Error { network = true; code?: number; }
   const dependencies: Record<string, unknown> = {
+    '@/lib/playlistMembership': playlistMembership,
     '@/lib/downloadsDb': {},
     '@/lib/downloadedPlaylists': { completeDownloadedPlaylists },
     '@/lib/downloadedBrowse': { guardDownloadedRead: async (read: () => Promise<unknown>) => read() },

@@ -94,6 +94,7 @@ test('the actual profile cleanup retires ownership and drains SQL before CUE cle
   './mirrorDb':{closeMirrorFor:noop},'./mirrorCovers':{removeMirrorCovers:noop},'./podcastDb':{closePodcastDb:noop,podcastDbDir:()=> 'file:///app/podcast/'},
   './serverUrls':{primaryUrl:()=> 'scope'},'./songCacheDb':{closeCacheDb:noop},'./storage':{deleteItem:noop},'@/store/offlineQueue':{stopOfflineQueueProfile:noop},
   './cueLibrary':h.api,'./podcastStorage':{stopPodcastStorageProfile:noop},'./playbackCheckpoint':{clearPlaybackCheckpoint:noop},
+  '@/store/savedQueues':{clearSavedQueuesProfile:async(profile:string)=>{assert.equal(profile,'scope|A');events.push('saved-queues');}},
   './listeningDb':{clearMusicToolsProfile:noop},'@/store/silenceTrim':{clearSilenceTrimProfile:noop},'@/store/longAudio':{clearLongAudioProfile:noop},'@/store/podcastPreferences':{clearPodcastPreferencesProfile:noop},
   './localCustomizations':{clearLocalCustomizationsProfile:async()=>{events.push('retire');h.switch();}},'@/store/discoveryPreferences':{clearDiscoveryProfile:noop},'@/store/listeningTools':{clearListeningToolsProfile:noop},
   '@/store/playlistRecovery':{clearPlaylistRecoveryProfile:noop},'./musicDiscoveryIndex':{clearMusicDiscoveryProfile:noop},'@/store/pendingSongMarks':{clearPendingSongMarksProfile:noop},
@@ -105,7 +106,7 @@ test('the actual profile cleanup retires ownership and drains SQL before CUE cle
  };
  const production=load('lib/profileData.ts',modules);let complete=false;const deletion=production.deleteProfileData({username:'A'}).then(()=>{complete=true;});
  await tick();assert.equal(complete,false);assert.equal(events.includes('close'),false);gate.resolve();await assert.rejects(write,/owner changed/);await deletion;
- assert.ok(events.indexOf('retire')<events.indexOf('drain'));assert.ok(events.indexOf('drained')<events.indexOf('close'));
+ assert.ok(events.indexOf('retire')<events.indexOf('drain'));assert.ok(events.indexOf('drained')<events.indexOf('close'));assert.ok(events.includes('saved-queues'));
  assert.equal(h.raw.prepare("SELECT data FROM listening_extras WHERE key='held-write'").get(),undefined);assert.equal(h.files.has(song.localUri),false);assert.equal(h.files.get('content://original/disc'),'original');
  const lease=h.api.beginCueImport(h.scope);lease.release();
 });

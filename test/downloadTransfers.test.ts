@@ -21,14 +21,15 @@ function observable<T extends object>(initial: T) {
       state = { ...state, ...(typeof next === 'function' ? next(state) : next) }; for (const listen of listeners) listen(state, before); },
     subscribe: (listen: (state: T, before: T) => void) => { listeners.add(listen); return () => listeners.delete(listen); } };
 }
-type Transfer = { file: string; resumeData?: string; progress: (bytes: number, total: number) => void;
-  finish: (status?: number, mime?: string, total?: number) => void; paused: boolean };
+type Transfer = { url: string; file: string; resumeData?: string; progress: (bytes: number, total: number) => void;
+  finish: (status?: number, mime?: string, total?: number, body?: string) => void; paused: boolean };
 function harness() {
   const auth = observable({ auth: { username: 'A', serverUrl: 'https://test' } as { username: string; serverUrl: string } | null,
     offline: false, profiles: [] as any[] });
   const settings = observable({ downloadConcurrency: 1, downloadWifiOnly: false, downloadBitRate: 0, downloadFormat: '', downloadLosslessOnly: true });
   const network = observable({ connected: true, cellular: false });
   const files = new Map<string, number>(), transfers: Transfer[] = [], records: { dir: string; song: Song }[] = [];
+  const bodies = new Map<string, string>();
   const notes: string[] = [];
   const app = { currentState: 'active' };
   const appListeners = new Set<() => void>();
@@ -68,16 +69,18 @@ function harness() {
     'expo-file-system/legacy': {
       documentDirectory: 'file:///test/', makeDirectoryAsync: async () => {},
       getInfoAsync: async (path: string) => files.has(path) ? { exists: true, size: files.get(path) } : { exists: false },
-      deleteAsync: async (path: string) => { files.delete(path); }, writeAsStringAsync: async () => {},
+      deleteAsync: async (path: string) => { files.delete(path); bodies.delete(path); },
+      readAsStringAsync: async (path: string) => bodies.get(path) ?? '', writeAsStringAsync: async () => {},
       downloadAsync: async (_url: string, path: string) => { files.set(path, 400); return { status: 200, headers: { 'content-length': '400' } }; },
       moveAsync: async ({ from, to }: { from: string; to: string }) => { files.set(to, files.get(from)!); files.delete(from); await moveGate?.(); },
-      createDownloadResumable: (_url: string, file: string, options: unknown, callback: (progress: any) => void, initial?: string) => {
+      createDownloadResumable: (url: string, file: string, options: unknown, callback: (progress: any) => void, initial?: string) => {
         let resumeData = initial; let finish!: (value: unknown) => void;
-        const record: Transfer = { file, resumeData: initial, paused: false,
+        const record: Transfer = { url, file, resumeData: initial, paused: false,
           progress: (written, total) => { files.set(file, written); callback({ totalBytesWritten: written, totalBytesExpectedToWrite: total }); },
-          finish: (status = initial ? 206 : 200, mime = 'audio/mpeg', total = 100) => {
+          finish: (status = initial ? 206 : 200, mime = 'audio/mpeg', total = 100, body?: string) => {
             // Match Android's append behavior if a server ignores Range.
             files.set(file, initial && status === 200 ? Number(initial) + total : total);
+            if (body !== undefined) bodies.set(file, body);
             finish({ status, headers: { 'content-type': mime, 'content-length': String(initial && status === 206 ? total - Number(initial) : total),
               ...(status === 206 ? { 'content-range': `bytes ${initial}-${total - 1}/${total}` } : {}) } });
           } };
@@ -90,8 +93,9 @@ function harness() {
       },
     },
     '@/api/backend': { COVER: { card: 600 }, coverArtUrl: () => 'https://test/cover', downloadUrl: () => 'https://test/audio',
+      streamUrl: () => 'https://test/transcode',
       getLyricsBySongId: async () => null, getAlbum: async () => ({ album: { id: 'album', name: 'Album' }, songs: [] }) },
-    '@/i18n': { tg: (value: string) => value }, '@/lib/audioQuality': { transcodeTarget: () => ({ bitRate: 0, format: '' }) },
+    '@/i18n': { tg: (value: string) => value }, '@/lib/audioQuality': { transcodeTarget: (_song: Song, bitRate: number, format: string) => ({ bitRate, format }) },
     '@/lib/localLibrary': { hashKey: (value: string) => value.includes('|') ? value.split('|').at(-1) : value,
       normKey: (value: string) => value, registerCover: () => {}, UNKNOWN_ARTIST: 'Unknown' },
     '@/lib/lrc': {}, '@/lib/localLyrics': { siblingLrcUri: (file: string) => file.replace(/\.[^.]+$/, '.lrc') },
@@ -353,4 +357,62 @@ test('catalog retry exhaustion cleans its owned audio and explicit Start can red
   assert.equal(h.transfers.length, 2); h.transfers[1].finish(); await tick();
   assert.equal(h.store.getState().queue[0].status, 'completed'); assert.equal(h.records.length, 1);
   assert.equal(h.files.get(h.store.getState().files.one), 100);
+});
+
+const navidromeRefusal = (code: number, message: string) => JSON.stringify({ 'subsonic-response': {
+  status: 'failed', type: 'navidrome', error: { code, message },
+} });
+
+test('a definite Navidrome transcoding cache refusal transfers the original and keeps its own resume offset', async () => {
+  const h = harness();
+  h.settings.setState({ downloadBitRate: 128, downloadFormat: 'opus' });
+  const work = h.store.getState().downloadSong({ ...song(), suffix: 'flac', bitRate: 900 }); await tick();
+  const requested = h.transfers[0];
+  assert.equal(requested.url, 'https://test/transcode');
+  const message = navidromeRefusal(0, 'Internal Server Error: open /data/cache/transcoding/1/xyz: no such file or directory');
+  requested.finish(200, 'application/json', message.length, message); await tick();
+  assert.equal(h.transfers.length, 2);
+  assert.equal(h.transfers[1].url, 'https://test/audio');
+  assert.match(h.transfers[1].file, /\.flac$/);
+  assert.equal(h.files.has(requested.file), false);
+  assert.equal(h.store.getState().queue[0].bytesWritten, 0);
+  h.transfers[1].progress(80, 350);
+  await h.store.getState().pauseAll(); await tick();
+  await h.store.getState().resumeAll(); await tick();
+  assert.equal(h.transfers.length, 3);
+  assert.equal(h.transfers[2].url, 'https://test/audio');
+  assert.equal(h.transfers[2].resumeData, '80');
+  h.transfers[2].finish(206, 'audio/flac', 350); await work; await tick();
+  assert.equal(h.records.length, 1);
+  const record = h.records[0].song;
+  assert.equal(record.dlBitRate, undefined);
+  assert.equal(record.dlBytes, 350);
+  assert.equal(record.bitRate, 900);
+  assert.match(record.localUri!, /\.flac$/);
+  assert.equal(h.store.getState().dlBitRates.one, undefined);
+  assert.doesNotMatch(h.notes.join('\n'), /\/data\/cache/);
+});
+
+test('authentication, ambiguous HTTP errors, proxy HTML and throttling never silently change download quality', async () => {
+  const unavailable = navidromeRefusal(0, 'Transcoding is disabled');
+  const denied = navidromeRefusal(40, 'Transcoding failed: incorrect username or password');
+  const missing = navidromeRefusal(0, 'Internal Server Error: open /music/source.flac: no such file or directory');
+  for (const [status, mime, body, tries] of [
+    [200, 'application/json', denied, 1],
+    [403, 'application/json', unavailable, 1],
+    [200, 'application/json', missing, 1],
+    [200, 'text/html', '<html>Transcoding disabled captive portal</html>', 1],
+    [503, 'application/json', unavailable, 3],
+    [429, 'application/json', unavailable, 3],
+  ] as const) {
+    const h = harness(); h.settings.setState({ downloadBitRate: 128, downloadFormat: 'mp3' });
+    const work = h.store.getState().downloadSong({ ...song(), suffix: 'flac' }); await tick();
+    for (let attempt = 0; attempt < tries; attempt++) {
+      assert.equal(h.transfers[attempt].url, 'https://test/transcode');
+      h.transfers[attempt].finish(status, mime, body.length, body); await tick();
+    }
+    assert.equal(h.transfers.length, tries);
+    await work;
+    assert.equal(h.records.length, 0);
+  }
 });

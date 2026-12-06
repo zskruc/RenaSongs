@@ -74,3 +74,48 @@ test('actual session restore cannot outrun a later pause intent and restores ori
     else { assert.equal(plays.length, 1); assert.equal(state.originalQueue, original); assert.equal(state.queueDealt, true); assert.deepEqual(seeks, [42]); }
   }
 });
+
+test('queue restore validates only the selected uncached song against the current account', async () => {
+  const auth = { username: 'listener' };
+  const earlier = { id: 'earlier', title: 'Earlier' };
+  const saved = { id: 'chosen', title: 'Saved title' };
+  const current = { id: 'chosen', title: 'Current title' };
+  const calls: [typeof auth, string][] = [];
+  const module: Record<string, any> = {};
+  const executable = productionFunction('../src/lib/listeningSessionPlayback.ts', 'resolveSessionOccurrences')
+    + productionFunction('../src/lib/listeningSessionPlayback.ts', 'prepareListeningSession');
+  runInNewContext(executable, {
+    exports: module,
+    useAuthStore: { getState: () => ({ auth, offline: false }) },
+    currentRecommendationSongs: async () => new Map([[earlier.id, earlier], [saved.id, saved]]),
+    getSong: async () => undefined,
+    getServerSong: async (owner: typeof auth, id: string) => { calls.push([owner, id]); return current; },
+  });
+  const queue = await module.run({ space: 'music', songs: [earlier, saved, saved], index: 2 }, () => true);
+  assert.equal(queue.index, 2);
+  assert.equal(queue.songs[1], current);
+  assert.equal(queue.songs[2], current);
+  assert.deepEqual(calls, [[auth, 'chosen']]);
+});
+
+test('offline queue restore uses the actual source-owned CUE row and refuses missing or unavailable media', async () => {
+  const saved = { id: 'cue-local', title: 'Chapter' };
+  const cue = { ...saved, url: 'file:///current/album.flac', cueSourceId: 'album', vod: true };
+  const module: Record<string, any> = {};
+  const executable = productionFunction('../src/lib/listeningSessionPlayback.ts', 'resolveSessionOccurrences')
+    + productionFunction('../src/lib/listeningSessionPlayback.ts', 'prepareListeningSession');
+  let song: typeof cue | undefined = cue;
+  runInNewContext(executable, {
+    exports: module,
+    useAuthStore: { getState: () => ({ auth: null, offline: true }) },
+    currentRecommendationSongs: async () => new Map(song ? [[saved.id, song]] : []),
+    getSong: async () => assert.fail('offline restoration must not use the unscoped mirror fallback'),
+    getServerSong: async () => assert.fail('offline restoration must not request the server'),
+  });
+  const session = { space: 'music', songs: [saved], index: 0 };
+  assert.equal((await module.run(session, () => true)).songs[0], cue);
+  song = { ...cue, ...{ unavailable: true } };
+  assert.equal(await module.run(session, () => true), undefined);
+  song = undefined;
+  assert.equal(await module.run(session, () => true), undefined);
+});

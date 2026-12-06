@@ -684,6 +684,56 @@ export interface PodcastLibraryEpisode extends RecentEpisode {
   updatedAt: number;
 }
 
+/** Home's queue: two new releases and up to two unfinished older episodes per favorite. */
+export async function listNextPodcastEpisodes(scope: string, offline: boolean, limit = 10): Promise<PodcastLibraryEpisode[]> {
+  const db = await podcastDb(scope);
+  const size = Math.max(1, Math.min(10, Math.floor(Number.isFinite(limit) ? limit : 10)));
+  return serialized(async () => {
+    const rows = await db.getAllAsync<{ episode: string; channel: string; position_sec: number; duration_sec: number; downloaded: number; updated_at: number }>(
+      `WITH latest AS MATERIALIZED (
+        SELECT e.id, 0 AS tier
+        FROM podcast_favorites f
+        JOIN podcast_episodes e ON e.id IN (
+          SELECT n.id FROM podcast_episodes n WHERE n.channel_id = f.id
+          ORDER BY n.published_at DESC, n.id ASC LIMIT 2
+        )
+        WHERE f.kind = 'channel'
+      ), candidates AS (
+        SELECT id, tier FROM latest
+        UNION ALL
+        SELECT p.episode_id, 1 AS tier
+        FROM podcast_progress p JOIN podcast_favorites f ON f.id = p.channel_id AND f.kind = 'channel'
+        WHERE p.position_sec > 0 AND p.episode_id NOT IN (SELECT id FROM latest)
+      ), progress AS (
+        SELECT e.id, e.channel_id, e.published_at, cand.tier,
+          COALESCE(p.position_sec, 0) AS position_sec,
+          CASE WHEN COALESCE(p.duration_sec, 0) > 0 THEN p.duration_sec
+            ELSE COALESCE(json_extract(e.data, '$.duration'), 0) END AS duration_sec,
+          COALESCE(p.updated_at, 0) AS updated_at,
+          CASE WHEN d.file IS NOT NULL AND d.file <> '' THEN 1 ELSE 0 END AS downloaded
+        FROM candidates cand JOIN podcast_episodes e ON e.id = cand.id
+        LEFT JOIN podcast_progress p ON p.episode_id = e.id AND p.channel_id = e.channel_id
+        LEFT JOIN podcast_downloads d ON d.episode_id = e.id AND d.channel_id = e.channel_id
+        WHERE (d.file IS NOT NULL AND d.file <> '') OR (? = 0 AND e.url IS NOT NULL AND e.url <> '')
+      ), ranked AS (
+        SELECT *, ROW_NUMBER() OVER (PARTITION BY tier, channel_id ORDER BY updated_at DESC, id ASC) AS rank
+        FROM progress
+        WHERE (tier = 0 OR position_sec > 0)
+          AND NOT (duration_sec > 0 AND position_sec >= MAX(duration_sec * .9, duration_sec - 30))
+      )
+      SELECT json_set(json_remove(e.data, '$.descriptionHtml', '$.chapters', '$.transcripts', '$.description'),
+          '$.description', substr(COALESCE(json_extract(e.data, '$.description'), ''), 1, 512)) AS episode,
+        c.data AS channel, r.position_sec, r.duration_sec, r.downloaded, r.updated_at
+      FROM ranked r JOIN podcast_episodes e ON e.id = r.id JOIN podcast_channels c ON c.id = r.channel_id
+      WHERE r.rank <= 2
+      ORDER BY r.tier, CASE WHEN r.tier = 0 THEN r.published_at ELSE r.updated_at END DESC, r.id
+      LIMIT ?`, [offline ? 1 : 0, size],
+    );
+    return rows.map((row) => ({ episode: JSON.parse(row.episode) as PodcastEpisode, channel: JSON.parse(row.channel) as PodcastChannel,
+      positionSec: row.position_sec, durationSec: row.duration_sec, downloaded: !!row.downloaded, updatedAt: row.updated_at }));
+  });
+}
+
 /** A bounded cross-show shelf, read on the existing connection after queued writes. */
 export async function listLibraryEpisodes(scope: string, filter: PodcastLibraryFilter, limit = 80, offset = 0, search = ''): Promise<PodcastLibraryEpisode[]> {
   const db = await podcastDb(scope);

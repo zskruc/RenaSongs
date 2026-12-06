@@ -963,7 +963,7 @@ export const unsubscribe = removeChannel;
 export const listEpisodes = listAllEpisodes;
 
 export function invalidatePodcastLists(): void {
-  for (const name of ['podcastChannels', 'podcastRecentEpisodes', 'podcastFavoriteChannels', 'podcastFavoriteEpisodes', 'podcastLibrary']) {
+  for (const name of ['podcastChannels', 'podcastRecentEpisodes', 'podcastNextEpisodes', 'podcastFavoriteChannels', 'podcastFavoriteEpisodes', 'podcastLibrary']) {
     void queryClient.invalidateQueries({ queryKey: [name] });
   }
 }

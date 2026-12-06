@@ -397,6 +397,8 @@ export type HomeSectionKey =
   | 'discover'
   | 'playlists'
   | 'podcasts'
+  | 'nextPodcastEpisode'
+  | 'savedQueues'
   | 'randomAlbums'
   | 'randomArtists';
 
@@ -417,6 +419,8 @@ const HOME_SECTION_KEYS: HomeSectionKey[] = [
   'discover',
   'playlists',
   'podcasts',
+  'nextPodcastEpisode',
+  'savedQueues',
   'randomAlbums',
   'randomArtists',
 ];
@@ -441,6 +445,8 @@ export const DEFAULT_HOME_SECTIONS: HomeSection[] = [
   { key: 'playlists', enabled: true },
   // Draws nothing without a subscription, so it costs nobody a row.
   { key: 'podcasts', enabled: true },
+  { key: 'nextPodcastEpisode', enabled: true },
+  { key: 'savedQueues', enabled: true },
   { key: 'recentlyAdded', enabled: true },
   { key: 'newReleases', enabled: true },
   { key: 'recentlyPlayed', enabled: true },
@@ -2041,6 +2047,26 @@ export const useSettings = create<SettingsState>((set, get) => ({
     }
   },
 }));
+
+/** Restores the preview's visual options in one per-profile write. */
+export function resetPlayerAppearance(): void {
+  const {
+    playerPresentation, playerBackground, playerArtworkPalette, showSystemVolume, showOutputDevice,
+    showAlbumInfo, showAudioQuality, showRating, marqueeTitles, showArtistCard,
+    fitCoverArt, animatedCoverBackground, blurMiniPlayer, miniPlayerButtons, swapPlayerButtons,
+    playerButtonsLayout, showPlayedInQueue, lyricsSize, lyricsWeight, lyricsAlign, blurInactiveLyrics,
+    lyricsBackground, lyricsCardBackground, showLyricsCard,
+  } = DEFAULTS;
+  useSettings.setState({
+    playerPresentation, playerBackground, playerArtworkPalette, showSystemVolume, showOutputDevice,
+    showAlbumInfo, showAudioQuality, showRating, marqueeTitles, showArtistCard,
+    fitCoverArt, animatedCoverBackground, blurMiniPlayer, miniPlayerButtons, swapPlayerButtons,
+    playerButtonsLayout, showPlayedInQueue, lyricsSize, lyricsWeight, lyricsAlign, blurInactiveLyrics,
+    lyricsBackground, lyricsCardBackground, showLyricsCard,
+    playerButtons: DEFAULT_PLAYER_BUTTONS.map((button) => ({ ...button })),
+  });
+  persist(snapshot(useSettings.getState));
+}
 
 /**
  * What an exported file carries (#243): every per-profile setting but where

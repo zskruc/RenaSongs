@@ -1,3 +1,4 @@
+import { ownsPlaylist } from '@/lib/playlistMembership';
 /** Library: lists (with fixed access to Favorites) and artists. Settings. */
 import { GlassBackdrop, GlassPressable } from '@/components/glass';
 import Icon from '@/components/Icon';
@@ -116,13 +117,8 @@ type Owner = 'mine' | 'public';
 
 const OWNER_LABEL: Record<Owner, string> = { mine: 'Yours', public: 'Public' };
 
-/** Yours, both for the server that says so and for the one that says nothing. */
-function isMine(playlist: Playlist, username: string | undefined): boolean {
-  return !playlist.owner || playlist.owner === username;
-}
-
 function keeps(playlist: Playlist, owner: Owner, username: string | undefined): boolean {
-  return owner === 'mine' ? isMine(playlist, username) : !!playlist.public;
+  return owner === 'mine' ? ownsPlaylist(playlist, username) : !!playlist.public;
 }
 
 // Library grid: the same gap as the rest of the grids.

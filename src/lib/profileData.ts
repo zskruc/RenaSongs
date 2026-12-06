@@ -71,8 +71,14 @@ export async function deleteProfileData(auth: SubsonicAuth): Promise<void> {
   await stopOfflineQueueProfile(auth);
   const podcastStorage = await import('./podcastStorage');
   await podcastStorage.stopPodcastStorageProfile(scope);
-  const playbackCheckpoint = await import('./playbackCheckpoint');
-  await playbackCheckpoint.clearPlaybackCheckpoint(rawScope);
+  const [playbackCheckpoint, savedQueues] = await Promise.all([
+    import('./playbackCheckpoint'),
+    import('@/store/savedQueues'),
+  ]);
+  await Promise.all([
+    playbackCheckpoint.clearPlaybackCheckpoint(rawScope),
+    savedQueues.clearSavedQueuesProfile(rawScope),
+  ]);
 
   // These modules read active-account state; importing them eagerly here would
   // make auth -> profileData -> tools -> auth a startup dependency cycle.

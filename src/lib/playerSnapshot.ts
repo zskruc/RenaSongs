@@ -12,6 +12,7 @@ import type { PlayerState } from '@/store/player';
  */
 export const PLAYER_SNAPSHOT_FIELDS = [
   'queue',
+  'savedQueueId',
   'index',
   'queuedCount',
   'positionSec',

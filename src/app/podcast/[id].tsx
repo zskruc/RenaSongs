@@ -13,7 +13,7 @@ import {
 import { addedChannelIds, getChannel, getPodcastEpisode, listEpisodePage, listEpisodes, episodeToSong, refreshChannel, subscribe, type PodcastEpisode, type PodcastChannel } from '@/api/podcasts';
 import { isManualOffline } from '@/api/netGate';
 import { openPodcastMenu, openPodcastEpisodeMenu } from '@/components/PodcastMenuSheet';
-import { usePodcastDownloads } from '@/store/podcastDownloads';
+import { getPodcastEpisodeFiles, usePodcastDownloads, usePodcastEpisodeDownloaded } from '@/store/podcastDownloads';
 import { usePodcastFavoriteIds } from '@/lib/podcastFavorites';
 import { BackButton } from '@/components/BackButton';
 import Icon from '@/components/Icon';
@@ -89,7 +89,6 @@ export default function PodcastScreen() {
   }, [finishSubscription]);
   useEffect(() => { subscribeRequest.current?.abort(); }, [subscriptionContext]);
   const current = useCallback(() => mounted.current && liveId.current === id && profileScopeId() === profile && useAuthStore.getState().auth === auth, [auth, id, profile]);
-  const files = usePodcastDownloads((state) => state.scope === hashKey(profile) ? state.files : EMPTY_FILES);
   const favorites = usePodcastFavoriteIds();
   const progress = useQuery({ queryKey: ['podcastPlayed', 'progress', id, profile],
     queryFn: ({ signal }) => readPodcastShowProgress(id, profile, signal), enabled: !!id });
@@ -119,6 +118,8 @@ export default function PodcastScreen() {
   // Keep the saved preference intact and restore it after the full snapshot.
   const pageOrder = partial ? 'recent' : order;
   const pageFilter = partial ? 'all' : filter, pageSeason = partial ? undefined : season;
+  const profileHash = hashKey(profile);
+  const filesForFilter = usePodcastDownloads((state) => pageFilter === 'downloaded' && state.scope === profileHash ? state.files : EMPTY_FILES);
   const episodes = useInfiniteQuery({
     queryKey: ['podcastEpisodes', id, profile, 'pages', pageOrder, lang, pageFilter, pageSeason ?? 'all'],
     queryFn: ({ pageParam, signal }) => listEpisodePage(id, { offset: pageParam, limit: pageParam === 0 ? 7 : 20,
@@ -157,6 +158,7 @@ export default function PodcastScreen() {
   }, [episodes.data]);
   const seasons = episodes.data?.pages[0]?.seasons ?? [];
   const resumeId = partial ? undefined : episodes.data?.pages[0]?.resumeId;
+  const playingDownloaded = usePodcastEpisodeDownloaded(profile, filter === 'downloaded' ? playingId : undefined);
   const playingEpisode = useQuery({ queryKey: ['podcastCurrentEpisode', playingId, profile],
     queryFn: async () => {
       const owns = captureLyricOwner(profile); if (!current() || !owns()) throw new Error('Podcast profile changed');
@@ -164,18 +166,20 @@ export default function PodcastScreen() {
     }, enabled: !!id && !!playingId && playingChannelId === id && (pageFilter !== 'all' || pageSeason !== undefined) });
   const showingCurrent = !!playingId && playingChannelId === id && (pageFilter === 'all' && pageSeason === undefined
     || shown.some((episode) => episode.id === playingId)
-    || !!playingEpisode.data && filterPodcastEpisodes([playingEpisode.data], filter, savedProgress, files, season).length > 0);
+    || !!playingEpisode.data && filterPodcastEpisodes([playingEpisode.data], filter, savedProgress,
+      playingDownloaded && playingId ? { [playingId]: 'downloaded' } : EMPTY_FILES, season).length > 0);
   useEffect(() => {
     const key = ['podcastEpisodes', id, profile];
     if (id && queryClient.getQueriesData({ queryKey: key }).some(([, data]) => data !== undefined))
       void queryClient.invalidateQueries({ queryKey: key });
-  }, [id, profile, files, savedProgress]);
+  }, [id, profile, filesForFilter, savedProgress]);
 
   const reload = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: ['podcastChannel', id] });
     void queryClient.invalidateQueries({ queryKey: ['podcastEpisodes', id] });
     void queryClient.invalidateQueries({ queryKey: ['podcastRecentEpisodes'] });
-  }, [id]);
+    void queryClient.invalidateQueries({ queryKey: ['podcastNextEpisodes', profile] });
+  }, [id, profile]);
 
   const refresh = useCallback(async () => {
     const feedUrl = realChannel?.feedUrl;
@@ -218,6 +222,7 @@ export default function PodcastScreen() {
       try {
         const [all, currentProgress] = await Promise.all([listEpisodes(ch.id), readPodcastShowProgress(ch.id, profile)]);
         if (!current() || !owns() || serial !== playRequest.current) return;
+        const files = getPodcastEpisodeFiles(profile);
         const list = filterPodcastEpisodes(sortPodcastEpisodes(all, pageOrder, lang), pageFilter, currentProgress, files, pageSeason);
         const playable = list.filter((e) => (e.url || files[e.id]) && (!isManualOffline() || files[e.id]));
         const start = fromId ? playable.findIndex((episode) => episode.id === fromId) : 0;
@@ -225,7 +230,7 @@ export default function PodcastScreen() {
         void playQueue(playable.map((episode) => episodeToSong(episode, ch)), start, ch.title, `/podcast/${ch.id}`, { ordered: true });
       } catch { if (current() && owns() && serial === playRequest.current) toast(t("Couldn't load this podcast.")); }
     },
-    [realChannel, current, playQueue, profile, pageOrder, lang, pageFilter, files, pageSeason, toast, t],
+    [realChannel, current, playQueue, profile, pageOrder, lang, pageFilter, pageSeason, toast, t],
   );
 
   if (!realChannel && !preview.metadata && channel.isLoading) {
@@ -309,8 +314,8 @@ export default function PodcastScreen() {
         </ScrollView> : null}
       </View>}
       renderEpisode={(episode, index, palette) => <PodcastEpisodeRow episode={episode} palette={palette} saved={savedProgress.get(episode.id)}
-        downloaded={!!files[episode.id]} favorite={favorites.has(episode.id)} fresh={!!ch.newSinceAt && (episode.firstSeenAt ?? 0) >= ch.newSinceAt}
-        unavailable={isManualOffline() && !files[episode.id]} first={index === 0} last={index === shown.length - 1} language={lang}
+        favorite={favorites.has(episode.id)} fresh={!!ch.newSinceAt && (episode.firstSeenAt ?? 0) >= ch.newSinceAt}
+        profile={profile} offline={offline && !automaticOffline} first={index === 0} last={index === shown.length - 1} language={lang}
         onPlay={() => { void play(episode.id); }} onMenu={() => { if (ready && current()) openPodcastEpisodeMenu(ch, episode); }}
         onDetails={() => { if (current()) router.push({ pathname: '/podcast-episode/[id]', params: { id: episode.id, channelId: ch.id } }); }} />}
       empty={loading ? <View style={{ padding: 24, alignItems: 'center', gap: 10 }}>

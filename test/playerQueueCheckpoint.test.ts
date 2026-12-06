@@ -54,6 +54,8 @@ function harness() {
   const host: any = { exports: api, Date: { now: () => now }, AppState: app, usePlayerStore: state, useAuthStore: auth,
     get: state.getState, set: state.setState, profileScopeId, primaryUrl: (value: any) => value.serverUrl,
     captureLyricOwner: owner.captureLyricOwner, rememberListeningState: noop,
+    playedSavedQueueId: undefined, savedQueueScope: profileScopeId,
+    archiveSavedQueue: async () => false,
     playbackCheckpointIdentity: identity.playbackCheckpointIdentity, newPlaybackQueueGeneration: identity.newPlaybackQueueGeneration,
     setItemStrict: async (key: string, value: string) => {
       writes.push({ key, data: JSON.parse(value) }); const pending = hold; hold = undefined;

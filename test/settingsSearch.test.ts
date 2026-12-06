@@ -12,13 +12,22 @@ function sourceForRoute(route: string): URL {
   const direct = new URL(`../src/app${route}.tsx`, import.meta.url);
   return existsSync(direct) ? direct : new URL(`../src/app${route}/index.tsx`, import.meta.url);
 }
+const sharedControlsByRoute: Record<string, string> = {
+  '/settings/player': 'PlayerPreferenceSections.tsx',
+  '/settings/player-buttons': 'PlayerButtonsEditor.tsx',
+  '/settings/lyrics': 'LyricsPreferenceSections.tsx',
+};
 test('the real registry points at existing settings screens, has unique ids and indexes real labelled options', () => {
   const ids = new Set<string>();
   for (const entry of entries) {
     assert.ok(!ids.has(entry.id), entry.id); ids.add(entry.id);
     assert.ok(entry.route.startsWith('/'));
     assert.ok(existsSync(sourceForRoute(entry.route)), entry.route);
-    if (entry.anchor) assert.ok(readFileSync(sourceForRoute(entry.route), 'utf8').includes(entry.anchor), entry.id);
+    if (entry.anchor) {
+      const shared = sharedControlsByRoute[entry.route];
+      const sources = [sourceForRoute(entry.route), ...(shared ? [new URL(`../src/components/${shared}`, import.meta.url)] : [])];
+      assert.ok(sources.some((source) => readFileSync(source, 'utf8').includes(entry.anchor!)), entry.id);
+    }
   }
   assert.ok(entries.length > 180);
   assert.ok(entries.some((entry) => entry.route === '/settings/player' && !!entry.anchor));
@@ -64,6 +73,9 @@ test('category keywords find related controls and exact option names still rank 
   assert.equal(searchSettings(entries, 'Lyrics size')[0]?.anchor, 'Lyrics size');
   assert.equal(searchSettings(entries, 'Batch scrape metadata')[0]?.route, '/metadata/bulk');
   assert.equal(searchSettings(entries, 'Lyrics')[0]?.route, '/settings/lyrics');
+  assert.equal(searchSettings(entries, 'Customize player')[0]?.route, '/settings/customize-player');
+  assert.equal(searchSettings(entries, 'Player layout')[0]?.route, '/settings/player');
+  assert.equal(searchSettings(entries, 'Bottom row')[0]?.route, '/settings/player-buttons');
 });
 test('recent history for moved navigation and collapsed choices resolves to one current destination', async () => {
   const index = new Map(entries.flatMap((entry) => [entry.id, ...(entry.legacyIds ?? [])].map((id) => [id, entry] as const)));

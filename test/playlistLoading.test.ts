@@ -1,3 +1,4 @@
+import * as playlistMembership from '../src/lib/playlistMembership';
 import { createLocalRefreshScheduler } from '../src/lib/localRefreshScheduler';
 import * as localPaths from '../src/lib/localPaths';
 import { completeDownloadedPlaylists } from '../src/lib/downloadedPlaylists';
@@ -58,6 +59,7 @@ function serverHarness() {
     },
     savePlaylistDetail: (...args: unknown[]) => { writes.push(args); } };
   const dependencies: Record<string, unknown> = {
+    '@/lib/playlistMembership': playlistMembership,
     '@/lib/downloadsDb': {},
     '@/lib/downloadedPlaylists': { completeDownloadedPlaylists },
     '@/lib/downloadedBrowse': { guardDownloadedRead: async (read: () => Promise<unknown>) => read() },

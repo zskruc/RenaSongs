@@ -25,6 +25,60 @@ function library(profile = 'A', db: Record<string, unknown> = {}): Record<string
     roundTrip() { const before = auth.getState().auth; auth.setState({ auth: { name: 'B' } }); auth.setState({ auth: before }); } };
 }
 
+test('Home next episodes uses favorite-show heads and at most two unfinished older episodes without scanning their feeds', async () => {
+  const db = new DatabaseSync(':memory:');
+  const ast = ts.createSourceFile('podcastDb.ts', readFileSync(new URL('../src/lib/podcastDb.ts', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true);
+  const schema = ast.statements.flatMap((node) => ts.isVariableStatement(node) ? Array.from(node.declarationList.declarations) : [])
+    .find((node) => node.name.getText(ast) === 'SCHEMA')?.initializer as ts.NoSubstitutionTemplateLiteral;
+  db.exec(schema.text);
+  for (const show of ['a', 'b', 'unstarred']) {
+    db.prepare('INSERT INTO podcast_channels(id, feed_url, title, data) VALUES (?, ?, ?, ?)').run(show, 'https://feeds.invalid', show, JSON.stringify({ id: show, title: show }));
+    if (show !== 'unstarred') db.prepare('INSERT INTO podcast_favorites VALUES (?, ?, ?, ?)').run(show, 'channel', show, 1);
+  }
+  const add = (show: string, id: string, published: number, position = 0, updated = 0, downloaded = false) => {
+    db.prepare('INSERT INTO podcast_episodes VALUES (?, ?, ?, ?, ?)').run(id, show, published, 'https://audio.invalid',
+      JSON.stringify({ id, channelId: show, title: id, duration: 600, description: 'n'.repeat(800), descriptionHtml: '<p>Notes</p>' }));
+    if (position) db.prepare('INSERT INTO podcast_progress VALUES (?, ?, ?, ?, ?)').run(id, show, position, 600, updated);
+    if (downloaded) db.prepare('INSERT INTO podcast_downloads VALUES (?, ?, ?, ?, ?)').run(id, show, `file:///test/${id}`, 100, 1);
+  };
+  add('a', 'finished-head', 100, 595, 200);
+  add('a', 'new-a', 90, 100, 210, true);
+  add('a', 'unstarted-old', 80);
+  add('a', 'third-carry', 70, 180, 155);
+  add('a', 'first-carry', 50, 200, 180, true);
+  add('a', 'second-carry', 40, 300, 170);
+  add('b', 'new-b', 110);
+  add('b', 'next-b', 85);
+  add('unstarred', 'preview', 120, 30, 301, true);
+
+  const fn = ast.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'listNextPodcastEpisodes')!;
+  let reads = 0;
+  const production = execute(fn.getText(ast), {
+    podcastDb: async (scope: string) => {
+      assert.equal(scope, 'the-request-owner');
+      return { getAllAsync: async (sql: string, params: any[]) => {
+        reads++;
+        const plan = db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...params);
+        assert.ok(plan.some((row) => String(row.detail).includes('podcast_episodes_channel')), 'newest two come from the channel-date index');
+        return db.prepare(sql).all(...params);
+      } };
+    },
+    serialized: (read: () => unknown) => read(),
+  });
+  try {
+    const next = (offline: boolean, limit?: number) => production.listNextPodcastEpisodes('the-request-owner', offline, limit);
+    const online = await next(false);
+    const ids = (values: any[]) => Array.from(values, (value) => value.episode.id);
+    assert.deepEqual(ids(online), ['new-b', 'new-a', 'next-b', 'first-carry', 'second-carry']);
+    assert.equal(online[1].positionSec, 100);
+    assert.equal(online[1].episode.description.length, 512);
+    assert.equal(online[1].episode.descriptionHtml, undefined);
+    assert.deepEqual(ids(await next(true)), ['new-a', 'first-carry']);
+    assert.deepEqual(ids(await next(false, 2)), ['new-b', 'new-a']);
+    assert.equal(reads, 3, 'one bounded query for each shelf result');
+  } finally { db.close(); }
+});
+
 test('the production cross-show SQL returns only subscribed shows, respects real progress and downloads, and paginates before decoding', async () => {
   const db = new DatabaseSync(':memory:');
   db.exec(`CREATE TABLE podcast_channels(id TEXT PRIMARY KEY,data TEXT); CREATE TABLE podcast_added(channel_id TEXT PRIMARY KEY);
