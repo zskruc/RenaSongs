@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { byCodepoint, matches, normQ, sortItems } from '@/lib/librarySort';
+import { byCodepoint, byFolderName, matches, normQ, sortItems } from '@/lib/librarySort';
 
 interface Row {
   name: string;
@@ -63,6 +63,18 @@ describe('byCodepoint', () => {
   it('ignores case', () => {
     assert.equal(byCodepoint('ABC', 'abc'), 0);
     assert.ok(byCodepoint('abc', 'ABD') < 0);
+  });
+});
+
+describe('byFolderName', () => {
+  it('orders numeric portions of folder names naturally', () => {
+    assert.deepEqual(['Disc 10', 'Disc 2', 'Disc 1'].sort(byFolderName), ['Disc 1', 'Disc 2', 'Disc 10']);
+    assert.deepEqual(['2000 - Alpha', '2022 - Beta', '1997 - Unknown'].sort(byFolderName),
+      ['1997 - Unknown', '2000 - Alpha', '2022 - Beta']);
+  });
+
+  it('breaks case and accent ties independently of input order', () => {
+    assert.deepEqual(['á', 'a', 'A', 'b'].sort(byFolderName), ['A', 'a', 'á', 'b']);
   });
 });
 

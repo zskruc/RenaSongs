@@ -1,12 +1,13 @@
 /** Colored card for a genre, with its first covers fanned out. Links to /genre/[name]. */
 import { Link } from 'expo-router';
-import { memo } from 'react';
+import { memo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { COVER, coverArtUrl } from '@/api/data';
 import { Cover } from '@/components/Cover';
 import { useGenreArt } from '@/hooks/useGenreArt';
 import { albumsLabel } from '@/i18n';
+import { breaksGenreWord } from '@/lib/genreLabel';
 import { useSettings } from '@/store/settings';
 import { fontSize, radius, spacing, themed, useTheme } from '@/theme';
 import { bump } from '@/lib/perfLog';
@@ -18,6 +19,7 @@ import { bump } from '@/lib/perfLog';
  */
 export const GENRE_CARD_HEIGHT = 108;
 const ART_SIZE = 92;
+const MIN_LABEL_SCALE = 0.75;
 
 /** Stable hue derived from the genre name. */
 function genreHue(name: string): number {
@@ -123,6 +125,9 @@ export const GenreCard = memo(function GenreCard({
    * it. Dark writing on a coloured block works on either page.
    */
   const { card, ink } = genreColors(name);
+  const [compactName, setCompactName] = useState<string>();
+  const compact = compactName === name;
+  const hasLongWord = /[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{M}\p{N}]{7}/u.test(name);
   // An album with no artwork is left out rather than given a placeholder: a
   // grey square is more conspicuous on one of these than a card with no art.
   const art = (albums ?? [])
@@ -148,12 +153,24 @@ export const GenreCard = memo(function GenreCard({
             <Cover uri={uri} size={ART_SIZE} style={styles.cover} />
           </View>
         ))}
-        <View style={styles.label}>
-          <Text style={[styles.name, { color: ink }]} numberOfLines={2}>
+        <View style={[styles.label, art.length === 0 && styles.labelWithoutArt]}>
+          <Text
+            style={[styles.name, { color: ink }, compact && styles.compactName]}
+            numberOfLines={2}
+            textBreakStrategy="balanced"
+            adjustsFontSizeToFit={!compact}
+            minimumFontScale={MIN_LABEL_SCALE}
+            // Native fitting handles line count. If it breaks a long word
+            // inside two legal lines, retry once at the compact size.
+            onTextLayout={hasLongWord && !compact ? ({ nativeEvent }) => {
+              if (breaksGenreWord(name, nativeEvent.lines)) setCompactName(name);
+            } : undefined}
+          >
             {name}
           </Text>
           {albumCount != null ? (
-            <Text style={[styles.count, { color: ink }]} numberOfLines={1}>
+            <Text style={[styles.count, { color: ink }]} numberOfLines={1}
+              adjustsFontSizeToFit minimumFontScale={MIN_LABEL_SCALE}>
               {albumsLabel(albumCount, lang)}
             </Text>
           ) : null}
@@ -167,7 +184,9 @@ const styles = themed((colors) => ({
   card: { height: GENRE_CARD_HEIGHT, borderRadius: radius.lg, overflow: 'hidden' },
   /** The right inset is what keeps the name clear of the covers. */
   label: { paddingTop: spacing.md, paddingLeft: spacing.md, paddingRight: ART_SIZE },
+  labelWithoutArt: { paddingRight: spacing.md },
   name: { fontSize: fontSize.md, fontWeight: '500' },
+  compactName: { fontSize: fontSize.md * MIN_LABEL_SCALE },
   count: { fontSize: fontSize.sm, marginTop: 2 },
   // Both hang off the right edge and out of the bottom; the card clips them,
   // which is what makes the pair read as a stack rather than as two pictures.

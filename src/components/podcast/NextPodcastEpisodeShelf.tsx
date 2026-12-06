@@ -15,6 +15,7 @@ import { useT } from '@/i18n';
 import { formatDuration, formatTotalDuration } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
 import { listPerf } from '@/lib/listPerf';
+import { NEXT_PODCAST_EPISODE_LIMIT } from '@/lib/homeShelfLimits';
 import { hashKey } from '@/lib/localLibrary';
 import { listNextPodcastEpisodes, type PodcastLibraryEpisode } from '@/lib/podcastDb';
 import { podcastListeningState } from '@/lib/podcastLibrary';
@@ -91,7 +92,7 @@ export function NextPodcastEpisodeShelf({ title, limit, cardWidth, rows, gridRow
   const profile = useAuthStore(() => profileScopeId());
   const offline = useAuthStore((state) => state.offline && !state.autoOffline);
   const { data } = useQuery({
-    queryKey: ['podcastNextEpisodes', profile, offline, limit ?? 10],
+    queryKey: ['podcastNextEpisodes', profile, offline, limit ?? NEXT_PODCAST_EPISODE_LIMIT],
     queryFn: () => listNextPodcastEpisodes(hashKey(profile), offline, limit),
     staleTime: 30_000,
   });

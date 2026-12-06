@@ -10,18 +10,21 @@ import { podcastFile, usePodcastDownloads } from '@/store/podcastDownloads';
 import { isManualOffline } from '@/api/netGate';
 
 /** Preserve repeated occurrences and the selected occurrence when missing rows are omitted. */
-export function resolveSessionOccurrences(session: ListeningSession, resolved: ReadonlyMap<string, Song>): { songs: Song[]; index: number; originalSongs?: Song[] } | undefined {
+type RestoreOccurrence = (song: Song, savedIndex: number) => Song;
+
+export function resolveSessionOccurrences(session: ListeningSession, resolved: ReadonlyMap<string, Song>,
+  restoreOccurrence?: RestoreOccurrence): { songs: Song[]; index: number; originalSongs?: Song[] } | undefined {
   const songs: Song[] = []; let index = -1;
   session.songs.forEach((entry, original) => {
     const song = resolved.get(entry.id); if (!song || song.unavailable) return;
     if (original === session.index) index = songs.length;
-    songs.push(song);
+    songs.push(restoreOccurrence ? restoreOccurrence(song, original) : song);
   });
   const originalSongs = session.originalSongs?.flatMap((entry) => { const song = resolved.get(entry.id); return song && !song.unavailable ? [song] : []; });
   return index < 0 ? undefined : { songs, index, originalSongs };
 }
 /** Media URLs are rebuilt from this account's catalog, never loaded from a backup. */
-export async function prepareListeningSession(session: ListeningSession, current: () => boolean) {
+export async function prepareListeningSession(session: ListeningSession, current: () => boolean, restoreOccurrence?: RestoreOccurrence) {
   const check = () => { if (!current()) throw new Error('Listening session changed'); };
   check(); let songs = new Map<string, Song>();
   if (session.space === 'radio') {
@@ -77,5 +80,5 @@ export async function prepareListeningSession(session: ListeningSession, current
       (selected.url && !selected.cueSourceId)) return;
     songs.set(selectedId, selected);
   }
-  check(); return resolveSessionOccurrences(session, songs);
+  check(); return resolveSessionOccurrences(session, songs, restoreOccurrence);
 }

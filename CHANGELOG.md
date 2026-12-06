@@ -13,6 +13,19 @@ preserved upstream history.
 Releases before 0.2.1 are only listed on the
 [GitHub releases page](https://github.com/juananzzz/resonus/releases).
 
+## [0.8.8.1-preview.26] - 2026-12-07
+
+Android 测试版 / Android preview · versionCode `205` · ARM64
+
+- 统一歌词选行计数和首页栏目的显示上限。新保存的混合队列保留来源及待播顺序。
+- Correct lyric selection counts and Home shelf limits. Preserve mix provenance and upcoming order in newly saved queues.
+- 文件夹按名称自然排序。热门歌曲的署名突出合作艺人，流派卡片文字可适配较长名称。
+- Sort folders naturally, show guest credits on artist pages, and fit long genre labels.
+- 播放队列支持左滑移除后撤销，改善长歌单在拖动接近屏幕边缘时的自动滚动。
+- Swipe to remove upcoming or previously played tracks with Undo, and smooth edge autoscroll during reordering.
+- 收藏专辑及播客增加「仅已下载」筛选。
+- Filter favorite albums and podcasts by their offline downloads.
+
 ## [0.8.8.1-preview.25] - 2026-12-07
 
 Android 测试版 / Android preview · versionCode `204` · ARM64

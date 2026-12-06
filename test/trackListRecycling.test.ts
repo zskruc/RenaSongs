@@ -13,7 +13,7 @@ import { primuseAlbumLayout } from '../src/lib/primuseAlbumLayout';
 import { type PlaylistStyle, type UiStyle } from '../src/lib/uiStyle';
 import { VOLTA_ARTIST_FALLBACK } from '../src/lib/voltaArtistPalette';
 import { artistHeroGeometry } from '../src/lib/artistHeroGeometry';
-import { artistTargets } from '../src/lib/artistNav';
+import { artistTargets, guestArtistCredit } from '../src/lib/artistNav';
 import { artistHeaderFromLayout, artistPhotoParallax } from '../src/lib/artistHeaderTransition';
 
 const { transformSync } = createRequire(import.meta.url)('@babel/core') as {
@@ -390,6 +390,7 @@ function row() {
     'react-native-reanimated': anim.api,
     '@/api/data': { COVER: { thumb: 96 }, songCoverUrl: (song: any) => song.id, star() {} },
     '@/hooks/useFavoriteIds': { useFavoriteIds: () => new Set(['A']) },
+    '@/lib/artistNav': { guestArtistCredit },
     '@/lib/format': { formatDuration: () => '2:03' },
     '@/lib/favoritesCache': { applyStarChange() {}, resyncFavorites() {}, unstarWithUndo() {} },
     '@/store/auth': { useAuthStore: (select: (s: unknown) => unknown) => select({ offline: false }) },

@@ -6,6 +6,7 @@ import * as React from 'react';
 import * as JSX from 'react/jsx-runtime';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import ts from 'typescript';
+import * as homeShelfLimits from '../src/lib/homeShelfLimits';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
@@ -47,6 +48,7 @@ function harness(name: keyof typeof screens, local = false) {
     '@/lib/haptics': { haptic: (value: any) => drags.push(value) },
     '@/lib/tabOrigin': { TABS: [{ segment: 'index', label: 'Home' }, { segment: 'library', label: 'Your library' }] },
     '@/lib/discoveryPreferences': { homeShelfPreset: (data: any) => data },
+    '@/lib/homeShelfLimits': homeShelfLimits,
     '@/store/discoveryPreferences': { useDiscoveryPreferences: () => ({ data: React.useSyncExternalStore((listener) => {
       preferenceListeners.add(listener); return () => { preferenceListeners.delete(listener); };
     }, () => preferences), change: async (update: any) => { preferences = update(preferences); preferenceWrites.push(plain(preferences)); preferenceListeners.forEach((listener) => listener()); } }) },

@@ -1,5 +1,6 @@
 /** Actual isolated SQLite tests for durable retention, never the phone's database. */
 import assert from 'node:assert/strict';
+import * as homeShelfLimits from '../src/lib/homeShelfLimits';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
@@ -32,7 +33,7 @@ function harness(legacy = false) {
   const args = (values: unknown[]) => values.length === 1 && Array.isArray(values[0]) ? values[0] : values;
   const imports: Record<string, unknown> = {
     'expo-file-system/legacy': { documentDirectory: 'file:///sandbox/', makeDirectoryAsync: async () => {}, deleteAsync: async () => {} },
-    '@/lib/localLibrary': { hashKey: (value: string) => value }, './podcastMedia': {}, '@/api/netGate': {},
+    '@/lib/localLibrary': { hashKey: (value: string) => value }, './homeShelfLimits': homeShelfLimits, './podcastMedia': {}, '@/api/netGate': {},
     'expo-sqlite': { openDatabaseAsync: async (_name: string, _options: unknown, path: string) => {
       const db = raw(path.split('/').filter(Boolean).at(-1));
       return { execAsync: async (sql: string) => db.exec(sql),

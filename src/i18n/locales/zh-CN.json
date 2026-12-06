@@ -2203,5 +2203,8 @@
   "Sample lyric line {n}": "第 {n} 行示例歌词",
   "Next episode": "下一集",
   "This also resets the bottom row order.": "底部按钮的顺序也会恢复默认。",
-  "Select": "选择"
+  "Select": "选择",
+  "{n} lyric lines selected": "已选中 {n} 行歌词",
+  "No downloaded favorites": "暂无已下载的收藏",
+  "Remove from queue": "从播放队列中移除"
 }

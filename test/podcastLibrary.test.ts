@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import * as resume from '../src/lib/episodeResume';
+import { NEXT_PODCAST_EPISODE_LIMIT } from '../src/lib/homeShelfLimits';
 import { createStore } from 'zustand/vanilla';
 
 function execute(source: string, values: Record<string, unknown>, imports: Record<string, unknown> = {}) {
@@ -54,6 +55,7 @@ test('Home next episodes uses favorite-show heads and at most two unfinished old
   const fn = ast.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'listNextPodcastEpisodes')!;
   let reads = 0;
   const production = execute(fn.getText(ast), {
+    NEXT_PODCAST_EPISODE_LIMIT,
     podcastDb: async (scope: string) => {
       assert.equal(scope, 'the-request-owner');
       return { getAllAsync: async (sql: string, params: any[]) => {
@@ -155,4 +157,50 @@ test('an actual auth epoch rejects both SQL read results after A → B → the s
     const pending = kind === 'library' ? h.readPodcastLibrary('continue', 0, 'A') : h.readPodcastShowProgress('show', 'A');
     h.roundTrip(); finish([]); await assert.rejects(pending, /owner changed/);
   }
+});
+
+test('downloaded favorites intersects before limiting episodes and ignores orphaned files', async () => {
+  const db = new DatabaseSync(':memory:');
+  const source = readFileSync(new URL('../src/lib/podcastDb.ts', import.meta.url), 'utf8');
+  const ast = ts.createSourceFile('podcastDb.ts', source, ts.ScriptTarget.Latest, true);
+  const schema = ast.statements.flatMap((node) => ts.isVariableStatement(node) ? Array.from(node.declarationList.declarations) : [])
+    .find((node) => node.name.getText(ast) === 'SCHEMA')?.initializer as ts.NoSubstitutionTemplateLiteral;
+  db.exec(schema.text);
+
+  const show = (id: string, favorite: boolean) => {
+    db.prepare('INSERT INTO podcast_channels(id, feed_url, title, data) VALUES (?, ?, ?, ?)')
+      .run(id, 'https://feed.invalid', id, JSON.stringify({ id, title: id }));
+    if (favorite) db.prepare('INSERT INTO podcast_favorites VALUES (?, ?, ?, ?)').run(id, 'channel', id, 1);
+  };
+  const episode = (id: string, channel: string, favoriteAt?: number) => {
+    db.prepare('INSERT INTO podcast_episodes VALUES (?, ?, ?, ?, ?)').run(id, channel, 1, 'https://audio.invalid',
+      JSON.stringify({ id, channelId: channel, title: id }));
+    if (favoriteAt) db.prepare('INSERT INTO podcast_favorites VALUES (?, ?, ?, ?)').run(id, 'episode', channel, favoriteAt);
+  };
+  const download = (id: string, channel: string) => {
+    db.prepare('INSERT INTO podcast_downloads VALUES (?, ?, ?, ?, ?)').run(id, channel, `file:///test/${id}`, 100, 1);
+  };
+  show('fav-and-downloaded', true); show('favorite-only', true); show('download-only', false);
+  episode('first-hidden', 'favorite-only', 30);
+  episode('saved', 'fav-and-downloaded', 15); download('saved', 'fav-and-downloaded');
+  episode('unstarred', 'download-only'); download('unstarred', 'download-only');
+  download('orphan', 'favorite-only');
+
+  const names = ['listFavoriteChannels', 'listFavoriteEpisodes'];
+  const declarations = ast.statements.filter((node) => ts.isFunctionDeclaration(node) && names.includes(node.name?.text ?? ''))
+    .map((node) => node.getText(ast)).join('\n');
+  const production = execute(declarations, {
+    podcastDb: async (scope: string) => {
+      assert.equal(scope, 'profile');
+      return { getAllAsync: async (sql: string, parameters: any[]) => db.prepare(sql).all(...parameters) };
+    },
+    serialized: (read: () => unknown) => read(),
+  });
+  try {
+    const ordinary = await production.listFavoriteChannels('profile');
+    assert.equal(ordinary.length, 2);
+    assert.deepEqual(Array.from(await production.listFavoriteChannels('profile', true), (x: any) => x.id), ['fav-and-downloaded']);
+    assert.deepEqual(Array.from(await production.listFavoriteEpisodes('profile', 1, true), (x: any) => x.episode.id), ['saved']);
+    assert.deepEqual(Array.from(await production.listFavoriteEpisodes('profile', 1), (x: any) => x.episode.id), ['first-hidden']);
+  } finally { db.close(); }
 });

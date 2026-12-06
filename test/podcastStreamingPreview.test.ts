@@ -2,6 +2,7 @@ import { createEndpointReader } from '../src/lib/httpCooldown';
 import * as podcastStorageLease from '../src/lib/podcastStorageLease';
 /** Real RSS reader → canonical episode parser → actual SQLite partial/full snapshots. */
 import assert from 'node:assert/strict';
+import * as homeShelfLimits from '../src/lib/homeShelfLimits';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
@@ -65,7 +66,7 @@ function harness() {
     getInfoAsync: async (uri: string) => ({ exists: files.has(uri), size: files.get(uri) ?? 0 }),
     deleteAsync: async (uri: string) => { files.delete(uri); }, readDirectoryAsync: async () => [] };
   const Db = compile('../src/lib/podcastDb.ts', {
-    'expo-file-system/legacy': fs, '@/lib/localLibrary': { hashKey: hash }, './podcastMedia': { podcastUrlExtension },
+    'expo-file-system/legacy': fs, '@/lib/localLibrary': { hashKey: hash }, './homeShelfLimits': homeShelfLimits, './podcastMedia': { podcastUrlExtension },
     '@/api/netGate': { isManualOffline: () => false },
     'expo-sqlite': { openDatabaseAsync: async (_name: string, _options: unknown, dir: string) => {
       let raw = databases.get(dir); if (!raw) { raw = new DatabaseSync(':memory:'); databases.set(dir, raw); }

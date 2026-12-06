@@ -23,7 +23,8 @@ export function useDownloadShelf() {
   const counts = useMemo(() => new Map(shelf.data?.albums.map((album) => [album.id, album.songCount ?? 0])), [shelf.data]);
   const availability = useMemo(() => ({
     unavailable: (album: Album) => !!owner && offline && !!shelf.data && !counts.has(album.id),
+    onDevice: (album: Album) => counts.has(album.id),
     downloaded: (album: Album) => (counts.get(album.id) ?? 0) >= (album.songCount || Infinity),
   }), [shelf.data, owner, offline, counts]);
-  return { ...shelf, albums: shelf.data?.albums ?? [], ...availability };
+  return { ...shelf, albums: shelf.data?.albums ?? [], isDownloadLoading: !!owner && !hydrated || shelf.isLoading, ...availability };
 }

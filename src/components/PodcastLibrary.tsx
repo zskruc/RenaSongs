@@ -1,7 +1,7 @@
 import { Link } from 'expo-router';
 import { ActivityIndicator, Pressable, RefreshControl, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { memo, useMemo } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { podcastCover, queueEpisode } from '@/api/podcasts';
 import { isManualOffline } from '@/api/netGate';
 import { useFavoritePodcasts, type FavoritePodcastItem } from '@/hooks/useFavoritePodcasts';
@@ -19,6 +19,7 @@ import { getPodcastEpisodeFiles, usePodcastDownloads, usePodcastEpisodeDownloade
 import { useToast } from '@/store/toast';
 import { colors, fontSize, spacing, themed, useTheme } from '@/theme';
 import { Cover } from './Cover';
+import { DownloadedFavoritesFilter } from './DownloadedFavoritesFilter';
 import { EmptyState } from './EmptyState';
 import { Message } from './Message';
 import { openPodcastEpisodeMenu, openPodcastMenu } from './PodcastMenuSheet';
@@ -52,9 +53,11 @@ const FavoritePodcastRow = memo(function FavoritePodcastRow({ item, profile, off
 export function PodcastLibrary({ query = '' }: { query?: string }) {
   useTheme(); const t = useT(), scroll = useLiquidDockScrollHandler(), bottom = useScreenBottomPadding();
   const padding = useListPadding(spacing.lg), sort = useSettings((state) => state.librarySort);
-  const favorites = useFavoritePodcasts(), pull = useLibraryPullRefresh(favorites.channels, favorites.episodes);
-  const hidden = useSettings((state) => state.hideUnavailableOffline);
   const profile = useAuthStore(() => profileScopeId());
+  const [filterProfile, setFilterProfile] = useState<string>();
+  const onlyDownloaded = filterProfile === profile;
+  const favorites = useFavoritePodcasts(onlyDownloaded), pull = useLibraryPullRefresh(favorites.channels, favorites.episodes);
+  const hidden = useSettings((state) => state.hideUnavailableOffline);
   const profileHash = hashKey(profile);
   const offline = useAuthStore((state) => state.offline && !state.autoOffline);
   const files = usePodcastDownloads((state) => hidden && offline && state.scope === profileHash ? state.files : EMPTY_FILES);
@@ -64,12 +67,15 @@ export function PodcastLibrary({ query = '' }: { query?: string }) {
   return <Animated.FlatList {...listPerf} data={rows} keyExtractor={(item) => `${item.kind}:${item.id}`}
     contentContainerStyle={{ paddingHorizontal: padding, paddingBottom: bottom, gap: spacing.md }}
     onScroll={scroll} scrollEventThrottle={16} keyboardShouldPersistTaps="handled"
+    ListHeaderComponent={<DownloadedFavoritesFilter enabled={onlyDownloaded}
+      onToggle={() => setFilterProfile(onlyDownloaded ? undefined : profile)} />}
     refreshControl={<RefreshControl {...pull} tintColor={colors.accent} />}
     renderItem={({ item }) => <FavoritePodcastRow item={item} profile={profile} offline={offline} />}
     ListEmptyComponent={favorites.channels.isLoading || favorites.episodes.isLoading
       ? <ActivityIndicator style={{ marginTop: spacing.lg }} color={colors.accent} />
       : favorites.channels.isError && favorites.episodes.isError
         ? <Message text={t("Couldn't load your library.")} onRetry={() => void pull.onRefresh()} />
+        : onlyDownloaded ? <EmptyState icon="arrow-down-circle-outline" title={t('No downloaded favorites')} />
         : <EmptyState icon="headset-outline" title={t('No favorite podcasts')}
           subtitle={t('Favorite shows or episodes to see them here.')} />} />;
 }

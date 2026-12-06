@@ -20,12 +20,17 @@ import { GlassPressable } from '@/components/glass';
 import Icon from '@/components/Icon';
 import { useRouter } from 'expo-router';
 import { memo, useMemo, useRef, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Platform, Pressable, Text, View } from 'react-native';
+import { Gesture } from 'react-native-gesture-handler';
+import Animated from 'react-native-reanimated';
 import ReorderableList, {
+  useIsActive,
   useReorderableDrag,
+  type ReorderableListDragStartEvent,
   type ReorderableListReorderEvent,
 } from 'react-native-reorderable-list';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { COVER, canGoIntoPlaylist, songCoverUrl } from '@/api/data';
 import { type Song } from '@/api/subsonic';
@@ -35,11 +40,12 @@ import { Dialog } from '@/components/Dialog';
 import { EmptyState } from '@/components/EmptyState';
 import { ExplicitBadge, useExplicitBadge } from '@/components/ExplicitBadge';
 import { SheetModal } from '@/components/SheetModal';
+import { TrackSwipeable } from '@/components/TrackSwipeable';
 import { useListPadding } from '@/hooks/useScreenSize';
 import { songsLabel, useT } from '@/i18n';
 import { formatTotalDuration } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
-import { listPerf } from '@/lib/listPerf';
+import { reorderAutoscroll, reorderListPerf } from '@/lib/listPerf';
 import { useAuthStore } from '@/store/auth';
 import { mixSeedOf, saveCurrentQueueToHistory, SOURCE_FAVORITES, SOURCE_HISTORY, usePlayerStore } from '@/store/player';
 import { usePlaylistPicker } from '@/store/playlistPicker';
@@ -48,13 +54,7 @@ import { useSettings } from '@/store/settings';
 import { useToast } from '@/store/toast';
 import { colors, fontSize, spacing, themed, useTheme, tracking } from '@/theme';
 
-// ReorderableList doesn't support removeClippedSubviews (needs cells mounted
-// to animate the drag); we use the rest of the performance props.
-const queueListPerf = {
-  initialNumToRender: listPerf.initialNumToRender,
-  maxToRenderPerBatch: listPerf.maxToRenderPerBatch,
-  windowSize: listPerf.windowSize,
-};
+const autoscroll = reorderAutoscroll(Platform.OS, 'nativeFabricUIManager' in globalThis);
 
 function SectionHeader({ title, gap }: { title: string; gap?: boolean }) {
   return <Text style={[styles.sectionHeader, gap && styles.sectionGap]}>{title}</Text>;
@@ -91,34 +91,47 @@ const QueueRow = memo(function QueueRow({
   item,
   absIndex,
   state,
+  queue,
+  scope,
 }: {
   item: Song;
   absIndex: number;
   state: 'previous' | 'current' | 'upcoming';
+  queue: readonly Song[];
+  scope: string | null;
 }) {
-  const jumpTo = usePlayerStore((s) => s.jumpTo);
-  const removeAt = usePlayerStore((s) => s.removeAt);
   const showListArtwork = useSettings((s) => s.showListArtwork);
   const toast = useToast((s) => s.show);
   const t = useT();
   const drag = useReorderableDrag();
+  const dragging = useIsActive();
   // Memoised, so it has to ask for a repaint on a theme change itself.
   useTheme();
   const current = state === 'current';
+  // The same song object can occupy two distinct positions in the queue.
+  // A pending swipe belongs to this position in this particular queue.
+  const swipeIdentity = useMemo(() => ({ queue, absIndex, scope, dragging }), [queue, absIndex, scope, dragging]);
 
-  const remove = async () => {
-    // Removing the one playing moves on to the next, which is loud enough on
-    // its own and cannot be undone: `removeAt` returns nothing there.
-    const undo = await removeAt(absIndex);
-    if (undo) toast(t('Removed from queue'), { label: t('Undo'), run: undo });
+  const ownsRow = () => {
+    const active = usePlayerStore.getState();
+    return savedQueueScope() === scope && active.queue === queue && active.queue[absIndex] === item
+      && (active.index === absIndex) === current;
   };
-
-  return (
-    <View style={[styles.row, state === 'previous' && styles.previous]}>
+  const remove = async (swipe: boolean) => {
+    if ((swipe && (current || dragging)) || !ownsRow()) return;
+    // Removing the playing item still requires its explicit X button.
+    const undo = await usePlayerStore.getState().removeAt(absIndex);
+    if (undo && savedQueueScope() === scope) toast(t('Removed from queue'), { label: t('Undo'), run: undo });
+  };
+  const beginReorder = () => { if (ownsRow()) { haptic('medium'); drag(); } };
+  const row = (
+    <Animated.View style={[styles.row, state === 'previous' && styles.previous]}>
       <Pressable
         style={styles.main}
-        onPress={current ? undefined : () => jumpTo(absIndex)}
-        onLongPress={() => { haptic('medium'); drag(); }}
+        onPress={current ? undefined : () => {
+          if (ownsRow()) usePlayerStore.getState().jumpTo(absIndex);
+        }}
+        onLongPress={beginReorder}
       >
         {showListArtwork ? (
           <View style={styles.artwork}>
@@ -135,14 +148,30 @@ const QueueRow = memo(function QueueRow({
 
       <View style={styles.actions}>
         {current ? <PlayingBars size={18} /> : null}
-        <Pressable hitSlop={6} onPress={() => void remove()}>
+        <Pressable hitSlop={6} accessibilityRole="button" accessibilityLabel={t('Remove from queue')}
+          accessibilityHint={item.title} onPress={() => void remove(false)}>
           <Icon name="close" size={22} color={colors.textSecondary} />
         </Pressable>
-        <Pressable hitSlop={6} onPressIn={() => { haptic('medium'); drag(); }}>
+        <Pressable hitSlop={6} accessibilityRole="button" accessibilityLabel={t('Reorder')} onPressIn={beginReorder}>
           <Icon name="reorder-two" size={24} color={colors.textSecondary} />
         </Pressable>
       </View>
-    </View>
+    </Animated.View>
+  );
+
+  if (current) return row;
+  return (
+    <TrackSwipeable rowIdentity={swipeIdentity} allowRight={false} allowLeft={!dragging}
+      actionWidth={22 + spacing.lg * 2}
+      renderAction={() => (
+        <View style={styles.removeAction}>
+          <Icon name="trash-outline" size={22} color={colors.onAccent} />
+        </View>
+      )}
+      onSwipe={() => void remove(true)}
+    >
+      {row}
+    </TrackSwipeable>
   );
 });
 
@@ -172,6 +201,10 @@ export default function QueueScreen() {
   const { accent } = useTheme();
   const toast = useToast((s) => s.show);
   const [confirmClear, setConfirmClear] = useState(false);
+  // Horizontal movement belongs to the row. A vertical pull remains a list
+  // gesture, including when it starts from a row's reorder handle.
+  const listPan = useMemo(() => Gesture.Pan().activeOffsetY([-10, 10]).failOffsetX([-20, 20]), []);
+  const dragTarget = useRef<{ from: number; start: number; queue: Song[]; scope: string | null } | null>(null);
   // ⋯ menu (imperative: opening/closing doesn't re-render the screen).
   const menuRef = useRef<() => void>(() => {});
   const insets = useSafeAreaInsets();
@@ -193,6 +226,8 @@ export default function QueueScreen() {
    * behind the cursor too, which is why that section isn't called "played".
    */
   const start = showPrevious ? 0 : index;
+  const scope = savedQueueScope();
+  const captureDrag = (from: number) => { dragTarget.current = { from, start, queue, scope }; };
   // Memoised: `data` changing identity on every render re-renders every row.
   const rows = useMemo(() => queue.slice(start), [queue, start]);
   /**
@@ -342,7 +377,10 @@ export default function QueueScreen() {
 
       {current ? (
         <ReorderableList
-          {...queueListPerf}
+          {...reorderListPerf}
+          {...autoscroll}
+          panGesture={listPan}
+          shouldUpdateActiveItem
           data={rows}
           // The cursor is not in `data`: without this, advancing a track would
           // leave the accent and the speaker on the row that just ended.
@@ -358,13 +396,27 @@ export default function QueueScreen() {
                 <QueueRow
                   item={item}
                   absIndex={abs}
+                  queue={queue}
+                  scope={scope}
                   state={abs === index ? 'current' : abs < index ? 'previous' : 'upcoming'}
                 />
               </View>
             );
           }}
+          onDragStart={(event: ReorderableListDragStartEvent) => {
+            'worklet';
+            scheduleOnRN(captureDrag, event.index);
+          }}
           onReorder={({ from, to }: ReorderableListReorderEvent) => {
-            moveTrack(start + from, start + to);
+            const target = dragTarget.current;
+            dragTarget.current = null;
+            // Release animation is asynchronous. If the visible slice slid
+            // while the track advanced, indices now describe different rows.
+            const active = usePlayerStore.getState();
+            const liveStart = useSettings.getState().showPlayedInQueue ? 0 : active.index;
+            if (!target || target.from !== from || target.queue !== active.queue ||
+              target.start !== liveStart || target.scope !== savedQueueScope()) return;
+            moveTrack(target.start + from, target.start + to);
           }}
           contentContainerStyle={[styles.list, { paddingHorizontal: listPad }]}
         />
@@ -529,4 +581,5 @@ const styles = themed((colors) => ({
   subRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
   artist: { color: colors.textSecondary, fontSize: fontSize.xs, flexShrink: 1 },
   actions: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  removeAction: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.accent },
 }));

@@ -2,7 +2,7 @@ import * as SQLite from 'expo-sqlite';
 import * as Crypto from 'expo-crypto';
 import { create } from 'zustand';
 import { LISTENING_SPACES, savedListeningSong, validateListeningTools, type ListeningSession } from '@/lib/listeningTools';
-import { SAVED_QUEUE_LIMIT, type SavedQueueEntry, type SavedQueueSnapshot } from '@/lib/savedQueue';
+import { readSavedQueueContext, SAVED_QUEUE_LIMIT, type SavedQueueEntry, type SavedQueueSession, type SavedQueueSnapshot } from '@/lib/savedQueue';
 import { profileScopeId, useAuthStore } from './auth';
 
 export function savedQueueScope(): string | null {
@@ -150,7 +150,7 @@ export function writeSavedQueuePosition(scope: string, id: string, positionSec: 
   });
 }
 
-export function readSavedQueue(id: string): Promise<ListeningSession | undefined> {
+export function readSavedQueue(id: string): Promise<SavedQueueSession | undefined> {
   const ticket = owner();
   return serialize(async () => {
     if (!ticket.scope || !ticket.current()) return;
@@ -159,11 +159,12 @@ export function readSavedQueue(id: string): Promise<ListeningSession | undefined
     const row = await value.getFirstAsync<{ session: string; position: number }>(
       'SELECT session,position FROM saved_queues WHERE scope=? AND id=? AND hidden=0', key, id);
     if (!row || !ticket.current() || row.session.length > 1_500_000) return;
-    const session = JSON.parse(row.session) as ListeningSession;
-    if (!LISTENING_SPACES.includes(session.space)) return;
-    return validateListeningTools({ version: 1, sources: { queue: {
-      sessions: { [session.space]: { ...session, position: row.position } }, links: [], chapters: {},
-    } } }).sources.queue.sessions[session.space];
+    const raw = JSON.parse(row.session) as ListeningSession & Record<string, unknown>;
+    if (!raw || !LISTENING_SPACES.includes(raw.space)) return;
+    const session = validateListeningTools({ version: 1, sources: { queue: {
+      sessions: { [raw.space]: { ...raw, position: row.position } }, links: [], chapters: {},
+    } } }).sources.queue.sessions[raw.space];
+    return session ? readSavedQueueContext(raw, session) : undefined;
   });
 }
 

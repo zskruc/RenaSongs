@@ -9,6 +9,7 @@ import { profileScopeId, useAuthStore } from '@/store/auth';
 import { usePlayCounts } from '@/store/playCounts';
 import { usePlayHistory } from '@/store/playHistory';
 import { type Album, type Artist, type ArtistInfo, type FolderContents, type GuestAlbum, type MusicFolder, type Playlist, type SearchResult, type Song, type SongListSort, type StarType, type Starred } from '@/api/subsonic';
+import { byFolderName } from '@/lib/librarySort';
 import { queryClient } from '@/lib/query';
 import { deleteItem, getItem, setItem, setItemStrict } from '@/lib/storage';
 import { activeServerDir, getDownloadShelf, getDownloadsCatalog } from '@/store/downloads';
@@ -361,7 +362,8 @@ export async function getMusicFolders(): Promise<MusicFolder[]> {
   const src = await localSrc();
   if (!src || !ticket.current()) return [];
   if (ticket.mode === 'folder') {
-    return ticket.uris.map((uri) => ({ id: pathOfTree(uri), name: folderNameFromUri(uri) }));
+    return ticket.uris.map((uri) => ({ id: pathOfTree(uri), name: folderNameFromUri(uri) }))
+      .sort((a, b) => byFolderName(a.name, b.name));
   }
   const root = commonRoot(await localTree(src, ticket.current));
   return ticket.current() ? [{ id: root, name: baseOf(root) || root }] : [];
@@ -380,7 +382,7 @@ export async function getMusicDirectory(id: string): Promise<FolderContents> {
   const songs = node.songs.map((songId) => found.get(songId)).filter((song): song is Song => !!song)
     .sort((a, b) => (a.discNumber ?? 1) - (b.discNumber ?? 1) || (a.track ?? Infinity) - (b.track ?? Infinity) || a.title.localeCompare(b.title));
   const dirs = [...node.dirs].map((path) => ({ id: path, name: baseOf(path), coverArt: map.get(path)?.albumId }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .sort((a, b) => byFolderName(a.name, b.name));
   return { id, name: baseOf(id), dirs, songs };
 }
 

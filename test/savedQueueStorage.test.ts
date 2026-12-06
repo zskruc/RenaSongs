@@ -53,6 +53,18 @@ test('SQLite history survives index changes, can undo deletion and stays scoped 
   assert.equal((await store.readSavedQueue('id'))?.position, 46);
   assert.equal(store.useSavedQueues.getState().entries[0].songCount, 2);
 
+  const mix = savedQueue.savedQueueSnapshot({ ...base, index: 0, positionSec: 52, source: 'Mix of First',
+    sourceHref: null, radioMode: true, radioSeed: { ...base.queue[0], localUri: 'file:///private/seed' },
+    queue: [base.queue[0], { ...base.queue[1], queued: true }], queuedCount: 1 })!;
+  assert.equal(await store.writeSavedQueue(scope, 'mix', 'mix', mix, true), true);
+  const restoredMix = await store.readSavedQueue('mix');
+  assert.equal(restoredMix?.radioMode, true);
+  assert.equal(restoredMix?.radioSeed?.id, 'first');
+  assert.equal(restoredMix?.source, 'Mix of First');
+  assert.equal(restoredMix?.nextCount, 1);
+  assert.deepEqual(Array.from(restoredMix?.trackOrigins ?? []), [null, 'queued']);
+  assert.doesNotMatch(JSON.stringify(restoredMix), /file:\/\/\/private/);
+
   const pending = store.useSavedQueues.getState().load();
   auth.setState({ auth: { account: 'second-account' } });
   assert.equal(store.useSavedQueues.getState().entries.length, 0);

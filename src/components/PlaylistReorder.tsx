@@ -5,7 +5,7 @@
 import Icon from '@/components/Icon';
 import { GlassPressable } from '@/components/glass';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import ReorderableList, {
   useReorderableDrag,
   type ReorderableListDragStartEvent,
@@ -16,7 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { COVER, songCoverUrl } from '@/api/data';
 import { useT } from '@/i18n';
-import { listPerf } from '@/lib/listPerf';
+import { reorderAutoscroll, reorderListPerf } from '@/lib/listPerf';
 import { applyPlaylistDrag, type PlaylistOrderRow } from '@/lib/playlistReorder';
 import { haptic } from '@/lib/haptics';
 import { useSettings } from '@/store/settings';
@@ -25,12 +25,7 @@ import { Cover } from './Cover';
 import { useScreenBottomPadding } from '@/hooks/useScreenBottomPadding';
 import { useLiquidDockScrollHandler } from '@/hooks/useLiquidDock';
 
-// ReorderableList needs the cells mounted to animate the drag.
-const perf = {
-  initialNumToRender: listPerf.initialNumToRender,
-  maxToRenderPerBatch: listPerf.maxToRenderPerBatch,
-  windowSize: listPerf.windowSize,
-};
+const autoscroll = reorderAutoscroll(Platform.OS, 'nativeFabricUIManager' in globalThis);
 
 function ReorderRow({ row, valid }: { row: PlaylistOrderRow; valid: () => boolean }) {
   const song = row.song;
@@ -122,7 +117,8 @@ export function PlaylistReorder({
       </View>
 
       <ReorderableList
-        {...perf}
+        {...reorderListPerf}
+        {...autoscroll}
         onScroll={dockScroll}
         data={list}
         keyExtractor={(item) => item.key}

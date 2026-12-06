@@ -678,6 +678,7 @@ export default function ArtistScreen() {
                       position={i + 1}
                       isCurrent={playing?.id === song.id}
                       showArtwork={showListArtwork}
+                      pageArtist={data.artist}
                       onPress={() => playQueue(top, i, data.artist.name, `/artist/${id}`)}
                     />
                   </View>

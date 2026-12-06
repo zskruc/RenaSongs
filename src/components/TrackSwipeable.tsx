@@ -13,7 +13,8 @@ import { TRACK_SWIPE_INTENT, trackSwipeOffset, trackSwipeRelease, type TrackSwip
 
 type Direction = Exclude<TrackSwipeDirection, 0>;
 interface Props {
-  rowIdentity: string;
+  /** An immutable binding must change when a recycled row changes ownership. */
+  rowIdentity: string | object;
   children: ReactElement<Pick<AnimatedProps<ViewProps>, 'style'>>;
   allowRight: boolean;
   allowLeft: boolean;

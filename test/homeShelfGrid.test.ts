@@ -93,3 +93,20 @@ test('actual album, playlist, artist, discover and podcast shelf components sele
     await act(async () => { songTree.unmount(); });
   }
 });
+
+test('older Home preferences and presets honor each shelf’s real capacity', () => {
+  const base = defaultDiscoveryPreferences();
+  const parsed = parseDiscoveryPreferences({ ...base, shelves: {
+    nextPodcastEpisode: { layout: 'grid', limit: 20, rows: 1 },
+    savedQueues: { layout: 'cards', limit: 50 },
+    recentlyAdded: { layout: 'cards', limit: 35 },
+  } });
+  assert.equal(parsed.shelves.nextPodcastEpisode.limit, 10);
+  assert.equal(parsed.shelves.nextPodcastEpisode.rows, 1);
+  assert.equal(parsed.shelves.savedQueues.limit, 10);
+  assert.equal(parsed.shelves.recentlyAdded.limit, 35);
+  const compact = homeShelfPreset(parsed, ['savedQueues', 'nextPodcastEpisode', 'recentlyAdded'], 'compact');
+  assert.equal(compact.shelves.savedQueues.limit, 10);
+  assert.equal(compact.shelves.nextPodcastEpisode.limit, 10);
+  assert.equal(compact.shelves.recentlyAdded.limit, 12);
+});

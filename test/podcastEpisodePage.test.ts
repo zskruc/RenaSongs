@@ -1,5 +1,6 @@
 import * as podcastStorageLease from '../src/lib/podcastStorageLease';
 import assert from 'node:assert/strict';
+import * as homeShelfLimits from '../src/lib/homeShelfLimits';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
@@ -38,7 +39,7 @@ function database() {
     };
   } };
   const Db = compile('../src/lib/podcastDb.ts', { 'expo-file-system/legacy': { documentDirectory: 'file:///sandbox/', makeDirectoryAsync: async () => {}, deleteAsync: async () => {} },
-    'expo-sqlite': sqlite, '@/lib/localLibrary': { hashKey: (value: string) => value }, './podcastMedia': {}, '@/api/netGate': {} }, {
+    'expo-sqlite': sqlite, '@/lib/localLibrary': { hashKey: (value: string) => value }, './homeShelfLimits': homeShelfLimits, './podcastMedia': {}, '@/api/netGate': {} }, {
     JSON: { stringify: JSON.stringify, parse(value: string) { const result = JSON.parse(value); if (result?.channelId && result?.title) decodedEpisodes++; return result; } },
   });
   return { Db, reads, connection, decoded: () => decodedEpisodes,

@@ -5,6 +5,7 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 
 import * as deadline from '../src/api/deadline';
+import * as librarySort from '../src/lib/librarySort';
 import { createSlots } from '../src/lib/slots';
 
 const en = JSON.parse(readFileSync(new URL('../src/i18n/locales/en.json', import.meta.url), 'utf8'));
@@ -41,6 +42,7 @@ function apiHarness(file: 'subsonic' | 'navidrome') {
     '@/lib/slots': { createSlots },
     '@/lib/absentCovers': { markAbsentCovers() {}, omitsAbsentCovers: () => false },
     '@/lib/lyricWords': {},
+    '@/lib/librarySort': librarySort,
     '@/lib/navidromeIds': { canonicalId: (id: string) => id, idWouldChange: () => false },
     './netGate': { assertCanRequest() {} },
     './deadline': { ...deadline, withDeadline: (...args: Parameters<typeof deadline.withDeadline>) => {

@@ -2,6 +2,7 @@ import { createEndpointReader } from '../src/lib/httpCooldown';
 import * as podcastStorageLease from '../src/lib/podcastStorageLease';
 /** Production RSS + SQLite boundaries used by the discovery preview and Subscribe. */
 import assert from 'node:assert/strict';
+import * as homeShelfLimits from '../src/lib/homeShelfLimits';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
@@ -36,7 +37,7 @@ function harness() {
   const fs = { documentDirectory: 'file:///sandbox/', makeDirectoryAsync: async () => {}, getInfoAsync: async () => ({ exists: false }),
     deleteAsync: async () => {}, readDirectoryAsync: async () => [] };
   const Db = compile('../src/lib/podcastDb.ts', {
-    'expo-file-system/legacy': fs, '@/lib/localLibrary': { hashKey: hash }, './podcastMedia': { podcastUrlExtension }, '@/api/netGate': { isManualOffline: manual },
+    'expo-file-system/legacy': fs, '@/lib/localLibrary': { hashKey: hash }, './homeShelfLimits': homeShelfLimits, './podcastMedia': { podcastUrlExtension }, '@/api/netGate': { isManualOffline: manual },
     'expo-sqlite': { openDatabaseAsync: async (_name: string, _options: unknown, dir: string) => {
       let raw = databases.get(dir); if (!raw) { raw = new DatabaseSync(':memory:'); databases.set(dir, raw); }
       const database = raw;

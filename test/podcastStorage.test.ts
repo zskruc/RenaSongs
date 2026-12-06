@@ -1,5 +1,6 @@
 /** Production maintenance + SQLite; only the native filesystem/stores are faked. */
 import assert from 'node:assert/strict';
+import * as homeShelfLimits from '../src/lib/homeShelfLimits';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
@@ -44,7 +45,7 @@ function harness() {
   const lyricOwner = compile('../src/lib/lyricOwner.ts', { '@/store/auth': authModule });
   const args = (values: any[]) => values.length === 1 && Array.isArray(values[0]) ? values[0] : values;
   const Db = compile('../src/lib/podcastDb.ts', {
-    'expo-file-system/legacy': fs, '@/lib/localLibrary': { hashKey: hash }, './podcastMedia': { podcastUrlExtension },
+    'expo-file-system/legacy': fs, '@/lib/localLibrary': { hashKey: hash }, './homeShelfLimits': homeShelfLimits, './podcastMedia': { podcastUrlExtension },
     '@/api/netGate': { isManualOffline: () => false },
     'expo-sqlite': { openDatabaseAsync: async (_name: string, _options: unknown, dir: string) => {
       let raw = databases.get(dir); if (!raw) { raw = new DatabaseSync(':memory:'); databases.set(dir, raw); }

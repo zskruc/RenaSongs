@@ -1,6 +1,7 @@
 import { createEndpointReader } from '../src/lib/httpCooldown';
 import * as podcastStorageLease from '../src/lib/podcastStorageLease';
 import assert from 'node:assert/strict';
+import * as homeShelfLimits from '../src/lib/homeShelfLimits';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
@@ -107,7 +108,7 @@ function artHarness() {
       moveAsync: async (move: { from: string; to: string }) => { moves.push(move); files.set(move.to, files.get(move.from)!); files.delete(move.from); },
       deleteAsync: async (uri: string) => { deleted.push(uri); if (cleanupStalls) return new Promise<void>(() => {}); files.delete(uri); },
     },
-    'expo-sqlite': {}, '@/lib/localLibrary': { hashKey: () => 'image' }, './podcastMedia': { podcastUrlExtension }, '@/api/netGate': { isManualOffline: () => false },
+    'expo-sqlite': {}, '@/lib/localLibrary': { hashKey: () => 'image' }, './homeShelfLimits': homeShelfLimits, './podcastMedia': { podcastUrlExtension }, '@/api/netGate': { isManualOffline: () => false },
   };
   const db = compile('../src/lib/podcastDb.ts', imports, timers);
   return { db, timers, result, files, parts, moves, deleted, cancels: () => cancels, current: () => active,

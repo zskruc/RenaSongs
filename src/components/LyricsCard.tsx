@@ -573,7 +573,7 @@ export function SyncedLyricsView({
             <Icon name="close" size={21} color={colors.text} />
           </Pressable>
           <Text accessibilityLiveRegion="polite" style={styles.selectionCount}>
-            {t('{n} selected', { n: picked.size })}
+            {t('{n} lyric lines selected', { n: picked.size })}
           </Text>
           <Pressable hitSlop={8} accessibilityRole="button" accessibilityLabel={t('Share')}
             accessibilityState={{ disabled: picked.size === 0 }} disabled={picked.size === 0}

@@ -33,6 +33,7 @@ import {
   COVER,
 } from '@/api/data';
 import { AlbumRow } from '@/components/AlbumRow';
+import { DownloadedFavoritesFilter } from '@/components/DownloadedFavoritesFilter';
 import { ArtistRow } from '@/components/ArtistRow';
 import { PodcastLibrary } from '@/components/PodcastLibrary';
 import { openPodcastMenu, openPodcastEpisodeMenu } from '@/components/PodcastMenuSheet';
@@ -56,7 +57,7 @@ import { MenuGlassCardFrame, MenuGlassCardHeader } from '@/components/MenuGlassC
 import { OfflineIndicator } from '@/components/OfflineIndicator';
 import { useBottomSheetAnim } from '@/hooks/useBottomSheetAnim';
 import { albumsLabel, songsLabel, useT } from '@/i18n';
-import { useAuthStore } from '@/store/auth';
+import { profileScopeId, useAuthStore } from '@/store/auth';
 import { useLastPlayed } from '@/store/lastPlayed';
 import { useMediaMenu } from '@/store/mediaMenu';
 import { usePins } from '@/store/pins';
@@ -474,12 +475,16 @@ function NoResults({ query }: { query: string }) {
 function AlbumsTab({ query }: { query: string }) {
   const dockScroll = useLiquidDockScrollHandler();
   const canFetch = useAuthStore((s) => !!s.auth || s.offline);
+  const serverProfile = useAuthStore((s) => s.auth ? profileScopeId() : undefined);
+  const [filterProfile, setFilterProfile] = useState<string>();
+  const onlyDownloaded = !!serverProfile && serverProfile === filterProfile;
   const t = useT();
   const sort = useSettings((s) => s.librarySort);
   const times = useLastPlayed((s) => s.times);
   const pins = usePins((s) => s.pins);
   const hideUnavailable = useSettings((s) => s.hideUnavailableOffline);
-  const { unavailable, downloaded } = useDownloadShelf();
+  const shelf = useDownloadShelf();
+  const { unavailable, downloaded, onDevice } = shelf;
   const { byAlbum } = useHistoryTimes();
   const openMenu = useMediaMenu((s) => s.open);
   const grid = useSettings((s) => s.libraryLayout) === 'grid';
@@ -502,7 +507,7 @@ function AlbumsTab({ query }: { query: string }) {
           // Albums also match by artist: looking for "radiohead" in your
           // favourites should find their records, not just an album literally
           // called that.
-          (data?.albums ?? []).filter((a) => matches(query, a.name, a.artist) && !(hideUnavailable && unavailable(a))),
+          (data?.albums ?? []).filter((a) => matches(query, a.name, a.artist) && (!onlyDownloaded || onDevice(a)) && !(hideUnavailable && unavailable(a))),
           sort,
           (a) => a.name,
           sort === 'recent'
@@ -512,7 +517,7 @@ function AlbumsTab({ query }: { query: string }) {
         (a) => `album:${a.id}`,
         pins,
       ),
-    [data, query, sort, times, byAlbum, pins, hideUnavailable, unavailable],
+    [data, query, sort, times, byAlbum, pins, onlyDownloaded, onDevice, hideUnavailable, unavailable],
   );
   if (isLoading) return <Loader />;
   if (isError && !data) return <Message text={t("Couldn't load albums.")} onRetry={() => refetch()} />;
@@ -525,6 +530,8 @@ function AlbumsTab({ query }: { query: string }) {
       keyboardShouldPersistTaps="handled"
       {...gridListProps(grid, bottomPad, columns, listPad)}
       data={albums}
+      ListHeaderComponent={serverProfile ? <DownloadedFavoritesFilter enabled={onlyDownloaded}
+        onToggle={() => setFilterProfile(onlyDownloaded ? undefined : serverProfile)} /> : null}
       keyExtractor={(item) => item.id}
       refreshControl={
         <RefreshControl {...pull} tintColor={colors.accent} />
@@ -544,8 +551,14 @@ function AlbumsTab({ query }: { query: string }) {
         )
       }
       ListEmptyComponent={
-        query ? (
+        onlyDownloaded && !shelf.data && shelf.isDownloadLoading ? (
+          <Loader />
+        ) : onlyDownloaded && !shelf.data && shelf.isError ? (
+          <Message text={t("Couldn't load albums.")} onRetry={() => void shelf.refetch()} />
+        ) : query ? (
           <NoResults query={query} />
+        ) : onlyDownloaded ? (
+          <EmptyState icon="arrow-down-circle-outline" title={t('No downloaded favorites')} />
         ) : (
           <EmptyState
             icon="albums-outline"

@@ -1,5 +1,7 @@
 /** Local presentation, directory favourites and organisation inspired by Primuse 1.13.
  * Data is account-scoped; network/server identities are never rewritten. */
+import { homeShelfItemLimit } from './homeShelfLimits';
+
 export type SearchSectionKey = 'songs' | 'lyrics' | 'artists' | 'albums' | 'playlists' | 'radio';
 export type ShelfLayout = 'default' | 'cards' | 'rows' | 'compact' | 'grid';
 export interface ShelfPreference { layout: ShelfLayout; size: 'default' | 'small' | 'large'; limit: number; rows?: 1 | 2 | 3 }
@@ -34,7 +36,7 @@ export function parseDiscoveryPreferences(value: unknown): DiscoveryPreferences 
   if (object(value.shelves)) for (const [key, row] of Object.entries(value.shelves).slice(0, 100)) {
     if (!/^[a-zA-Z0-9_-]{1,80}$/.test(key) || ['__proto__', 'prototype', 'constructor'].includes(key) || !object(row) || !['default', 'cards', 'rows', 'compact', 'grid'].includes(String(row.layout))) continue;
     data.shelves[label(key)] = { layout: row.layout as ShelfLayout, size: ['small', 'large'].includes(String(row.size)) ? row.size as 'small' | 'large' : 'default',
-      limit: typeof row.limit === 'number' && Number.isFinite(row.limit) ? Math.max(3, Math.min(50, Math.floor(row.limit))) : 20,
+      limit: homeShelfItemLimit(key, row.limit),
       ...([1, 2, 3].includes(Number(row.rows)) && typeof row.rows === 'number' ? { rows: row.rows as 1 | 2 | 3 } : {}) };
   }
   if (object(value.search)) {
@@ -140,7 +142,7 @@ export function homeShelfPreset(data: DiscoveryPreferences, keys: readonly strin
     if (key === 'dailyRecommendations') continue;
     const songs = key === 'mostPlayedSongs' || key === 'randomSongs';
     shelves[key] = { layout: songs ? 'default' : preset === 'compact' ? 'grid' : 'cards',
-      size: preset === 'compact' ? 'small' : 'large', limit: preset === 'compact' ? 12 : 10, rows: preset === 'compact' ? 3 : songs ? 2 : 1 };
+      size: preset === 'compact' ? 'small' : 'large', limit: homeShelfItemLimit(key, preset === 'compact' ? 12 : 10), rows: preset === 'compact' ? 3 : songs ? 2 : 1 };
   }
   return { ...data, shelves };
 }

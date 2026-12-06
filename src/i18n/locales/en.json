@@ -2177,5 +2177,8 @@
   "Sample lyric line {n}": "Sample lyric line {n}",
   "Next episode": "Next episode",
   "This also resets the bottom row order.": "This also resets the bottom row order.",
-  "Select": "Select"
+  "Select": "Select",
+  "{n} lyric lines selected": "{n} lyric lines selected",
+  "No downloaded favorites": "No downloaded favorites",
+  "Remove from queue": "Remove from queue"
 }

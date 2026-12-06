@@ -644,12 +644,12 @@ export async function favoriteIds(): Promise<Set<string>> {
  * `favSet` prop keeps its identity across renders instead of churning. */
 export const NO_FAVORITES: Set<string> = new Set();
 
-export async function listFavoriteChannels(): Promise<(PodcastChannel & Db.FavoriteTimes)[]> {
-  return Db.listFavoriteChannels(scope());
+export async function listFavoriteChannels(downloadedOnly = false): Promise<(PodcastChannel & Db.FavoriteTimes)[]> {
+  return Db.listFavoriteChannels(scope(), downloadedOnly);
 }
 
-export async function listFavoriteEpisodes(limit = 100): Promise<(RecentEpisode & Db.FavoriteTimes)[]> {
-  return Db.listFavoriteEpisodes(scope(), limit);
+export async function listFavoriteEpisodes(limit = 100, downloadedOnly = false): Promise<(RecentEpisode & Db.FavoriteTimes)[]> {
+  return Db.listFavoriteEpisodes(scope(), limit, downloadedOnly);
 }
 
 /**

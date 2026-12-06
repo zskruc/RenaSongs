@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
+import type { Song } from '../src/api/subsonic';
 import { chapterStopReached } from '../src/lib/localChapters';
 
 function productionFunction(path: string, name: string) {
@@ -118,4 +119,50 @@ test('offline queue restore uses the actual source-owned CUE row and refuses mis
   assert.equal(await module.run(session, () => true), undefined);
   song = undefined;
   assert.equal(await module.run(session, () => true), undefined);
+});
+
+test('saved history restores the selected occurrence, mix provenance and only still-playable next entries', async () => {
+  const module: Record<string, any> = {};
+  const executable = productionFunction('../src/lib/listeningSessionPlayback.ts', 'resolveSessionOccurrences')
+    + productionFunction('../src/lib/listeningSessionPlayback.ts', 'prepareListeningSession')
+    + productionFunction('../src/store/player.ts', 'resumeSavedQueue');
+  const seed = { id: 'seed', title: 'Original mix' };
+  const a = { id: 'a', title: 'A' };
+  const gone = { id: 'gone', title: 'Unavailable' };
+  const session = { space: 'music', songs: [a, a, gone, a], index: 1, nextCount: 2,
+    trackOrigins: [null, 'mix', 'queued', 'queued'], radioSeed: seed, radioMode: true,
+    source: 'Mix of Original mix', position: 21, shuffle: false, repeat: 'off', speed: 1 };
+  const calls: any[] = [];
+  let owner = 'A';
+  const context = {
+    exports: module, listeningIntent: 0, remoteKind: () => null,
+    savedQueueScope: () => owner,
+    queueRequestOwner: () => ({ scope: owner }), captureLyricOwner: (scope: string) => () => scope === owner,
+    ownsQueueRequest: (ticket: { scope: string }) => owner === ticket.scope,
+    useAuthStore: { getState: () => ({ auth: null, offline: true }) },
+    readSavedQueue: async () => session,
+    currentRecommendationSongs: async () => new Map<string, Song>([[a.id, a], [gone.id, { ...gone, unavailable: true }]]),
+    usePlayerStore: { getState: () => ({ playQueue: async (...args: any[]) => { calls.push(args); return true; } }) },
+  };
+  runInNewContext(executable, context);
+  assert.equal(await module.run('mix-backup'), true);
+  const [songs, index, source, _href, opts] = calls[0];
+  assert.equal(songs.length, 3);
+  assert.equal(index, 1);
+  assert.equal(songs[0], a);
+  assert.equal(songs[1].id, a.id);
+  assert.equal(songs[1].fromMix, true);
+  assert.equal(songs[2].queued, true);
+  assert.equal(source, session.source);
+  assert.equal(opts.savedSession.position, 21);
+  assert.equal(opts.savedSession.queuedCount, 1);
+  assert.equal(opts.savedSession.radioMode, true);
+  assert.equal(opts.savedSession.radioSeed, seed);
+
+  context.currentRecommendationSongs = async () => {
+    owner = 'B';
+    return new Map([[a.id, a]]);
+  };
+  await assert.rejects(module.run('mix-backup'), /Listening session changed/);
+  assert.equal(calls.length, 1);
 });

@@ -56,6 +56,12 @@ const savedScopes = async () => {
 };
 const invalidate = (profile?: string, offlineOnly = false) => {
   void queryClient.invalidateQueries({ queryKey: ['podcastDownloads'] });
+  for (const key of ['podcastFavoriteChannels', 'podcastFavoriteEpisodes']) {
+    void queryClient.invalidateQueries({
+      queryKey: profile ? [key, profile, 'downloaded'] : [key],
+      predicate: (query) => query.queryKey[2] === 'downloaded',
+    });
+  }
   void queryClient.invalidateQueries({ queryKey: ['podcastChannels'] });
   void queryClient.invalidateQueries({ queryKey: profile ? ['podcastLibrary', profile, 'downloaded'] : ['podcastLibrary'] });
   void queryClient.invalidateQueries({ queryKey: ['podcastNextEpisodes', ...(profile ? [profile] : []), ...(offlineOnly ? [true] : [])] });

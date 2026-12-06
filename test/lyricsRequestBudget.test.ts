@@ -5,6 +5,7 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 
 import { untilAborted } from '../src/api/deadline';
+import { byFolderName } from '../src/lib/librarySort';
 import { createSlots } from '../src/lib/slots';
 import * as lyricWords from '../src/lib/lyricWords';
 
@@ -12,22 +13,23 @@ const source = ts.transpileModule(readFileSync(new URL('../src/api/subsonic.ts',
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
 const tick = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
-function harness(structuredLyrics: unknown[] = []) {
+function harness(structuredLyrics: unknown[] = [], children: unknown[] = []) {
   const sent: string[] = [], headers: (() => void)[] = [];
   let timers = 0, offline = false;
   const deadlines: number[] = [];
   const response = () => ({ ok: true, status: 200, headers: { get: () => null },
     json: async () => ({ 'subsonic-response': { status: 'ok', lyricsList: { structuredLyrics },
-      album: { id: 'album', name: 'Album', song: [] } } }) });
+      album: { id: 'album', name: 'Album', song: [] }, directory: { id: 'music', child: children } } }) });
   const deps: Record<string, unknown> = {
     'expo-crypto': {},
     'expo/fetch': { fetch: (url: string) => {
       const endpoint = new URL(url).pathname.split('/').at(-1)!; sent.push(endpoint);
-      if (endpoint === 'getAlbum.view') return Promise.resolve(response());
+      if (endpoint === 'getAlbum.view' || endpoint === 'getMusicDirectory.view') return Promise.resolve(response());
       return new Promise((resolve) => headers.push(() => resolve(response())));
     } },
     '@/i18n': { tg: (value: string) => value },
     '@/lib/absentCovers': { omitsAbsentCovers: () => false },
+    '@/lib/librarySort': { byFolderName },
     '@/lib/lyricWords': lyricWords, '@/lib/navidromeIds': {},
     '@/lib/perfLog': { timed: (_label: string, work: () => unknown) => work(), netTally: () => {} },
     '@/lib/slots': { createSlots }, './deadline': { untilAborted },
@@ -39,8 +41,21 @@ function harness(structuredLyrics: unknown[] = []) {
     require(name: string) { assert.ok(Object.hasOwn(deps, name), name); return deps[name]; } });
   const auth = { serverUrl: 'https://music.test', username: 'test', token: 'test', salt: 'test' };
   return { sent, headers, deadlines, timers: () => timers, offline: () => { offline = true; },
-    lyric: (id: string) => exports.getLyricsBySongId(auth, id), album: () => exports.getAlbum(auth, 'album') };
+    lyric: (id: string) => exports.getLyricsBySongId(auth, id), album: () => exports.getAlbum(auth, 'album'),
+    folder: () => exports.getMusicDirectory(auth, 'music') };
 }
+
+test('server directory sorting changes only the subfolders, preserving returned song order', async () => {
+  const h = harness([], [
+    { id: 'ten', name: 'Disc 10', isDir: true },
+    { id: 'start', title: 'Zulu' },
+    { id: 'two', name: 'Disc 2', isDir: true },
+    { id: 'end', title: 'Alpha' },
+  ]);
+  const result = await h.folder();
+  assert.deepEqual(Array.from(result.dirs, (row: { id: string }) => row.id), ['two', 'ten']);
+  assert.deepEqual(Array.from(result.songs, (row: { id: string }) => row.id), ['start', 'end']);
+});
 
 test('cold server lyric reads use two slots, start deadlines only on dispatch, and leave ordinary album reads available', async () => {
   const h = harness(); const work = ['a', 'b', 'c', 'd'].map(h.lyric);

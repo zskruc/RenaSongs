@@ -100,7 +100,7 @@ async function dependencies(own: Owner) {
 }
 type Dependencies = Awaited<ReturnType<typeof dependencies>>;
 function invalidate() {
-  for (const name of ['podcastDownloads', 'podcastChannels', 'podcastChannel', 'podcastEpisodes', 'podcastLibrary', 'podcastNextEpisodes', 'podcastStorage'])
+  for (const name of ['podcastDownloads', 'podcastChannels', 'podcastChannel', 'podcastEpisodes', 'podcastLibrary', 'podcastFavoriteChannels', 'podcastFavoriteEpisodes', 'podcastNextEpisodes', 'podcastStorage'])
     void queryClient.invalidateQueries({ queryKey: [name] });
 }
 

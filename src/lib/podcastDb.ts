@@ -13,6 +13,7 @@
  * opening one stores it too, and only this tells them apart. A column only earns existing when SQL reads it;
  * everything else is the `data` blob, which is what the getters hand back.
  */
+import { NEXT_PODCAST_EPISODE_LIMIT } from './homeShelfLimits';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as SQLite from 'expo-sqlite';
 
@@ -685,9 +686,9 @@ export interface PodcastLibraryEpisode extends RecentEpisode {
 }
 
 /** Home's queue: two new releases and up to two unfinished older episodes per favorite. */
-export async function listNextPodcastEpisodes(scope: string, offline: boolean, limit = 10): Promise<PodcastLibraryEpisode[]> {
+export async function listNextPodcastEpisodes(scope: string, offline: boolean, limit = NEXT_PODCAST_EPISODE_LIMIT): Promise<PodcastLibraryEpisode[]> {
   const db = await podcastDb(scope);
-  const size = Math.max(1, Math.min(10, Math.floor(Number.isFinite(limit) ? limit : 10)));
+  const size = Math.max(1, Math.min(NEXT_PODCAST_EPISODE_LIMIT, Math.floor(Number.isFinite(limit) ? limit : NEXT_PODCAST_EPISODE_LIMIT)));
   return serialized(async () => {
     const rows = await db.getAllAsync<{ episode: string; channel: string; position_sec: number; duration_sec: number; downloaded: number; updated_at: number }>(
       `WITH latest AS MATERIALIZED (
@@ -832,6 +833,7 @@ export async function favoriteIds(scope: string): Promise<Set<string>> {
 /** The favorited shows, most recently hearted first. */
 export async function listFavoriteChannels(
   scope: string,
+  downloadedOnly = false,
 ): Promise<(PodcastChannel & FavoriteTimes)[]> {
   const db = await podcastDb(scope);
   return serialized(async () => {
@@ -841,7 +843,13 @@ export async function listFavoriteChannels(
      FROM podcast_favorites f
      JOIN podcast_channels c ON c.id = f.id
      WHERE f.kind = 'channel'
+       AND (? = 0 OR EXISTS (
+         SELECT 1 FROM podcast_downloads d
+         JOIN podcast_episodes e ON e.id = d.episode_id AND e.channel_id = d.channel_id
+         WHERE d.channel_id = c.id AND d.file <> ''
+       ))
      ORDER BY f.favorited_at DESC`,
+     [downloadedOnly ? 1 : 0],
   );
     return rows.map((r) => ({
     ...(JSON.parse(r.data) as PodcastChannel),
@@ -855,6 +863,7 @@ export async function listFavoriteChannels(
 export async function listFavoriteEpisodes(
   scope: string,
   limit = 100,
+  downloadedOnly = false,
 ): Promise<(RecentEpisode & FavoriteTimes)[]> {
   const db = await podcastDb(scope);
   return serialized(async () => {
@@ -870,9 +879,13 @@ export async function listFavoriteEpisodes(
      JOIN podcast_channels c ON c.id = e.channel_id
      LEFT JOIN podcast_progress p ON p.episode_id = e.id
      WHERE f.kind = 'episode'
+       AND (? = 0 OR EXISTS (
+         SELECT 1 FROM podcast_downloads d
+         WHERE d.episode_id = e.id AND d.channel_id = e.channel_id AND d.file <> ''
+       ))
      ORDER BY f.favorited_at DESC
      LIMIT ?`,
-    [limit],
+    [downloadedOnly ? 1 : 0, limit],
   );
     return rows.map((r) => ({
     episode: JSON.parse(r.episode) as PodcastEpisode,

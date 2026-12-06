@@ -61,8 +61,7 @@ export function GenresBrowser({ embedded, searchOpen }: BrowserProps) {
   const bottomPad = useScreenBottomPadding();
   const { width } = useScreenSize();
   const columns = columnsFor(width, GENRE_IDEAL, 2, 5);
-  // The cards themselves stretch to fill their column; this is for the
-  // skeleton, which has to come out the same size as what it stands in for.
+  // Keep the skeleton's width and reset fitted labels when the column changes.
   const cardW = (width - spacing.lg * 2 - spacing.sm * (columns - 1)) / columns;
   const t = useT();
   const auth = useAuthStore((s) => s.auth);
@@ -85,8 +84,8 @@ export function GenresBrowser({ embedded, searchOpen }: BrowserProps) {
 
   // Stable, with the cards memoised: a new one per render redrew every card.
   const renderGenre = useCallback(
-    ({ item }: { item: Genre }) => <GenreCard name={item.value} albumCount={item.albumCount} />,
-    [],
+    ({ item }: { item: Genre }) => <GenreCard key={`${item.value}:${Math.round(cardW)}`} name={item.value} albumCount={item.albumCount} />,
+    [cardW],
   );
 
   return (

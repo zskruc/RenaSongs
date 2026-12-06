@@ -8,6 +8,7 @@ import { COVER, songCoverUrl, star } from '@/api/data';
 import { type Song } from '@/api/subsonic';
 import { useFavoriteIds } from '@/hooks/useFavoriteIds';
 import { useDisplaySong } from '@/hooks/useLocalMetadata';
+import { guestArtistCredit, type ArtistTarget } from '@/lib/artistNav';
 import { formatDuration } from '@/lib/format';
 import { applyStarChange, resyncFavorites, unstarWithUndo } from '@/lib/favoritesCache';
 import { useAuthStore } from '@/store/auth';
@@ -55,6 +56,8 @@ interface Props {
   showMenu?: boolean;
   /** Shows the mini album cover on the left (Spotify style). */
   showArtwork?: boolean;
+  /** Artist page that already names the artist. Only used for this row's label. */
+  pageArtist?: ArtistTarget;
   /** Multi-select mode: check circle and no swipe/menu/heart. */
   selecting?: boolean;
   /**
@@ -119,6 +122,7 @@ function TrackRowBase({
   showFavorite = true,
   showMenu = true,
   showArtwork = false,
+  pageArtist,
   selecting = false,
   swipeable = true,
   selected = false,
@@ -127,6 +131,9 @@ function TrackRowBase({
   onPressIn,
 }: Props) {
   const displayed = useDisplaySong(song);
+  const artistCredit = pageArtist && displayed.artist === song.artist
+    ? guestArtistCredit(song, pageArtist)
+    : displayed.artist;
   bump('render · TrackRow');
   const openMenu = useSongMenu((s) => s.open);
   const t = useT();
@@ -332,7 +339,7 @@ function TrackRowBase({
         >
           {displayed.title}
         </Text>
-        {downloaded || explicit || displayed.artist ? (
+        {downloaded || explicit || artistCredit ? (
           <View style={styles.subRow}>
             {downloaded ? (
               <Icon name="arrow-down-circle" size={13} color={accent} />
@@ -341,10 +348,10 @@ function TrackRowBase({
                 is about the track, and an artist name long enough to be cut
                 would take the badge off the row with it. */}
             <ExplicitBadge status={song.explicitStatus} />
-            {displayed.artist ? (
+            {artistCredit ? (
               <Text style={[styles.artist, appleMusic && appleMusicStyles.rowSubtitle,
                 pagePalette && { color: pagePalette.textSecondary }]} numberOfLines={1}>
-                {displayed.artist}
+                {artistCredit}
               </Text>
             ) : null}
           </View>
@@ -443,6 +450,8 @@ function propsEqual(a: Props, b: Props): boolean {
     a.showFavorite === b.showFavorite &&
     a.showMenu === b.showMenu &&
     a.showArtwork === b.showArtwork &&
+    a.pageArtist?.id === b.pageArtist?.id &&
+    a.pageArtist?.name === b.pageArtist?.name &&
     a.selecting === b.selecting &&
     a.swipeable === b.swipeable &&
     a.selected === b.selected &&

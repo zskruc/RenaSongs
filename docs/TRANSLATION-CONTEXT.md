@@ -5,7 +5,7 @@
      `src/i18n/context.jsonc`, and where a string shows up is read off the
      code, so both are fixed at the source and this page follows. -->
 
-Every string the app can show, under the screen it shows up on. 2179 of them.
+Every string the app can show, under the screen it shows up on. 2182 of them.
 The second column is only filled in where the English is ambiguous on its own
 If one tripped you up and the column is empty, that is worth telling us, and
 the answer goes into `src/i18n/context.jsonc` where the next translator of the
@@ -446,11 +446,13 @@ you are actually typing into, which is easier than reading it here.
 | `Favorite shows or episodes to see them here.` |  |
 | `Grid view` | Show the list as cards in a grid |
 | `List view` | Show it as rows, one under the other |
+| `No downloaded favorites` |  |
 | `No favorite albums` | Empty state heading on the favourites tab |
 | `No favorite artists` | Empty state heading on the favourites tab |
 | `No favorite podcasts` |  |
 | `No playlists yet` | Empty state heading |
 | `Nothing here yet` |  |
+| `Only downloaded` |  |
 | `Playlist` | A list saved on the server. Not the queue |
 | `Podcast` |  |
 | `Public` |  |
@@ -680,6 +682,7 @@ you are actually typing into, which is easier than reading it here.
 
 | String | What it is |
 | --- | --- |
+| `{n} lyric lines selected` |  |
 | `No lyrics available for this song.` | Empty state on the lyrics screen |
 | `Select` |  |
 | `Show cover` | Lyrics screen: the button that goes back to the cover art |
@@ -1009,6 +1012,7 @@ you are actually typing into, which is easier than reading it here.
 
 | String | What it is |
 | --- | --- |
+| `{n} lyric lines selected` |  |
 | `About the artist` | The label over the photo on the artist card, the one below the player controls |
 | `Add to the group` | Read out by the screen reader, never shown: the + beside a Sonos room in the output sheet, which sets that room playing along with the one already playing. Sonos only, and `group` is a group of SPEAKERS in the sense Sonos itself uses — rooms playing the same thing together. Whatever word Sonos uses in your language is the one |
 | `Audio output` |  |
@@ -1202,6 +1206,7 @@ you are actually typing into, which is easier than reading it here.
 | --- | --- |
 | `Couldn't load your library.` |  |
 | `Favorite shows or episodes to see them here.` |  |
+| `No downloaded favorites` |  |
 | `No favorite podcasts` |  |
 | `Podcast` |  |
 
@@ -1276,6 +1281,7 @@ you are actually typing into, which is easier than reading it here.
 | `Queue brought over` | The toast that says it worked |
 | `Queue cleared` | Toast |
 | `Queue saved` |  |
+| `Remove from queue` |  |
 | `Removed from queue` | Toast |
 | `Save queue` |  |
 | `Stop the mix` | Stop the app carrying on with similar songs when the queue runs out |

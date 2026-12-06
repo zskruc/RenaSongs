@@ -8,6 +8,7 @@ import { GlassSwitch, GlassPressable } from '@/components/glass';
 import { useDiscoveryPreferences } from '@/store/discoveryPreferences';
 import { homeShelfPreset, type ShelfLayout, type ShelfPreference } from '@/lib/discoveryPreferences';
 import Icon from '@/components/Icon';
+import { homeShelfItemLimit, maximumHomeShelfItems } from '@/lib/homeShelfLimits';
 import { Pressable, Text, View } from 'react-native';
 import ReorderableList, {
   useReorderableDrag,
@@ -53,7 +54,7 @@ function SectionRow({ section }: { section: HomeSection }) {
   const t = useT();
   const drag = useReorderableDrag();
   const prefs = useDiscoveryPreferences();
-  const preference: ShelfPreference = prefs.data.shelves[section.key] ?? { layout: 'default' as ShelfLayout, size: 'default' as const, limit: 20 };
+  const preference: ShelfPreference = prefs.data.shelves[section.key] ?? { layout: 'default' as ShelfLayout, size: 'default' as const, limit: homeShelfItemLimit(section.key) };
   const change = (patch: Partial<typeof preference>) => void prefs.change((data) => ({ ...data, shelves: { ...data.shelves, [section.key]: { ...preference, ...patch } } }));
   const setHomeSection = useSettings((s) => s.setHomeSection);
   // From the store, not `colors.accent`: without subscription the switch would
@@ -102,7 +103,7 @@ function SectionRow({ section }: { section: HomeSection }) {
         options={([1, 2, 3] as const).map((rows) => ({ value: rows, label: t('{n} rows', { n: rows }) }))}
         onChange={(rows) => change({ rows })}
       /> : null}
-      <SliderRow label={t('Items per section')} value={preference.limit} min={3} max={50}
+      <SliderRow label={t('Items per section')} value={homeShelfItemLimit(section.key, preference.limit)} min={3} max={maximumHomeShelfItems(section.key)}
         formatValue={String} onChange={(limit) => change({ limit })} />
     </> : null}
     </SettingsGroup>

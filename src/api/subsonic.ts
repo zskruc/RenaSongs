@@ -15,6 +15,7 @@ import { fetch } from 'expo/fetch';
 
 import { tg } from '@/i18n';
 import { markAbsentCovers, omitsAbsentCovers } from '@/lib/absentCovers';
+import { byFolderName } from '@/lib/librarySort';
 import { inTimeOrder, wordsFromCues } from '@/lib/lyricWords';
 import { canonicalId, idWouldChange } from '@/lib/navidromeIds';
 import { netTally, timed } from '@/lib/perfLog';
@@ -803,7 +804,8 @@ export async function getIndexes(
   const res = await request<{
     indexes?: { index?: { artist?: { id: string; name: string; coverArt?: string }[] }[] };
   }>(auth, 'getIndexes.view', musicFolderId ? { musicFolderId } : undefined);
-  return (res.indexes?.index ?? []).flatMap((i) => i.artist ?? []);
+  return (res.indexes?.index ?? []).flatMap((i) => i.artist ?? [])
+    .sort((a, b) => byFolderName(a.name, b.name));
 }
 
 /** Contents of a specific directory: subfolders + songs. */
@@ -828,7 +830,8 @@ export async function getMusicDirectory(
       coverArt: c.coverArt,
       // Servers send 0 when they have no year for the album.
       year: c.year || undefined,
-    }));
+    }))
+    .sort((a, b) => byFolderName(a.name, b.name));
   const songs = children.filter((c) => !c.isDir) as Song[];
   return { id: dir.id ?? id, name: dir.name ?? '', dirs, songs };
 }

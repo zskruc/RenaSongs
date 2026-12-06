@@ -84,6 +84,7 @@ import {
   removeFrom,
   restoreRemoved,
   shuffleOn,
+  unmarked,
   type RepeatMode,
 } from '@/lib/queue';
 import { primaryUrl } from '@/lib/serverUrls';
@@ -107,7 +108,7 @@ import { savedListeningSong, sessionSpace, shuffleLinkedGroups, expandShuffleLin
 import { chapterEnd, chapterStopReached, type ChapterStop } from '@/lib/localChapters';
 import { checkpointListeningSession, currentListeningSource, listeningSourceKey, mutateListeningSource, useListeningTools } from './listeningTools';
 import { captureLyricOwner } from '@/lib/lyricOwner';
-import { savedQueueSnapshot } from '@/lib/savedQueue';
+import { queueMixSeed, savedQueueSnapshot } from '@/lib/savedQueue';
 import { readSavedQueue, savedQueueScope, writeSavedQueue, writeSavedQueuePosition } from './savedQueues';
 import { prepareListeningSession } from '@/lib/listeningSessionPlayback';
 import { SilenceTrimSession } from '@/lib/silenceTrim';
@@ -4167,8 +4168,8 @@ export interface PlayerState {
   /**
    * The track the current mix was started from. Every extension is seeded from
    * it, so the mix stays about that song instead of drifting batch by batch.
-   * Null when there's no mix (and on queues restored from the server, which has
-   * nowhere to carry it).
+   * Saved history can also carry the original label for the leading
+   * autoplay block when its seed fell outside the saved queue window.
    */
   radioSeed: Song | null;
   /**
@@ -4193,7 +4194,8 @@ export interface PlayerState {
       shuffled?: boolean;
       /** Reopening a saved queue preserves its identity and can keep its saved order and mode. */
       savedQueueId?: string;
-      savedSession?: Pick<ListeningSession, 'shuffle' | 'repeat' | 'speed' | 'queueDealt' | 'position' | 'space'>;
+      savedSession?: Pick<ListeningSession, 'shuffle' | 'repeat' | 'speed' | 'queueDealt' | 'position' | 'space'>
+        & { queuedCount?: number; radioMode?: true; radioSeed?: Song };
       /** Resume a book in chapter order, regardless of the music shuffle mode. */
       ordered?: boolean;
     },
@@ -4301,6 +4303,7 @@ let savedQueuePlayerScope = savedQueueScope();
 let savedQueueCheckpoint: {
   id: string; queue: Song[]; index: number; position: number; at: number; group: string;
   source: string | null; href: string | null; shuffle: boolean; repeat: RepeatMode; speed: number; dealt: boolean;
+  queuedCount: number; radioMode: boolean; radioSeed: Song | null;
 } | undefined;
 
 async function archiveSavedQueue(state: PlayerState, explicit = false, force = false): Promise<boolean> {
@@ -4311,11 +4314,13 @@ async function archiveSavedQueue(state: PlayerState, explicit = false, force = f
   const position = space === 'radio' ? 0 : Math.round(Math.max(0, Math.min(604800, state.positionSec || 0)));
   const sameSession = before?.id === id && before.queue === state.queue && before.index === state.index
     && before.source === state.source && before.href === state.sourceHref && before.shuffle === state.shuffle
-    && before.repeat === state.repeat && before.speed === state.speed && before.dealt === state.queueDealt;
+    && before.repeat === state.repeat && before.speed === state.speed && before.dealt === state.queueDealt
+    && before.queuedCount === state.queuedCount && before.radioMode === state.radioMode && before.radioSeed === state.radioSeed;
   if (!explicit && sameSession && (!force && now - before.at < 60_000 || Math.abs(before.position - position) < 2)) return true;
   const group = before?.id === id ? before.group : state.sourceHref ?? id;
   const checkpoint = { id, queue: state.queue, index: state.index, position, at: now, group,
-    source: state.source, href: state.sourceHref, shuffle: state.shuffle, repeat: state.repeat, speed: state.speed, dealt: state.queueDealt };
+    source: state.source, href: state.sourceHref, shuffle: state.shuffle, repeat: state.repeat, speed: state.speed, dealt: state.queueDealt,
+    queuedCount: state.queuedCount, radioMode: state.radioMode, radioSeed: state.radioSeed };
   savedQueueCheckpoint = checkpoint;
   try {
     if (!explicit && sameSession) {
@@ -4342,10 +4347,18 @@ export async function resumeSavedQueue(id: string): Promise<boolean> {
   if (!current()) return false;
   const session = await readSavedQueue(id);
   if (!session || !current()) return false;
-  const resolved = await prepareListeningSession(session, current);
+  let queuedCount = 0;
+  const resolved = await prepareListeningSession(session, current, (song, savedIndex) => {
+    if (savedIndex > session.index && savedIndex <= session.index + (session.nextCount ?? 0)) queuedCount++;
+    const origin = session.trackOrigins?.[savedIndex];
+    if (origin === 'mix') return { ...song, fromMix: true, queued: undefined };
+    if (origin === 'queued') return { ...song, queued: true, fromMix: undefined };
+    if (origin === null && (song.fromMix || song.queued)) return unmarked(song);
+    return song;
+  });
   if (!resolved || !current()) return false;
   const playing = usePlayerStore.getState().playQueue(resolved.songs, resolved.index, session.source, session.href,
-    { ordered: true, savedQueueId: id, savedSession: session });
+    { ordered: true, savedQueueId: id, savedSession: { ...session, queuedCount } });
   const resumed = queueRequestOwner(), resumedIntent = listeningIntent;
   const ok = await playing;
   if (!ok || !owns() || !ownsQueueRequest(resumed) || resumedIntent !== listeningIntent || remoteKind()) return false;
@@ -4431,19 +4444,12 @@ export function currentSong(state: PlayerState): Song | null {
  * autoplay appended, the header was still naming the album and linking to it
  * (#65).
  *
- * Worked out rather than stored: the block goes on the end in one piece, so the
- * song before it is the seed. That survives a restart with no field to persist,
- * and skipping back puts the album's name back. Not for radios, where the whole
- * queue is the mix.
+ * Playback inferred from the surrounding tracks uses the song before the block.
+ * A bounded history snapshot may supply its original seed when the window
+ * starts inside the block. An explicitly started mix keeps its own source label.
  */
-export function mixSeedOf(state: Pick<PlayerState, 'queue' | 'index'>): Song | null {
-  if (!state.queue[state.index]?.fromMix) return null;
-  let i = state.index;
-  // Songs added by hand land in the middle of the block without belonging to
-  // it, so the walk goes past them: otherwise the first one found would pass
-  // for the seed and the mix would be named after a song someone queued.
-  while (i > 0 && (state.queue[i - 1]?.fromMix || state.queue[i - 1]?.queued)) i--;
-  return state.queue[i - 1] ?? null;
+export function mixSeedOf(state: Pick<PlayerState, 'queue' | 'index' | 'radioMode' | 'radioSeed'>): Song | null {
+  return state.radioMode ? null : queueMixSeed(state.queue, state.index, state.radioSeed);
 }
 
 /**
@@ -4582,7 +4588,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       savedQueueId,
       ...(opts?.ordered && !opts.savedSession ? { shuffle: false } : {}),
       index: at,
-      queuedCount: 0,
+      queuedCount: opts?.savedSession?.queuedCount ?? 0,
       positionSec: 0,
       durationSec: 0,
       originalQueue: deal ? songs : null,
@@ -4591,9 +4597,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       queueDealt: opts?.savedSession?.queueDealt ?? (dealAll || deal),
       source: source ?? null,
       sourceHref: sourceHref ?? null,
-      // Any normal queue turns off the radio; `startRadio` turns it back on.
-      radioMode: false,
-      radioSeed: null,
+      // A new queue turns off the mix; a saved queue can restore its seed and mode.
+      radioMode: opts?.savedSession?.radioMode === true,
+      radioSeed: opts?.savedSession?.radioSeed ?? null,
     });
     // Only when there was something to go back to: with nothing playing before,
     // an empty queue says less than the one that failed, and the toast has

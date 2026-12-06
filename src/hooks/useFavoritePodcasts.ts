@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useMemo } from 'react';
 import { listFavoriteChannels, listFavoriteEpisodes, type PodcastChannel, type PodcastEpisode } from '@/api/podcasts';
+import { guardDownloadedRead } from '@/lib/downloadedBrowse';
 import { profileScopeId, useAuthStore } from '@/store/auth';
 
 export interface FavoritePodcastItem {
@@ -9,11 +10,18 @@ export interface FavoritePodcastItem {
   href: string; recent: number; added: number;
   channel: PodcastChannel; episode?: PodcastEpisode;
 }
-export function useFavoritePodcasts() {
+export function useFavoritePodcasts(downloadedOnly = false) {
   useAuthStore((state) => state.auth); useAuthStore((state) => state.offline);
   const profile = profileScopeId();
-  const channels = useQuery({ queryKey: ['podcastFavoriteChannels', profile], queryFn: () => listFavoriteChannels() });
-  const episodes = useQuery({ queryKey: ['podcastFavoriteEpisodes', profile], queryFn: () => listFavoriteEpisodes() });
+  const filter = downloadedOnly ? ['downloaded'] : [];
+  const channels = useQuery({
+    queryKey: ['podcastFavoriteChannels', profile, ...filter],
+    queryFn: () => guardDownloadedRead(() => listFavoriteChannels(downloadedOnly), profile),
+  });
+  const episodes = useQuery({
+    queryKey: ['podcastFavoriteEpisodes', profile, ...filter],
+    queryFn: () => guardDownloadedRead(() => listFavoriteEpisodes(undefined, downloadedOnly), profile),
+  });
   const refreshChannels = channels.refetch, refreshEpisodes = episodes.refetch;
   useFocusEffect(useCallback(() => {
     void refreshChannels(); void refreshEpisodes();

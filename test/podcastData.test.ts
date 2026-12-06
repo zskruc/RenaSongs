@@ -1,6 +1,7 @@
 import { createEndpointReader } from '../src/lib/httpCooldown';
 import * as podcastStorageLease from '../src/lib/podcastStorageLease';
 import assert from 'node:assert/strict';
+import * as homeShelfLimits from '../src/lib/homeShelfLimits';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
@@ -60,7 +61,7 @@ function databaseHarness(legacy = false) {
     };
   } };
   const Db = compile('../src/lib/podcastDb.ts', { 'expo-file-system/legacy': fs, 'expo-sqlite': sqlite,
-    '@/lib/localLibrary': { hashKey: hash }, './podcastMedia': { podcastUrlExtension }, '@/api/netGate': { isManualOffline: () => false } });
+    '@/lib/localLibrary': { hashKey: hash }, './homeShelfLimits': homeShelfLimits, './podcastMedia': { podcastUrlExtension }, '@/api/netGate': { isManualOffline: () => false } });
   return { Db, files, databases, gateNext: (run: () => Promise<void>) => { gate = run; } };
 }
 

@@ -40,6 +40,14 @@ export function byLibraryName(a: string, b: string): number {
   return x !== y ? (x ? 1 : -1) : x ? byLocale(a, b) : byCodepoint(a, b);
 }
 
+let folderCollator: Intl.Collator | undefined;
+
+/** Order directory names naturally and break accent/case ties deterministically. */
+export function byFolderName(a: string, b: string): number {
+  folderCollator ??= new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+  return folderCollator.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0);
+}
+
 /**
  * Sorts by the chosen criterion: alphabetical by name, or by descending score
  * (last play timestamp / added timestamp) with alphabetical tie-break — the

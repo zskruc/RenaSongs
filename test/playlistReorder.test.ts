@@ -10,6 +10,7 @@ import { QueryClient } from '@tanstack/react-query';
 
 import { applyPlaylistDrag, completePlaylistOrder, createPlaylistOrderWriter, playlistOrderRows, type PlaylistOrderRow } from '../src/lib/playlistReorder';
 import { sameTracklist } from '../src/lib/playlistMembership';
+import { reorderAutoscroll, reorderListPerf } from '../src/lib/listPerf';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -132,6 +133,7 @@ function dragHarness() {
     react: React, 'react/jsx-runtime': JSXRuntime,
     '@/components/Icon': { __esModule: true, default: 'icon' }, '@/components/glass': { GlassPressable: 'glass-button' },
     'react-native': { Pressable: 'pressable', Text: 'text', View: 'view', ActivityIndicator: 'spinner',
+      Platform: { OS: 'android' },
       StyleSheet: { absoluteFill: { position: 'absolute' }, create: (styles: unknown) => styles },
       BackHandler: { addEventListener: (_type: string, callback: () => boolean) => {
         back = callback; return { remove: () => { back = undefined; } };
@@ -140,7 +142,7 @@ function dragHarness() {
     'react-native-worklets': { scheduleOnRN: (callback: (...args: unknown[]) => void, ...args: unknown[]) => callback(...args) },
     'react-native-safe-area-context': { SafeAreaView: 'safe-area' },
     '@/api/data': { COVER: { thumb: 100 }, songCoverUrl: () => undefined },
-    '@/i18n': { useT: () => (key: string) => key }, '@/lib/listPerf': { listPerf: {} },
+    '@/i18n': { useT: () => (key: string) => key }, '@/lib/listPerf': { reorderAutoscroll, reorderListPerf },
     '@/lib/playlistReorder': { applyPlaylistDrag }, '@/lib/haptics': { haptic() {} },
     '@/store/settings': { useSettings: (select: (state: unknown) => unknown) => select({ showListArtwork: true }) },
     '@/theme': { colors: { accent: '#f00' }, spacing: { sm: 8, md: 12, lg: 16 }, fontSize: { md: 16, xs: 12 },
@@ -152,7 +154,7 @@ function dragHarness() {
   const code = ts.transpileModule(readFileSync(new URL('../src/components/PlaylistReorder.tsx', import.meta.url), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;
-  runInNewContext(code, { exports, require(name: string) { const customization = defaultCustomizationBoundary(name); if (customization) return customization;
+  runInNewContext(code, { exports, nativeFabricUIManager: {}, require(name: string) { const customization = defaultCustomizationBoundary(name); if (customization) return customization;
     assert.ok(Object.hasOwn(imports, name), `Unexpected reorder import ${name}`); return imports[name];
   } });
   const rows = initial();
@@ -168,6 +170,8 @@ test('the actual drag surface preserves duplicate keys, accepts fast drops durin
     const list = () => renderer.root.findAll((node) => String(node.type) === 'reorder-list')[0].props;
     const before = list(), drop = before.onReorder, originalKey = before.keyExtractor(before.data[0]);
     assert.equal(before.onScroll, 'native-dock-scroll');
+    assert.equal(before.autoscrollDelay, 16);
+    assert.equal(before.autoscrollSpeedScale, 16 / 50);
     await act(async () => { before.onDragStart({ index: 0 }); drop({ from: 0, to: 2 }); });
     assert.equal(h.accepted.length, 1); assert.equal(h.accepted[0][2].song, a); assert.equal(h.accepted[0][1].song, a2);
     assert.equal(list().keyExtractor(list().data[2]), originalKey);
