@@ -115,18 +115,23 @@ test('unrelated, malformed or rejected native measurements keep the valid fallba
 
 function adapter() {
   const requests: number[] = [];
+  const fallbackRequests: number[] = [];
   const native = deferred<unknown>();
   const source = readFileSync(new URL('../src/lib/menuOrigin.ts', import.meta.url), 'utf8');
   const exports: Record<string, any> = {};
   const imports: Record<string, unknown> = {
-    'react-native': { findNodeHandle: (value: { tag?: number }) => value.tag ?? null, UIManager: {} },
+    'react-native': { findNodeHandle: (value: { tag?: number }) => value.tag ?? null,
+      UIManager: { measureInWindow: (tag: number, resolve: (...rect: number[]) => void) => {
+        fallbackRequests.push(tag);
+        resolve(110, 220, 80, 44);
+      } } },
     '../../modules/liquid-glass': { measureNativeMenuOrigin: async (tag: number) => { requests.push(tag); return native.promise; } },
     './menuOriginState': { createMenuOriginTracker },
   };
   runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, {
     exports, require(name: string) { assert.ok(name in imports, name); return imports[name]; }, setTimeout, clearTimeout, Promise,
   });
-  return { api: exports, native, requests };
+  return { api: exports, native, requests, fallbackRequests };
 }
 function event(target = 7, currentTarget: unknown = { tag: 99 }) {
   return { nativeEvent: { pageX: 100, pageY: 200, target, touches: [{}], changedTouches: [{}] }, currentTarget };
@@ -140,6 +145,14 @@ test('root capture measures the touched descendant while a control press-in prom
   press.nativeEvent.pageY = 900; press.nativeEvent.target = 888;
   h.native.resolve([80, 180, 44, 44, 22]); await settle();
   assert.deepEqual(Array.from(h.api.takeMenuOrigin()), [80, 180, 44, 44, 22, 44]);
+});
+
+test('a detached Android trigger uses the pointer without a deprecated Fabric tag lookup', async () => {
+  const h = adapter();
+  h.api.captureMenuTouchStart(event()); await settle();
+  h.native.resolve(null); await settle();
+  assert.deepEqual(h.fallbackRequests, []);
+  assert.deepEqual(Array.from(h.api.takeMenuOrigin()), [78, 178, 44, 44, 22]);
 });
 
 test('event currentTarget alone retains geometry fallback but cannot authorize hiding the enclosing toolbar', async () => {

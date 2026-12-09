@@ -8,10 +8,10 @@ export type { MenuOriginRect } from './menuOriginState';
 /** Android returns true screen coordinates across Activity/Dialog windows.
  * Other platforms can still use RN measurement, with a bounded callback wait. */
 async function measure(tag: number): Promise<unknown> {
-  if (measureNativeMenuOrigin) {
-    const rect = await measureNativeMenuOrigin(tag);
-    if (rect) return rect;
-  }
+  // A detached Android trigger can disappear during a Fabric commit. The
+  // deprecated numeric-tag lookup can race that commit; use the tracked
+  // touch geometry when the native view is gone.
+  if (measureNativeMenuOrigin) return measureNativeMenuOrigin(tag);
   if (!UIManager?.measureInWindow) return null;
   return new Promise((resolve) => {
     const timeout = setTimeout(() => resolve(null), 200);
