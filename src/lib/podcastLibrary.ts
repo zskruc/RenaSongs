@@ -40,7 +40,9 @@ export async function readPodcastShowProgress(channelId: string, profile: string
   const rows = await Db.listEpisodeProgress(hashKey(profile), channelId); check();
   return new Map(rows.map((row) => [row.id, { positionSec: row.positionSec, durationSec: row.durationSec }]));
 }
-export async function readPodcastLibrary(filter: Db.PodcastLibraryFilter, offset: number, profile: string, signal?: AbortSignal, search = ''): Promise<Db.PodcastLibraryEpisode[]> {
+export async function readPodcastLibrary(filter: Db.PodcastLibraryFilter, offset: number, profile: string,
+  signal?: AbortSignal, search = '', constraints?: Db.PodcastLibraryConstraints): Promise<Db.PodcastLibraryEpisode[]> {
   const check = ownership(profile, signal); check();
-  const rows = await Db.listLibraryEpisodes(hashKey(profile), filter, PODCAST_LIBRARY_PAGE_SIZE, offset, search); check(); return rows;
+  const rows = await Db.listLibraryEpisodes(hashKey(profile), filter, PODCAST_LIBRARY_PAGE_SIZE, offset, search, constraints);
+  check(); return rows;
 }

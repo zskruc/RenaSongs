@@ -3,8 +3,8 @@
  *
  * Processing is handled by the Android framework; here we only store the state
  * (enabled + per-band gain) and pass it to the native effect. The player calls
- * `attach` with the session id of each AudioPlayer it creates (it uses two
- * alternating ones for crossfade), so the equalizer applies to all.
+ * `attach` for every AudioPlayer before its first source is installed, so
+ * both crossfade players start with the same configured effect.
  *
  * Gains are in millibels (100 mB = 1 dB), which is the unit of
  * android.media.audiofx.Equalizer.
@@ -36,7 +36,6 @@ interface EqInfo {
 interface NativeAudioEq {
   getInfo: () => EqInfo;
   attach: (sessionId: number) => void;
-  detach: (sessionId: number) => void;
   setEnabled: (on: boolean) => void;
   setBandLevels: (millibels: number[]) => void;
   setBandLevel: (band: number, millibels: number) => void;
@@ -46,6 +45,12 @@ interface NativeAudioEq {
 
 // Optional: in a build without the module (or iOS) there is simply no equalizer.
 const native = requireOptionalNativeModule<NativeAudioEq>('AudioEq');
+let hydration: Promise<void> | undefined;
+
+interface EffectPlayer {
+  audioSessionId: number;
+  ensureAudioSessionId?: () => number;
+}
 
 interface Stored {
   enabled: boolean;
@@ -63,9 +68,8 @@ interface EqState {
   /** Per-band gain in millibels. */
   levels: number[];
   hydrate: () => Promise<void>;
-  /** Attaches the equalizer to a player's audio session (called by the player). */
-  attach: (sessionId: number) => void;
-  detach: (sessionId: number) => void;
+  /** Registers a player before Media3 opens its first AudioTrack. */
+  attach: (player: EffectPlayer) => void;
   setEnabled: (on: boolean) => void;
   setBandLevel: (band: number, millibels: number) => void;
   /** Applies a device preset (not named `usePreset` so it doesn't look like a
@@ -89,13 +93,10 @@ export const useEqualizer = create<EqState>((set, get) => ({
   enabled: false,
   levels: [],
 
-  hydrate: async () => {
+  hydrate: () => hydration ??= (async () => {
     if (!native) return;
     const info = native.getInfo();
-    if (!info.supported || !info.bands?.length) {
-      set({ supported: false });
-      return;
-    }
+    if (!info.supported || !info.bands?.length) return;
     // Saved state; if it doesn't match the device's bands, it's ignored.
     let stored: Stored | null = null;
     try {
@@ -104,35 +105,41 @@ export const useEqualizer = create<EqState>((set, get) => ({
     } catch {
       // no previous data
     }
-    const flat = info.bands.map(() => 0);
-    const levels =
-      stored && Array.isArray(stored.levels) && stored.levels.length === info.bands.length
-        ? stored.levels
-        : flat;
-    const enabled = !!stored?.enabled;
+    const minLevel = info.minLevel ?? -1500;
+    const maxLevel = info.maxLevel ?? 1500;
+    const savedLevels = Array.isArray(stored?.levels) && stored.levels.length === info.bands.length
+      ? stored.levels : undefined;
+    const levels = info.bands.map((_, index) => {
+      const gain = savedLevels?.[index];
+      return typeof gain === 'number' && Number.isFinite(gain)
+        ? Math.min(maxLevel, Math.max(minLevel, Math.round(gain))) : 0;
+    });
+    const enabled = stored?.enabled === true;
+    // Restore the native configuration before publishing the setting. The
+    // player consumes both the EQ state and the offload policy before prepare.
+    native.setBandLevels(levels);
+    native.setEnabled(enabled);
     set({
       supported: true,
       bands: info.bands,
-      minLevel: info.minLevel ?? -1500,
-      maxLevel: info.maxLevel ?? 1500,
+      minLevel,
+      maxLevel,
       presets: info.presets ?? [],
       enabled,
       levels,
     });
-    // Dumps saved state to the native effect (already attached sessions, if any,
-    // pick it up; future ones receive it on attach).
-    native.setBandLevels(levels);
-    native.setEnabled(enabled);
-  },
+  })().catch(() => {
+    // Unsupported vendor effects must not prevent the first track playing.
+  }),
 
-  attach: (sessionId) => {
+  attach: (player) => {
     if (!native || !get().supported) return;
-    native.attach(sessionId);
-  },
-
-  detach: (sessionId) => {
-    if (!native) return;
-    native.detach(sessionId);
+    try {
+      const sessionId = player.ensureAudioSessionId?.() ?? player.audioSessionId;
+      if (sessionId > 0) native.attach(sessionId);
+    } catch {
+      // Playback still works on outputs which reject a session effect.
+    }
   },
 
   setEnabled: (on) => {

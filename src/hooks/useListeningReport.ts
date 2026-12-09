@@ -23,7 +23,7 @@ type ListeningReportData = {
 };
 
 /** A local report belongs to the visible profile and one concrete calendar window. */
-export function useListeningReport() {
+export function useListeningReport(initialPeriod: ListeningPeriod = 'month') {
   const t = useT(), focused = useIsFocused(), navigation = useNavigation(), client = useQueryClient();
   const auth = useAuthStore((state) => state.auth);
   const offlineSource = useAuthStore((state) => state.offlineSource);
@@ -32,7 +32,7 @@ export function useListeningReport() {
   const profile = profileScopeId();
   const prefs = useListeningStats();
   const toast = useToast((state) => state.show);
-  const [period, setPeriod] = useState<ListeningPeriod>('month');
+  const [period, setPeriod] = useState<ListeningPeriod>(initialPeriod);
   const [kind, setKind] = useState<ListeningContentKind>('music');
   const [sort, setSort] = useState<ListeningRankSort>('seconds');
   const [selectedYear, setSelectedYear] = useState<{ profile: string; year: number }>();

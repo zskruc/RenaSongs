@@ -27,5 +27,5 @@ function normalize<K extends string>(raw: unknown, defaults: readonly { key: K; 
 }
 export const normalizeExploreSections = (raw: unknown): ExploreSection[] => normalize(raw, DEFAULT_EXPLORE_SECTIONS, { downloads: 'downloaded' });
 export const normalizeLibraryChips = (raw: unknown): LibraryChip[] => normalize(raw, DEFAULT_LIBRARY_CHIPS);
-export const DOWNLOADABLE_SECTIONS = ['playlists', 'albums', 'artists', 'songs'] as const;
+export const DOWNLOADABLE_SECTIONS = ['playlists', 'albums', 'artists', 'songs', 'podcasts'] as const;
 export function canDownloadFilter(section: string): boolean { return (DOWNLOADABLE_SECTIONS as readonly string[]).includes(section); }

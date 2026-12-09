@@ -2,7 +2,7 @@
 import { GlassBackdrop, GlassPressable, GlassScreen as SafeAreaView } from '@/components/glass';
 import Icon from '@/components/Icon';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, router } from 'expo-router';
+import { Link, router, useIsFocused } from 'expo-router';
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
@@ -39,6 +39,7 @@ import { ArtistRow } from '@/components/ArtistRow';
 import { AlbumCard } from '@/components/AlbumCard';
 import { AlbumCardsSkeleton } from '@/components/AlbumCardsSkeleton';
 import { ArtistCard } from '@/components/ArtistCard';
+import { ArtistRadioCard } from '@/components/ArtistRadioCard';
 import { SavedQueueCard, useSavedQueueEntries } from '@/components/SavedQueueCard';
 import { PlayingElsewhereCard } from '@/components/PlayingElsewhereCard';
 import { DailyRecommendationsSection } from '@/components/DailyRecommendationsSection';
@@ -62,10 +63,13 @@ import { captureLyricOwner } from '@/lib/lyricOwner';
 import { resolveHomeTitle } from '@/lib/homeTitle';
 import { voltaDetailBackground } from '@/lib/voltaPalette';
 import { listPerf } from '@/lib/listPerf';
+import { listeningRadioSeeds } from '@/lib/listeningDb';
+import { localDay } from '@/lib/listeningMath';
 import { bump } from '@/lib/perfLog';
 import { playShuffle } from '@/lib/playShuffle';
 import { requestSearchFocus } from '@/lib/tabOrigin';
-import { useAuthStore } from '@/store/auth';
+import { profileScopeId, useAuthStore } from '@/store/auth';
+import { recommendationProfileScope } from '@/store/shufflePreferences';
 import { checkAutoUrlNow } from '@/store/autoUrl';
 import { useLastPlayed } from '@/store/lastPlayed';
 import { useDailyRecommendations } from '@/store/dailyRecommendations';
@@ -686,6 +690,39 @@ function NextPodcastEpisodesSection() {
     renderShelf={(content, title) => <HomeShelf><HomeShelfTitle>{title}</HomeShelfTitle>{content}</HomeShelf>} />;
 }
 
+function ArtistRadiosSection() {
+  const t = useT(), focused = useIsFocused();
+  const preference = useContext(ShelfContext);
+  const card = useShelfCard(), rows = useShelfRows();
+  const auth = useAuthStore((state) => state.auth);
+  const offlineSource = useAuthStore((state) => state.offlineSource);
+  const profile = profileScopeId(), scope = recommendationProfileScope();
+  const today = new Date();
+  const first = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 89);
+  const next = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
+  const from = localDay(first.getTime()), until = localDay(next.getTime());
+  const seeds = useQuery({
+    queryKey: ['artist-radio-seeds', profile, scope, from, until],
+    enabled: focused && (!!auth || !!offlineSource),
+    queryFn: ({ signal }) => {
+      const owns = captureLyricOwner(profile);
+      return listeningRadioSeeds(profile, from, until, () => owns() && !signal.aborted);
+    },
+    staleTime: 30 * 60_000,
+  });
+  const items = useShelfItems(seeds.data);
+  if (!items?.length) return null;
+  return <HomeShelf>
+    <HomeShelfTitle>{t('Artist radios')}</HomeShelfTitle>
+    {rows ? <View style={styles.savedQueueRows}>{items.map((seed) => <ArtistRadioCard key={seed.key} seed={seed} />)}</View>
+      : preference?.layout === 'grid' ? <HomeShelfGrid items={items} rows={preference.rows} cardWidth={card}
+        keyFor={(seed) => seed.key} renderCard={(seed) => <ArtistRadioCard seed={seed} width={card} />} />
+      : <FlatList {...listPerf} horizontal data={items} keyExtractor={(seed) => seed.key}
+        showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rowContent}
+        renderItem={({ item }) => <ArtistRadioCard seed={item} width={card} />} />}
+  </HomeShelf>;
+}
+
 /** Pick one (Fisher-Yates); for the "random" sections. */
 function shuffled<T>(arr: T[]): T[] {
   const a = arr.slice();
@@ -984,7 +1021,7 @@ function ScanningPanel() {
 const HOME_ALBUM_CONFIG: Record<
   Exclude<
     HomeSectionKey,
-    'randomArtists' | 'discover' | 'playlists' | 'mostPlayedSongs' | 'recentSongs' | 'randomSongs' | 'podcasts' | 'nextPodcastEpisode' | 'savedQueues' | 'dailyRecommendations'
+    'randomArtists' | 'artistRadios' | 'discover' | 'playlists' | 'mostPlayedSongs' | 'recentSongs' | 'randomSongs' | 'podcasts' | 'nextPodcastEpisode' | 'savedQueues' | 'dailyRecommendations'
   >,
   { title: string; type: 'newest' | 'recent' | 'frequent' | 'random' | 'byYear' }
 > = {
@@ -1204,9 +1241,10 @@ export default function HomeScreen() {
         {!offline && serverUnreachable ? (
           <>
             <Message text={t("Couldn't reach the server. Check your connection.")} onRetry={onRefresh} />
-            {homeSections.map((section) => section.enabled && (section.key === 'savedQueues' || section.key === 'recentSongs') ? (
+            {homeSections.map((section) => section.enabled && (section.key === 'savedQueues' || section.key === 'recentSongs' || section.key === 'artistRadios') ? (
               <ShelfContext.Provider key={section.key} value={presentation.data.shelves[section.key]}>
-                {section.key === 'savedQueues' ? <SavedQueuesSection /> : <RecentSongsSection title={t('Recently played songs')} />}
+                {section.key === 'savedQueues' ? <SavedQueuesSection /> : section.key === 'artistRadios' ? <ArtistRadiosSection />
+                  : <RecentSongsSection title={t('Recently played songs')} />}
               </ShelfContext.Provider>
             ) : null)}
           </>
@@ -1240,6 +1278,7 @@ export default function HomeScreen() {
                   />
                 );
               }
+              if (s.key === 'artistRadios') return wrap(<ArtistRadiosSection />);
               if (s.key === 'playlists') {
                 return wrap(<PlaylistsSection key={s.key} title={t('Playlists')} />);
               }

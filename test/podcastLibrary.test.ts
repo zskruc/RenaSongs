@@ -86,7 +86,8 @@ test('the production cross-show SQL returns only subscribed shows, respects real
   db.exec(`CREATE TABLE podcast_channels(id TEXT PRIMARY KEY,data TEXT); CREATE TABLE podcast_added(channel_id TEXT PRIMARY KEY);
     CREATE TABLE podcast_episodes(id TEXT PRIMARY KEY,channel_id TEXT,published_at INTEGER,url TEXT,data TEXT);
     CREATE TABLE podcast_progress(episode_id TEXT,position_sec REAL,duration_sec REAL,updated_at INTEGER);
-    CREATE TABLE podcast_downloads(episode_id TEXT,file TEXT,downloaded_at INTEGER);`);
+    CREATE TABLE podcast_downloads(episode_id TEXT,channel_id TEXT,file TEXT,downloaded_at INTEGER);
+    CREATE TABLE podcast_favorites(id TEXT PRIMARY KEY,kind TEXT);`);
   for (const id of ['one', 'two', 'preview']) {
     db.prepare('INSERT INTO podcast_channels VALUES (?,?)').run(id, JSON.stringify({ id, title: id }));
     if (id !== 'preview') db.prepare('INSERT INTO podcast_added VALUES (?)').run(id);
@@ -103,17 +104,20 @@ test('the production cross-show SQL returns only subscribed shows, respects real
     db.prepare('INSERT INTO podcast_episodes VALUES (?,?,?,?,?)').run(row.id, row.channel, row.date, row.id === 'offline-only' ? null : 'https://audio.test/file', JSON.stringify({ id: row.id, channelId: row.channel, title: row.id, duration: row.duration,
       description: 'n'.repeat(1000), descriptionHtml: '<p>long notes</p>', chapters: [{ startSec: 0, title: 'intro' }], transcripts: [{ url: 'https://text.test' }], season: 2, episode: 5, mimeType: 'audio/mpeg' }));
     db.prepare('INSERT INTO podcast_progress VALUES (?,?,?,?)').run(row.id, row.position, row.duration, row.updated);
-    if (row.downloaded) db.prepare('INSERT INTO podcast_downloads VALUES (?,?,?)').run(row.id, 'file:///episode', row.downloaded);
+    if (row.downloaded) db.prepare('INSERT INTO podcast_downloads VALUES (?,?,?,?)').run(row.id, row.channel, 'file:///episode', row.downloaded);
   }
+  db.exec("INSERT INTO podcast_favorites VALUES ('offline-only','episode'), ('partial','episode'), ('two','channel')");
   const ast = ts.createSourceFile('podcastDb.ts', readFileSync(new URL('../src/lib/podcastDb.ts', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true);
   const fn = ast.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'listLibraryEpisodes')!;
   let reads = 0;
-  const production = execute(fn.getText(ast), {
-    podcastDb: async () => ({ getAllAsync: async (sql: string, params: any[]) => { reads++; return db.prepare(sql).all(...params); } }),
+  const channelsFn = ast.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'downloadedPodcastChannelIds')!;
+  const production = execute(fn.getText(ast) + '\n' + channelsFn.getText(ast), {
+    podcastDb: async () => ({ getAllAsync: async (sql: string, params: any[] = []) => { reads++; return db.prepare(sql).all(...params); } }),
     serialized: (read: () => unknown) => read(),
   });
   try {
-    const ids = async (filter: string, limit = 80, offset = 0, search = '') => Array.from(await production.listLibraryEpisodes('A', filter, limit, offset, search), (value: any) => value.episode.id);
+    const ids = async (filter: string, limit = 80, offset = 0, search = '', constraints?: { downloaded?: boolean; favorites?: boolean }) =>
+      Array.from(await production.listLibraryEpisodes('A', filter, limit, offset, search, constraints), (value: any) => value.episode.id);
     assert.deepEqual(await ids('continue'), ['unknown-time', 'partial']);
     assert.deepEqual(await ids('continue', 1, 1), ['partial']);
     assert.deepEqual(await ids('unplayed'), ['new', 'unknown-time', 'partial', 'offline-only']);
@@ -122,6 +126,10 @@ test('the production cross-show SQL returns only subscribed shows, respects real
     assert.deepEqual(await ids('unplayed', 1, 0, 'UNKNOWN-TIME'), ['unknown-time'], 'search runs before pagination, including a match beyond the original first page');
     assert.deepEqual(await ids('unplayed', 1, 1, 'two'), ['unknown-time'], 'show titles are searched in SQL across all matching pages');
     assert.deepEqual(await ids('unplayed', 80, 0, '%'), [], 'search input is literal text, not SQL wildcards');
+    assert.deepEqual(await ids('unplayed', 1, 0, 'two', { downloaded: true, favorites: true }), ['offline-only'],
+      'both filters run before pagination and a starred show does not turn all episodes into favorites');
+    assert.deepEqual(await ids('continue', 80, 0, '', { downloaded: true }), []);
+    assert.deepEqual([...await production.downloadedPodcastChannelIds('A')].sort(), ['preview', 'two']);
     const compact = (await production.listLibraryEpisodes('A', 'continue', 1, 0))[0].episode;
     assert.equal(compact.description.length, 512); assert.equal(compact.descriptionHtml, undefined);
     assert.equal(compact.chapters, undefined); assert.equal(compact.transcripts, undefined);

@@ -2,7 +2,7 @@
   "expo": {
     "name": "RenaSongs",
     "slug": "resonus",
-    "version": "0.8.10.1-preview.1",
+    "version": "0.8.10.1-preview.3",
     "orientation": "default",
     "icon": "./assets/images/icon.png",
     "scheme": "resonus",
@@ -19,7 +19,7 @@
     },
     "android": {
       "package": "com.juananzzz.resonus",
-      "versionCode": 206,
+      "versionCode": 208,
       "adaptiveIcon": {
         "backgroundColor": "#650019",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

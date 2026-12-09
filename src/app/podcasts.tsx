@@ -21,6 +21,7 @@ import Animated from 'react-native-reanimated';
 
 import {
   listAddedChannels,
+  listFavoriteChannels,
   refreshAll,
   queueEpisode,
   type PodcastChannel,
@@ -40,6 +41,9 @@ import { isManualOffline } from '@/api/netGate';
 import { PODCAST_LIBRARY_PAGE_SIZE, readPodcastLibrary, type PodcastLibraryFilter } from '@/lib/podcastLibrary';
 import { getPodcastEpisodeFiles } from '@/store/podcastDownloads';
 import { captureLyricOwner } from '@/lib/lyricOwner';
+import { guardDownloadedRead } from '@/lib/downloadedBrowse';
+import { hashKey } from '@/lib/localLibrary';
+import { downloadedPodcastChannelIds } from '@/lib/podcastDb';
 import { podcastCover } from '@/api/podcasts';
 import { useLiquidDockScrollHandler } from '@/hooks/useLiquidDock';
 import { useScreenBottomPadding } from '@/hooks/useScreenBottomPadding';
@@ -82,7 +86,7 @@ function channelSubtitle(
   return parts.join(' · ') || t('No episodes yet');
 }
 
-export function PodcastsBrowser({ embedded, actionRef, searchOpen }: BrowserProps) {
+export function PodcastsBrowser({ embedded, actionRef, searchOpen, downloaded, favorites }: BrowserProps) {
   const appleMusic = useAppleMusicStyle();
   const dockScroll = useLiquidDockScrollHandler();
   useTheme();
@@ -111,8 +115,20 @@ export function PodcastsBrowser({ embedded, actionRef, searchOpen }: BrowserProp
     queryFn: async () => { const owns = captureLyricOwner(profile); if (!current() || !owns()) throw new Error('Podcast profile changed');
       const values = await listAddedChannels(); if (!current() || !owns()) throw new Error('Podcast profile changed'); return values; },
   });
-  const library = useInfiniteQuery({ queryKey: ['podcastLibrary', profile, mode, settledQuery], initialPageParam: 0,
-    queryFn: ({ pageParam, signal }) => readPodcastLibrary(mode as PodcastLibraryFilter, pageParam, profile, signal, settledQuery),
+  const favoriteChannels = useQuery({
+    queryKey: ['podcastFavoriteChannels', profile, ...(downloaded ? ['downloaded'] : [])],
+    queryFn: () => guardDownloadedRead(() => listFavoriteChannels(downloaded), profile),
+    enabled: mode === 'shows' && !!favorites,
+  });
+  const downloadedChannels = useQuery({
+    queryKey: ['podcastDownloads', profile, 'channels'],
+    queryFn: () => guardDownloadedRead(() => downloadedPodcastChannelIds(hashKey(profile)), profile),
+    enabled: mode === 'shows' && !!downloaded && !favorites,
+  });
+  const showFilter = favorites ? favoriteChannels : downloaded ? downloadedChannels : undefined;
+  const library = useInfiniteQuery({ queryKey: ['podcastLibrary', profile, mode, settledQuery, !!favorites, !!downloaded], initialPageParam: 0,
+    queryFn: ({ pageParam, signal }) => readPodcastLibrary(mode as PodcastLibraryFilter, pageParam, profile, signal,
+      settledQuery, { favorites, downloaded }),
     enabled: mode !== 'shows' && query.trim() === settledQuery, getNextPageParam: (last, pages) => last.length === PODCAST_LIBRARY_PAGE_SIZE ? pages.length * PODCAST_LIBRARY_PAGE_SIZE : undefined,
     staleTime: 30_000, gcTime: 60_000 });
   const refetchLibrary = library.refetch;
@@ -147,14 +163,16 @@ export function PodcastsBrowser({ embedded, actionRef, searchOpen }: BrowserProp
 
   const channels = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const all = (data ?? []).filter((channel) => matchesMediaCollection(collections.data, `podcast:${channel.id}`, collection));
+    const base = favorites ? favoriteChannels.data ?? [] : data ?? [];
+    const all = base.filter((channel) => matchesMediaCollection(collections.data, `podcast:${channel.id}`, collection)
+      && (!downloaded || favorites || downloadedChannels.data?.has(channel.id)));
     return q
       ? all.filter(
           (c) =>
             c.title.toLowerCase().includes(q) || (c.author ?? '').toLowerCase().includes(q),
         )
       : all;
-  }, [data, query, collections.data, collection]);
+  }, [data, query, collections.data, collection, favorites, downloaded, favoriteChannels.data, downloadedChannels.data]);
 
   const showSearch = (data?.length ?? 0) > SEARCH_FROM;
   const boxOpen = useSearchBox(embedded, searchOpen, () => setQuery(''));
@@ -243,9 +261,11 @@ export function PodcastsBrowser({ embedded, actionRef, searchOpen }: BrowserProp
           ? <Message text={t("Couldn't load your podcasts.")} onRetry={() => { void library.refetch(); }} />
           : <EmptyState icon="headset-outline" title={t('No episodes match this filter.')} />}
         ListFooterComponent={library.isFetchingNextPage ? <ActivityIndicator color={colors.accent} /> : null} />
-      : isLoading ? (
+      : (!favorites && isLoading) || showFilter?.isLoading ? (
         <ActivityIndicator style={{ marginTop: spacing.xl }} color={colors.accent} />
-      ) : isError && !data ? (
+      ) : showFilter?.isError && !showFilter.data ? (
+        <Message text={t("Couldn't load your podcasts.")} onRetry={() => { void showFilter.refetch(); }} />
+      ) : !favorites && isError && !data ? (
         <Message text={t("Couldn't load your podcasts.")} onRetry={() => refetch()} />
       ) : (
         <Animated.FlatList
@@ -303,8 +323,9 @@ export function PodcastsBrowser({ embedded, actionRef, searchOpen }: BrowserProp
           ListEmptyComponent={
             <EmptyState
               icon="headset-outline"
-              title={t('No podcasts')}
-              subtitle={t('Tap + to subscribe to a show.')}
+              title={query.trim() ? t('No results') : favorites ? (downloaded ? t('No downloaded favorites') : t('No favorites yet'))
+                : downloaded ? t('Nothing here is downloaded') : t('No podcasts')}
+              subtitle={!query.trim() && !favorites && !downloaded ? t('Tap + to subscribe to a show.') : undefined}
             />
           }
         />

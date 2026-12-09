@@ -133,6 +133,13 @@ const cachedPath = createCoverPathCache(async (url) => {
   return found;
 });
 
+/** Preview art may use the disk image cache without requesting a remote cover. */
+export function cachedCoverPath(uri: string): Promise<string | undefined> {
+  if (uri.startsWith('file://') || uri.startsWith('content://')) return Promise.resolve(uri);
+  const candidate = uri.startsWith(CACHED_COVER) ? uri.slice(CACHED_COVER.length) : uri;
+  return /^https?:\/\//i.test(candidate) ? cachedPath(candidate) : Promise.resolve(undefined);
+}
+
 /**
  * Covers still waiting to draw the picture they were last given, so they can be
  * told to ask again when the app comes back.

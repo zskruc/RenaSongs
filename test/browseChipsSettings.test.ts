@@ -88,7 +88,7 @@ test('library chip normalization preserves the first valid choice and all-hidden
   const defaults = normalizeLibraryChips('invalid'); defaults[0].enabled = false;
   assert.equal(DEFAULT_LIBRARY_CHIPS[0].enabled, true);
   assert.deepEqual(['playlists', 'albums', 'artists', 'songs', 'downloaded', 'radio', 'podcasts', 'folders']
-    .map(canDownloadFilter), [true, true, true, true, false, false, false, false]);
+    .map(canDownloadFilter), [true, true, true, true, false, false, true, false]);
 });
 
 test('the actual settings hydration migrates legacy controls and subsequent export/save contains only the new key', async () => {

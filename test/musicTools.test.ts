@@ -8,6 +8,7 @@ import type { Song } from '../src/api/subsonic';
 import { createListeningMeter, listeningBars, listeningRange, localDay, type ListeningCredit, type ListeningSample } from '../src/lib/listeningMath';
 import { songContentKind } from '../src/lib/contentKind';
 import { EMPTY_RULE, evaluateSmartRule, findDuplicateCandidates, normalizeSmartRule, type SmartRule } from '../src/lib/smartRules';
+import * as artistRadio from '../src/lib/artistRadio';
 
 function song(id: string, more: Partial<Song> = {}): Song { return { id, title: id, artist: 'Artist', duration: 180, ...more }; }
 function rule(more: Partial<SmartRule> = {}): SmartRule { return { ...EMPTY_RULE, id: 'rule', name: 'Rule', ...more }; }
@@ -175,6 +176,9 @@ function databaseModule() {
     'expo-sqlite': { openDatabaseAsync: async () => { if (failOpen) throw new Error('database unavailable'); return adapter; } },
     './smartRules': { normalizeSmartRule },
     './currentContentKind': { getSongContentKind: songContentKind },
+    './artistRadio': artistRadio,
+    './localLibrary': { hashKey: (profile: string) => `podcast:${profile}` },
+    './podcastDb': { findPodcastEpisodeChannels: async () => new Map<string, string>() },
   });
   return { module, sqlite, failOpening: (value: boolean) => { failOpen = value; } };
 }

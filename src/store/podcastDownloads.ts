@@ -63,7 +63,10 @@ const invalidate = (profile?: string, offlineOnly = false) => {
     });
   }
   void queryClient.invalidateQueries({ queryKey: ['podcastChannels'] });
-  void queryClient.invalidateQueries({ queryKey: profile ? ['podcastLibrary', profile, 'downloaded'] : ['podcastLibrary'] });
+  void queryClient.invalidateQueries({
+    queryKey: profile ? ['podcastLibrary', profile] : ['podcastLibrary'],
+    predicate: (query) => query.queryKey[2] === 'downloaded' || query.queryKey[5] === true,
+  });
   void queryClient.invalidateQueries({ queryKey: ['podcastNextEpisodes', ...(profile ? [profile] : []), ...(offlineOnly ? [true] : [])] });
 };
 const validAudio = (headers: Record<string, string> | undefined) => {

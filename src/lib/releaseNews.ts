@@ -40,6 +40,34 @@ export function readableReleaseBody(body: string): string {
 /** The unpublished test APK has its own accurate notes; never substitute the
  * latest published release and call it the installed version. */
 export function bundledInstalledRelease(version: string, language: string) {
+  if (version === '0.8.10.1-preview.3') {
+    const body = language.startsWith('zh') ? `### Fixed
+- 核对本机播客的单集 ID，把可确认的旧播客播放记录归入播客统计。
+- 年度音乐榜和艺人电台按修正后的音乐记录计算。`
+      : `### Fixed
+- Match identifiable older plays with on-device episode IDs and count them in podcast statistics.
+- Music year-in-review and artist radios now use the corrected music records.`;
+    return { version, body, notes: parseReleaseNotes(body), pageUrl: `${REPOSITORY_URL}/releases/tag/v${encodeURIComponent(version)}` };
+  }
+  if (version === '0.8.10.1-preview.2') {
+    const body = language.startsWith('zh') ? `### Added
+- 在下载设置中独立补齐或刷新离线封面。
+- 探索页可组合使用收藏与下载筛选。
+- 首页可开启艺人电台。播放统计可查看年度回顾并分享本机生成的海报。
+### Changed
+- 播放器设置优先使用本机最近播放的歌曲和已缓存封面。
+### Fixed
+- 播放前先恢复并应用 Android 均衡器设置，避免首次输出与均衡器初始化相互抢占。`
+      : `### Added
+- Repair or refresh offline artwork in download settings.
+- Combine favorites and downloaded filters in Explore.
+- Enable artist radios on Home, and view or share an on-device listening year in review.
+### Changed
+- Player settings preview uses recent listening and cached covers when available.
+### Fixed
+- Restore and apply Android equalizer settings before preparing the first audio output.`;
+    return { version, body, notes: parseReleaseNotes(body), pageUrl: `${REPOSITORY_URL}/releases/tag/v${encodeURIComponent(version)}` };
+  }
   if (version !== '0.8.10.1-preview.1') return null;
   const body = language.startsWith('zh') ? `### Added
 - 首页新增“最近播放的歌曲”，读取本机历史，可调整顺序、数量或隐藏。

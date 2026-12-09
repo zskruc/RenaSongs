@@ -644,6 +644,39 @@ export async function getEpisode(scope: string, id: string): Promise<PodcastEpis
   });
 }
 
+/** Resolve exact episode identities using only evidence already kept for this profile. */
+export async function findPodcastEpisodeChannels(scope: string, ids: readonly string[]): Promise<Map<string, string>> {
+  const wanted = [...new Set(ids)];
+  const matches = new Map<string, string>();
+  if (!wanted.length) return matches;
+  return serialized(async () => {
+    const dir = podcastDbDir(scope), existing = open.get(dir);
+    if (!existing) {
+      const stored = await FileSystem.getInfoAsync(`${dir}podcasts.db`);
+      if (!stored.exists || stored.isDirectory) return matches;
+    }
+    const db = await (existing ?? podcastDb(scope));
+    for (let offset = 0; offset < wanted.length; offset += 256) {
+      const part = wanted.slice(offset, offset + 256);
+      const rows = await db.getAllAsync<{ id: string; channelId: string }>(`
+        WITH wanted(id) AS (VALUES ${part.map(() => '(?)').join(', ')}),
+        found(id,channelId) AS (
+          SELECT id,channel_id FROM podcast_episodes WHERE id IN (SELECT id FROM wanted)
+          UNION SELECT episode_id,channel_id FROM podcast_progress WHERE episode_id IN (SELECT id FROM wanted)
+          UNION SELECT episode_id,channel_id FROM podcast_downloads WHERE episode_id IN (SELECT id FROM wanted)
+          UNION SELECT id,channel_id FROM podcast_favorites WHERE kind='episode' AND id IN (SELECT id FROM wanted)
+        ), certain(id,channelId) AS (
+          SELECT id,MIN(channelId) FROM found WHERE channelId IS NOT NULL AND channelId<>''
+          GROUP BY id HAVING COUNT(*)=1
+        )
+        SELECT id,channelId FROM certain
+        WHERE substr(id,1,length(channelId)+1)=channelId||'/' AND length(id)>length(channelId)+1`, part);
+      for (const { id, channelId } of rows) matches.set(id, channelId);
+    }
+    return matches;
+  });
+}
+
 /** One episode together with the show it belongs to, for a row that shows both. */
 export interface RecentEpisode {
   episode: PodcastEpisode;
@@ -678,6 +711,7 @@ export async function listRecentEpisodes(scope: string, limit = 20): Promise<Rec
 }
 
 export type PodcastLibraryFilter = 'continue' | 'unplayed' | 'downloaded';
+export type PodcastLibraryConstraints = { downloaded?: boolean; favorites?: boolean };
 export interface PodcastLibraryEpisode extends RecentEpisode {
   positionSec: number;
   durationSec: number;
@@ -736,7 +770,8 @@ export async function listNextPodcastEpisodes(scope: string, offline: boolean, l
 }
 
 /** A bounded cross-show shelf, read on the existing connection after queued writes. */
-export async function listLibraryEpisodes(scope: string, filter: PodcastLibraryFilter, limit = 80, offset = 0, search = ''): Promise<PodcastLibraryEpisode[]> {
+export async function listLibraryEpisodes(scope: string, filter: PodcastLibraryFilter, limit = 80, offset = 0,
+  search = '', constraints: PodcastLibraryConstraints = {}): Promise<PodcastLibraryEpisode[]> {
   const db = await podcastDb(scope);
   const pageSize = Math.max(1, Math.min(200, Math.floor(Number.isFinite(limit) ? limit : 80)));
   const start = Math.max(0, Math.floor(Number.isFinite(offset) ? offset : 0));
@@ -760,16 +795,31 @@ export async function listLibraryEpisodes(scope: string, filter: PodcastLibraryF
         JOIN podcast_added a ON a.channel_id = c.id
         LEFT JOIN podcast_progress p ON p.episode_id = e.id
         LEFT JOIN podcast_downloads d ON d.episode_id = e.id
-        WHERE (e.url IS NOT NULL AND e.url <> '') OR (d.file IS NOT NULL AND d.file <> '')
+        WHERE ((e.url IS NOT NULL AND e.url <> '') OR (d.file IS NOT NULL AND d.file <> ''))
+          AND (? = 0 OR (d.file IS NOT NULL AND d.file <> ''))
+          AND (? = 0 OR EXISTS (
+            SELECT 1 FROM podcast_favorites f WHERE f.id = e.id AND f.kind = 'episode'
+          ))
       ), listening AS (
         SELECT *, (duration_sec > 0 AND position_sec >= MAX(duration_sec * .9, duration_sec - 30)) AS played FROM library
       ) SELECT episode, channel, position_sec, duration_sec, downloaded, updated_at FROM listening
       WHERE ${condition} AND (? = '' OR instr(lower(json_extract(episode, '$.title')), lower(?)) > 0
         OR instr(lower(json_extract(channel, '$.title')), lower(?)) > 0)
-      ORDER BY ${order} LIMIT ? OFFSET ?`, [term, term, term, pageSize, start],
+      ORDER BY ${order} LIMIT ? OFFSET ?`, [constraints.downloaded ? 1 : 0, constraints.favorites ? 1 : 0, term, term, term, pageSize, start],
     );
     return rows.map((row) => ({ episode: JSON.parse(row.episode) as PodcastEpisode, channel: JSON.parse(row.channel) as PodcastChannel,
       positionSec: row.position_sec, durationSec: row.duration_sec, downloaded: !!row.downloaded, updatedAt: row.updated_at }));
+  });
+}
+
+/** Only ids, regardless of how many episodes each show stores. */
+export async function downloadedPodcastChannelIds(scope: string): Promise<Set<string>> {
+  const db = await podcastDb(scope);
+  return serialized(async () => {
+    const rows = await db.getAllAsync<{ channel_id: string }>(
+      `SELECT DISTINCT channel_id FROM podcast_downloads WHERE file <> ''`,
+    );
+    return new Set(rows.map((row) => row.channel_id));
   });
 }
 

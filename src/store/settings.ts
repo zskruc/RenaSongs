@@ -400,6 +400,7 @@ export type HomeSectionKey =
   | 'podcasts'
   | 'nextPodcastEpisode'
   | 'savedQueues'
+  | 'artistRadios'
   | 'randomAlbums'
   | 'randomArtists';
 
@@ -423,6 +424,7 @@ const HOME_SECTION_KEYS: HomeSectionKey[] = [
   'podcasts',
   'nextPodcastEpisode',
   'savedQueues',
+  'artistRadios',
   'randomAlbums',
   'randomArtists',
 ];
@@ -458,6 +460,7 @@ export const DEFAULT_HOME_SECTIONS: HomeSection[] = [
   { key: 'randomSongs', enabled: true },
   { key: 'randomAlbums', enabled: true },
   { key: 'randomArtists', enabled: true },
+  { key: 'artistRadios', enabled: false },
 ];
 
 /**

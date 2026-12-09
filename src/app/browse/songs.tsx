@@ -18,7 +18,7 @@ import { GlassBackdrop, GlassPressable } from '@/components/glass';
 import Icon from '@/components/Icon';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Dimensions,
@@ -32,10 +32,11 @@ import {
 import { FlatList as GHFlatList } from 'react-native-gesture-handler';
 import Animated from 'react-native-reanimated';
 
-import { getSongList, searchSongs, songListSorts } from '@/api/data';
+import { getSongList, markUnplayableOffline, searchSongs, songListSorts } from '@/api/data';
 import * as Local from '@/lib/localQueries';
 import { guardDownloadedRead } from '@/lib/downloadedBrowse';
 import { useDownloadedBrowseRefresh } from '@/hooks/useDownloadedBrowseRefresh';
+import { useStarred } from '@/hooks/useFavoriteIds';
 import { type Song, type SongListSort } from '@/api/subsonic';
 import { AlbumCardsSkeleton } from '@/components/AlbumCardsSkeleton';
 import { AlbumRowsSkeleton } from '@/components/AlbumRowsSkeleton';
@@ -49,6 +50,9 @@ import { useBrowseSort } from '@/hooks/useBrowseSort';
 import { useSelectionMenu } from '@/hooks/useSelectionMenu';
 import { useT } from '@/i18n';
 import { haptic } from '@/lib/haptics';
+import { normQ } from '@/lib/librarySort';
+import { sortArtistSongs } from '@/lib/artistSongSort';
+import { dealt } from '@/lib/queue';
 import { listPerf } from '@/lib/listPerf';
 import { useAuthStore } from '@/store/auth';
 import { useDownloads } from '@/store/downloads';
@@ -117,8 +121,8 @@ export default function BrowseSongsScreen() {
   return <SongsBrowser />;
 }
 
-export function SongsBrowser({ embedded, actionRef, searchOpen, downloaded }: BrowserProps) {
-  const profile = useDownloadedBrowseRefresh(downloaded);
+export function SongsBrowser({ embedded, actionRef, searchOpen, downloaded, favorites }: BrowserProps) {
+  const profile = useDownloadedBrowseRefresh(downloaded && !favorites);
   const appleMusic = useAppleMusicStyle();
   const dockScroll = useLiquidDockScrollHandler();
   // Repaints on a change of appearance or accent: a stack keeps this screen
@@ -139,6 +143,9 @@ export function SongsBrowser({ embedded, actionRef, searchOpen, downloaded }: Br
   const addToQueue = usePlayerStore((s) => s.addToQueue);
   const showListArtwork = useSettings((s) => s.showListArtwork);
   const downloadSongs = useDownloads((s) => s.downloadSongs);
+  const files = useDownloads((s) => favorites && (downloaded || offline) ? s.files : undefined);
+  const filesReady = useDownloads((s) => !favorites || !downloaded || s.hydrated);
+  const starred = useStarred(favorites === true);
   const openPlaylistPicker = usePlaylistPicker((s) => s.open);
   // Its own preference, not the one from browsing albums: the button on one
   // screen shouldn't silently rearrange the other.
@@ -152,7 +159,8 @@ export function SongsBrowser({ embedded, actionRef, searchOpen, downloaded }: Br
   });
   const card = cardWidth(columns);
   // What this server can actually order by; the first one is what it opens on.
-  const sorts: SongListSort[] = downloaded ? ['server', 'recent', 'frequent', 'alpha', 'added', 'random'] : canFetch ? songListSorts() : [];
+  const sorts: SongListSort[] = downloaded || favorites ? ['server', 'recent', 'frequent', 'alpha', 'added', 'random']
+    : canFetch ? songListSorts() : [];
   /**
    * Arrived at from a Home shelf, this says which one. Only the value it opens
    * on: each visit is its own screen, so there is nothing to keep in step. An
@@ -173,6 +181,7 @@ export function SongsBrowser({ embedded, actionRef, searchOpen, downloaded }: Br
   // only after refreshing Home). The other orders don't move with a play, so
   // they don't carry it.
   const lastPlayedAt = usePlayHistory((s) => s.entries[0]?.playedAt ?? 0);
+  const history = usePlayHistory((s) => favorites && sort === 'recent' ? s.entries : undefined);
   const recentKey = sort === 'recent' ? lastPlayedAt : 0;
 
   const { data, isLoading, isError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } =
@@ -181,7 +190,7 @@ export function SongsBrowser({ embedded, actionRef, searchOpen, downloaded }: Br
       queryFn: ({ pageParam }) => downloaded ? guardDownloadedRead(() => Local.getSongList(sort, PAGE, pageParam), profile) : getSongList(sort, PAGE, pageParam),
       initialPageParam: 0,
       getNextPageParam: (last, pages) => (last.length === PAGE ? pages.length * PAGE : undefined),
-      enabled: canFetch,
+      enabled: canFetch && !favorites,
       // "Recently played" is this phone's own play history and costs nothing to
       // rebuild, so it is rebuilt every time the screen opens. "Most played" is not:
       // the server only sorts albums, so that list is fifteen album requests,
@@ -211,11 +220,29 @@ export function SongsBrowser({ embedded, actionRef, searchOpen, downloaded }: Br
   } = useQuery({
     queryKey: downloaded ? ['searchDownloadedSongs', profile, debounced, SEARCH_COUNT] : ['searchSongs', debounced, SEARCH_COUNT],
     queryFn: () => downloaded ? guardDownloadedRead(() => Local.searchSongs(debounced, SEARCH_COUNT), profile) : searchSongs(debounced, SEARCH_COUNT),
-    enabled: canFetch && debounced.length > 0,
+    enabled: canFetch && !favorites && debounced.length > 0,
   });
 
   const isSearch = query.trim().length > 0;
-  const songs = isSearch ? (results ?? []) : (data?.pages.flat() ?? []);
+  const favoriteSongs = useMemo(() => {
+    if (!favorites || !starred.data) return [];
+    const q = normQ(debounced);
+    const eligible = starred.data.songs.filter((song) => (!downloaded || !!files?.[song.id])
+      && (!q || [song.title, song.artist, song.album].some((value) => value && normQ(value).includes(q))));
+    if (sort === 'recent' && history) {
+      const plays = new Map<string, number>();
+      for (const entry of history) {
+        if (!plays.has(entry.song.id)) plays.set(entry.song.id, entry.playedAt);
+      }
+      eligible.sort((a, b) => (plays.get(b.id) ?? 0) - (plays.get(a.id) ?? 0));
+    }
+    const ordered = sort === 'random' ? dealt(eligible)
+      : sort === 'alpha' ? sortArtistSongs(eligible, { field: 'alpha', dir: 'asc' })
+      : sort === 'added' ? sortArtistSongs(eligible, { field: 'addedDate', dir: 'desc' })
+      : sort === 'frequent' ? sortArtistSongs(eligible, { field: 'plays', dir: 'desc' }) : eligible;
+    return offline ? markUnplayableOffline(ordered) : ordered;
+  }, [favorites, starred.data, debounced, downloaded, files, sort, history, offline]);
+  const songs = favorites ? favoriteSongs : isSearch ? (results ?? []) : (data?.pages.flat() ?? []);
   // While the debounce hasn't fired the query is still off, so it's not
   // "loading" but there are also no results: without this «No results» would
   // flash between keystrokes.
@@ -226,6 +253,13 @@ export function SongsBrowser({ embedded, actionRef, searchOpen, downloaded }: Br
   // selecting. Building a playlist out of loose songs is what the screen was
   // asked for, and one by one through the ⋯ menu is not building anything.
   const [selectedIds, setSelectedIds] = useState<Set<string> | null>(null);
+  // A changed catalogue drops the old selection while leaving its search box mounted.
+  const filterKey = `${!!downloaded}-${!!favorites}`;
+  const [selectionFilter, setSelectionFilter] = useState(filterKey);
+  if (selectionFilter !== filterKey) {
+    setSelectionFilter(filterKey);
+    setSelectedIds(null);
+  }
   const selecting = selectedIds !== null;
   // Id that just entered selection via long-press: the `onPress` of that same
   // gesture arrives with selection already on and would undo it.
@@ -382,19 +416,21 @@ export function SongsBrowser({ embedded, actionRef, searchOpen, downloaded }: Br
             setSort(key);
             setSelectedIds(null);
           }}
-          play={downloaded ? undefined : { sort, source: t('Songs'), href: '/browse/songs' }}
+          play={downloaded || favorites ? undefined : { sort, source: t('Songs'), href: '/browse/songs' }}
         />
       )}
 
-      {(isSearch ? searchPending : isLoading) ? (
+      {(favorites ? starred.isLoading || !filesReady || debounced !== query.trim() : isSearch ? searchPending : isLoading) ? (
         grid ? (
           <AlbumCardsSkeleton width={card} count={8} />
         ) : (
           <AlbumRowsSkeleton />
         )
-      ) : isSearch && searchError ? (
+      ) : favorites && starred.isError && !starred.data ? (
+        <Message text={t("Couldn't load songs.")} onRetry={() => { void starred.refetch(); }} />
+      ) : !favorites && isSearch && searchError ? (
         <Message text={t("Couldn't load songs.")} onRetry={() => refetchSearch()} />
-      ) : isError ? (
+      ) : !favorites && isError ? (
         <Message text={t("Couldn't load songs.")} onRetry={() => refetch()} />
       ) : (
         <AnimatedBrowserList
@@ -409,7 +445,7 @@ export function SongsBrowser({ embedded, actionRef, searchOpen, downloaded }: Br
           // Remount the list when changing sort or view: otherwise FlatList
           // reuses rows and gets stuck with stale ones (numColumns can't be
           // hot-swapped either).
-          key={`${sort}-${layout}-${columns}`}
+          key={`${sort}-${layout}-${columns}-${filterKey}`}
           {...(grid
             ? {
                 numColumns: columns,
@@ -472,10 +508,10 @@ export function SongsBrowser({ embedded, actionRef, searchOpen, downloaded }: Br
           }}
           // Results are a cap, not a window: asking for more at the end would
           // bring the plain list back underneath them.
-          onEndReached={() => !isSearch && hasNextPage && fetchNextPage()}
+          onEndReached={() => !favorites && !isSearch && hasNextPage && fetchNextPage()}
           onEndReachedThreshold={0.5}
           ListFooterComponent={
-            !isSearch && isFetchingNextPage ? (
+            !favorites && !isSearch && isFetchingNextPage ? (
               <ActivityIndicator style={{ marginVertical: spacing.lg }} color={accent} />
             ) : null
           }
@@ -486,6 +522,8 @@ export function SongsBrowser({ embedded, actionRef, searchOpen, downloaded }: Br
                 title={t('No results')}
                 subtitle={t('No results for “{q}”', { q: query.trim() })}
               />
+            ) : favorites ? (
+              <EmptyState icon="heart-outline" title={downloaded ? t('No downloaded favorites') : t('No favorites yet')} />
             ) : sort === 'recent' || sort === 'frequent' ? (
               // These two only hold what has been played, so on a fresh account
               // they are empty and that is not the library being empty.

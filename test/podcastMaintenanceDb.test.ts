@@ -32,7 +32,9 @@ function harness(legacy = false) {
   }
   const args = (values: unknown[]) => values.length === 1 && Array.isArray(values[0]) ? values[0] : values;
   const imports: Record<string, unknown> = {
-    'expo-file-system/legacy': { documentDirectory: 'file:///sandbox/', makeDirectoryAsync: async () => {}, deleteAsync: async () => {} },
+    'expo-file-system/legacy': { documentDirectory: 'file:///sandbox/', makeDirectoryAsync: async () => {}, deleteAsync: async () => {},
+      getInfoAsync: async (uri: string) => ({ exists: handles.has(uri.replace(/^file:\/\//, '').replace(/podcasts\.db$/, '')), isDirectory: false }),
+    },
     '@/lib/localLibrary': { hashKey: (value: string) => value }, './homeShelfLimits': homeShelfLimits, './podcastMedia': {}, '@/api/netGate': {},
     'expo-sqlite': { openDatabaseAsync: async (_name: string, _options: unknown, path: string) => {
       const db = raw(path.split('/').filter(Boolean).at(-1));
@@ -56,7 +58,8 @@ function harness(legacy = false) {
   }).outputText, { exports, Date: { now: () => now }, setTimeout, clearTimeout, require(name: string) {
     assert.ok(Object.hasOwn(imports, name), name); return imports[name];
   } });
-  return { Db: exports, raw, time: () => now, setTime: (value: number) => { now = value; },
+  return { Db: exports, raw, hasDatabase: (scope: string) => handles.has(`/sandbox/podcasts/${scope}/`),
+    time: () => now, setTime: (value: number) => { now = value; },
     gate: (matches: (sql: string) => boolean, run: () => Promise<void>) => { gate = { matches, run }; },
     close: () => { for (const db of handles.values()) db.close(); } };
 }
@@ -66,6 +69,32 @@ const channel = (id = 'show') => ({ id, title: id, feedUrl: `https://feed.test/$
 const episode = (id = 'show/one', channelId = 'show') => ({ id, channelId, title: id,
   url: `https://audio.test/${id}.mp3`, duration: 300, descriptionHtml: '<p>' + 'episode notes '.repeat(200) + '</p>',
   chapters: [{ startSec: 30, title: 'Offline chapter' }], transcripts: [{ url: 'https://text.test/transcript.vtt', type: 'text/vtt' }] });
+
+test('legacy listening evidence looks up exact episode IDs with only profile-local records', async () => {
+  const h = harness();
+  try {
+    assert.equal((await h.Db.findPodcastEpisodeChannels('A', ['show/one'])).size, 0);
+    assert.equal(h.hasDatabase('A'), false, 'a music-only profile gets no new podcast database');
+    await h.Db.saveChannel('A', channel());
+    await h.Db.saveChannel('B', channel());
+    h.raw('A').exec(`INSERT INTO podcast_episodes(id,channel_id,data) VALUES
+      ('show/catalogue','show','{}'), ('show/ambiguous','show','{}'), ('not-a-podcast','show','{}');
+      INSERT INTO podcast_progress(episode_id,channel_id,position_sec,duration_sec,updated_at) VALUES
+      ('show/trimmed','show',10,30,1), ('show/ambiguous','other',10,30,1);
+      INSERT INTO podcast_downloads(episode_id,channel_id,file,downloaded_at) VALUES ('show/download','show','file:///saved.mp3',1);
+      INSERT INTO podcast_favorites(id,kind,channel_id,favorited_at) VALUES
+      ('show/star','episode','show',1), ('show/shop','channel','show',1)`);
+    h.raw('B').exec(`INSERT INTO podcast_episodes(id,channel_id,data) VALUES ('show/other-profile','show','{}')`);
+    await h.Db.closePodcastDb('A');
+    const wanted = ['show/catalogue', 'show/trimmed', 'show/catalogue', 'show/download', 'show/star', 'show/ambiguous',
+      'not-a-podcast', 'show/shop', 'show/other-profile', ...Array.from({ length: 260 }, (_, i) => `show/no-${i}`)];
+    const matched = await h.Db.findPodcastEpisodeChannels('A', wanted);
+    assert.deepEqual(plain(Array.from(matched).sort()), [
+      ['show/catalogue', 'show'], ['show/download', 'show'], ['show/star', 'show'], ['show/trimmed', 'show'],
+    ]);
+    assert.deepEqual(plain(Array.from(await h.Db.findPodcastEpisodeChannels('B', wanted))), [['show/other-profile', 'show']]);
+  } finally { h.close(); }
+});
 
 test('migration protects old downloads and grants legacy completed progress and previews a fresh grace period', async () => {
   const h = harness(true);

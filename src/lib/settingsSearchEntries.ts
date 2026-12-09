@@ -521,6 +521,54 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     ]
   },
   {
+    "id": "/settings/downloads#Repair missing artwork",
+    "route": "/settings/downloads",
+    "title": "Repair missing artwork",
+    "chinese": "补齐缺失封面",
+    "section": "Downloads & offline",
+    "breadcrumbs": [
+      "Downloads & storage",
+      "Downloads & offline"
+    ],
+    "aliases": [
+      "下载与存储",
+      "下载与离线"
+    ],
+    "anchor": "Repair missing artwork"
+  },
+  {
+    "id": "/settings/downloads#Refresh offline artwork",
+    "route": "/settings/downloads",
+    "title": "Refresh offline artwork",
+    "chinese": "刷新离线封面",
+    "section": "Downloads & offline",
+    "breadcrumbs": [
+      "Downloads & storage",
+      "Downloads & offline"
+    ],
+    "aliases": [
+      "下载与存储",
+      "下载与离线"
+    ],
+    "anchor": "Refresh offline artwork"
+  },
+  {
+    "id": "/settings/downloads#Checking artwork",
+    "route": "/settings/downloads",
+    "title": "Checking artwork",
+    "chinese": "正在检查封面",
+    "section": "Downloads & offline",
+    "breadcrumbs": [
+      "Downloads & storage",
+      "Downloads & offline"
+    ],
+    "aliases": [
+      "下载与存储",
+      "下载与离线"
+    ],
+    "anchor": "Checking artwork"
+  },
+  {
     "id": "/settings/downloads#Download quality",
     "route": "/settings/downloads",
     "title": "Download quality",
@@ -1882,6 +1930,22 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "anchor": "Ranking order"
   },
   {
+    "id": "/settings/listening-stats#Listening year in review",
+    "route": "/settings/listening-stats",
+    "title": "Listening year in review",
+    "chinese": "年度听歌回顾",
+    "section": "Listening statistics",
+    "breadcrumbs": [
+      "Library & metadata",
+      "Listening statistics"
+    ],
+    "aliases": [
+      "曲库与元数据",
+      "听歌统计"
+    ],
+    "anchor": "Listening year in review"
+  },
+  {
     "id": "/settings/listening-stats#All-time most played",
     "route": "/settings/listening-stats",
     "title": "All-time most played",
@@ -1970,6 +2034,69 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "收听状态"
     ],
     "anchor": "Separate listening sessions"
+  },
+  {
+    "id": "/settings/listening-year",
+    "route": "/settings/listening-year",
+    "title": "Listening year in review",
+    "chinese": "年度听歌回顾",
+    "section": "Listening year in review",
+    "breadcrumbs": [
+      "Library & metadata",
+      "Listening year in review"
+    ],
+    "aliases": [
+      "曲库与元数据",
+      "年度听歌回顾"
+    ]
+  },
+  {
+    "id": "/settings/listening-year#Year",
+    "route": "/settings/listening-year",
+    "title": "Year",
+    "chinese": "年份",
+    "section": "Listening year in review",
+    "breadcrumbs": [
+      "Library & metadata",
+      "Listening year in review"
+    ],
+    "aliases": [
+      "曲库与元数据",
+      "年度听歌回顾"
+    ],
+    "anchor": "Year"
+  },
+  {
+    "id": "/settings/listening-year#Share listening poster",
+    "route": "/settings/listening-year",
+    "title": "Share listening poster",
+    "chinese": "分享年度海报",
+    "section": "Listening year in review",
+    "breadcrumbs": [
+      "Library & metadata",
+      "Listening year in review"
+    ],
+    "aliases": [
+      "曲库与元数据",
+      "年度听歌回顾"
+    ],
+    "anchor": "Share listening poster"
+  },
+  {
+    "id": "/settings/listening-year#Retry",
+    "route": "/settings/listening-year",
+    "title": "Retry",
+    "chinese": "重试",
+    "section": "Listening year in review",
+    "breadcrumbs": [
+      "Library & metadata",
+      "Listening year in review"
+    ],
+    "aliases": [
+      "曲库与元数据",
+      "年度听歌回顾"
+    ],
+    "anchor": "Retry"
   },
   {
     "id": "/settings/local-customizations",

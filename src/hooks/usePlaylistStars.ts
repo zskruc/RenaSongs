@@ -22,6 +22,7 @@
  * request.
  */
 import { useQuery } from '@tanstack/react-query';
+import { useMemo } from 'react';
 
 import { listStarredPlaylistIds } from '@/api/navidrome';
 import { serverAtLeast, type SubsonicAuth } from '@/api/subsonic';
@@ -48,7 +49,7 @@ function canAsk(auth: SubsonicAuth | null, offline: boolean): boolean {
   return serverAtLeast(auth, PLAYLIST_STARS_SINCE.major, PLAYLIST_STARS_SINCE.minor) === true;
 }
 
-export function usePlaylistStars(): Set<string> | undefined {
+export function usePlaylistStars(visible = true): Set<string> | undefined {
   const auth = useAuthStore((s) => s.auth);
   const offline = useAuthStore((s) => s.offline);
   const enabled = canAsk(auth, offline);
@@ -71,8 +72,8 @@ export function usePlaylistStars(): Set<string> | undefined {
         return null;
       }
     },
-    enabled,
+    enabled: enabled && visible,
   });
 
-  return data ? new Set(data) : undefined;
+  return useMemo(() => enabled && data ? new Set(data) : undefined, [data, enabled]);
 }

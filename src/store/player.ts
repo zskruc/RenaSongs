@@ -368,10 +368,8 @@ function ensurePlayer(idx: number): AudioPlayer {
   p.addListener('streamMetadata', (info) => {
     if (activePlayer() === p) onStreamMetadata(info);
   });
-  // Equalizer: the native effect attaches to the audio session of THIS player.
-  // Since they are singletons (two alternating for crossfade), it's enough to
-  // do it on creation; the saved state is applied automatically.
-  useEqualizer.getState().attach(p.audioSessionId);
+  // Install the effect on both singleton outputs before preparing any media.
+  useEqualizer.getState().attach(p);
   players[idx] = p;
   syncPlaybackPowerPolicy();
   return p;
@@ -1140,7 +1138,7 @@ async function loadIndexSource(index: number, autoplay: boolean, recoveryTicket?
     await remoteLoadIndex(index, autoplay);
     return true;
   }
-  await ensureAudioMode();
+  await Promise.all([ensureAudioMode(), useEqualizer.getState().hydrate()]);
   // Loading waits, and a queue can be rewritten while it does: another tap,
   // the mix filling itself in, the shuffle being dealt again. Reading the song
   // before the wait and installing it after handed the player a song from the
@@ -1183,10 +1181,6 @@ async function loadIndexSource(index: number, autoplay: boolean, recoveryTicket?
   // The player may have just been created, so the reset above had nothing to
   // reach: this source starts at the beginning either way.
   setStreamOffset(fromOffset ? position : 0, p);
-  // Equalizer re-attachment: when creating the player the audio session may not
-  // be assigned yet. It's idempotent (native ignores duplicate sessions and id 0),
-  // so it's cheap to ensure it here.
-  useEqualizer.getState().attach(p.audioSessionId);
   try {
     // Replaced native sources can inherit playWhenReady from the old one.
     // Keep this source silent until its resume seek and ownership check finish.

@@ -436,6 +436,7 @@ export default function RootLayout() {
                 <Stack.Screen name="genres" />
                 <Stack.Screen name="genre/[name]" />
                 <Stack.Screen name="radio" />
+                <Stack.Screen name="artist-radio" />
                 <Stack.Screen name="favorites" />
                 <Stack.Screen name="favorites-add" />
                 <Stack.Screen name="history" />
@@ -457,6 +458,7 @@ export default function RootLayout() {
                 <Stack.Screen name="settings/cache" />
                 <Stack.Screen name="settings/library" />
                 <Stack.Screen name="settings/listening-stats" />
+                <Stack.Screen name="settings/listening-year" />
                 <Stack.Screen name="settings/smart-playlists" />
                 <Stack.Screen name="settings/duplicates" />
                 <Stack.Screen name="settings/playlist-exchange" />

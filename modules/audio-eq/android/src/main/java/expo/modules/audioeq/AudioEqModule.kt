@@ -2,6 +2,7 @@ package expo.modules.audioeq
 
 import android.content.Context
 import android.media.AudioManager
+import android.media.audiofx.AudioEffect
 import android.media.audiofx.Equalizer
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -34,25 +35,25 @@ class AudioEqModule : Module() {
   /** Gain per band in millibels; null means not set up yet, so flat. */
   private var levels: ShortArray? = null
 
-  /** Pours the current state onto one effect. */
-  private fun applyTo(eq: Equalizer) {
-    runCatching {
-      levels?.forEachIndexed { i, mb ->
-        if (i < eq.numberOfBands) eq.setBandLevel(i.toShort(), mb)
-      }
-      eq.enabled = enabled
+  private fun applyLevels(eq: Equalizer) {
+    val bandCount = eq.numberOfBands
+    levels?.forEachIndexed { i, mb ->
+      if (i < bandCount) eq.setBandLevel(i.toShort(), mb)
     }
   }
 
-  private fun applyAll() = effects.values.forEach(::applyTo)
-
   /** Creates a session's effect, unless it already had one. */
   private fun openEffect(sessionId: Int) {
-    if (sessionId == 0 || effects.containsKey(sessionId)) return
-    runCatching {
-      val eq = Equalizer(0, sessionId)
+    if (sessionId <= 0 || effects.containsKey(sessionId)) return
+    val eq = runCatching { Equalizer(0, sessionId) }.getOrNull() ?: return
+    val configured = runCatching {
+      applyLevels(eq)
+      eq.setEnabled(true) == AudioEffect.SUCCESS
+    }.getOrDefault(false)
+    if (configured) {
       effects[sessionId] = eq
-      applyTo(eq)
+    } else {
+      runCatching { eq.release() }
     }
   }
 
@@ -126,7 +127,7 @@ class AudioEqModule : Module() {
      * attaches it to whatever is playing then.
      */
     Function("attach") { sessionId: Int ->
-      if (sessionId == 0) return@Function
+      if (sessionId <= 0) return@Function
       sessions.add(sessionId)
       if (enabled) openEffect(sessionId)
     }
@@ -140,13 +141,12 @@ class AudioEqModule : Module() {
     Function("setEnabled") { on: Boolean ->
       enabled = on
       if (on) sessions.forEach(::openEffect) else closeEffects()
-      applyAll()
     }
 
     /** Sets every gain (in millibels), as when restoring what was saved. */
     Function("setBandLevels") { millibels: List<Int> ->
       levels = ShortArray(millibels.size) { millibels[it].toShort() }
-      applyAll()
+      effects.values.forEach { eq -> runCatching { applyLevels(eq) } }
     }
 
     /** Sets one band, which is a slider being moved. */

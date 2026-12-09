@@ -2690,6 +2690,11 @@ function mergeAlbums(perFolder: Subsonic.Album[][], type: Subsonic.AlbumListType
   return dedupeById(interleaved);
 }
 
+/** Uses the same release dates and metadata ordering for a complete favorite list. */
+export function orderAlbums(albums: Subsonic.Album[], type: Subsonic.AlbumListType): Subsonic.Album[] {
+  return mergeAlbums([albums], type);
+}
+
 /**
  * Serves a page of the merged list from multiple libraries. The full list
  * is cached for a while to avoid redoing the work on each page of the

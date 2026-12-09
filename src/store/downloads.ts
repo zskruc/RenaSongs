@@ -24,6 +24,7 @@ import {
   coverArtUrl,
   downloadUrl,
   getAlbum,
+  getSong,
   getLyrics,
   getLyricsBySongId,
   streamUrl,
@@ -371,7 +372,6 @@ async function keepTrackCovers(
     const art = await downloadTrackArt(auth, dir, cover);
     if (!art) continue;
     trackCovers[cover] = art.uri;
-    registerCover(cover, art.uri);
     if (!counted.has(art.uri)) bytes += art.bytes;
     added = true;
   }
@@ -381,11 +381,15 @@ async function keepTrackCovers(
     return uri && s.coverArt !== uri ? [{ ...s, coverArt: uri }] : [];
   });
   if (!added && rows.length === 0) return false;
-  await Db.addToCatalog(dir, {
-    songs: rows,
-    albums: added ? [{ ...existing, trackCovers, dlBytes: (existing.dlBytes ?? 0) + bytes }] : [],
+  const links = new Map(rows.map((s) => [s.id, s.coverArt!]));
+  const current = () => useAuthStore.getState().auth === auth && !useAuthStore.getState().offline;
+  return locked(async () => {
+    const applied = await Db.applyAlbumArtwork(dir, existing, {
+      coverUri: existing.coverUri, trackCovers, dlBytes: (existing.dlBytes ?? 0) + bytes,
+    }, links, current);
+    if (applied && current()) for (const [id, uri] of Object.entries(trackCovers)) registerCover(id, uri);
+    return applied;
   });
-  return true;
 }
 
 /**
@@ -447,6 +451,260 @@ async function sweepTrackCovers(): Promise<void> {
     // Tried again on the next start.
   } finally {
     sweepingTrackCovers = false;
+  }
+}
+
+export type OfflineArtworkMode = 'missing' | 'refresh';
+
+interface ArtworkProgress { done: number; total: number }
+interface ArtworkResult { updated: number; failed: number; stopped: boolean; wifiNeeded?: true }
+
+type SavedArtwork = { uri: string; bytes: number };
+let artworkRepairRunning = false;
+let artworkRepairEpoch = 0;
+let artworkRepairSequence = 0;
+
+/**
+ * Keep the previous cover readable until the new image is in the catalog.
+ * The new URI also tells the existing image cache to decode the new pixels.
+ */
+async function fetchReplacementArtwork(
+  auth: SubsonicAuth, dir: string, cover: string, previous: string | undefined, current: () => boolean,
+): Promise<SavedArtwork | 'unchanged' | undefined> {
+  const url = coverArtUrl(auth, cover, COVER.card);
+  if (!url || !current()) return;
+  const file = `${dir}covers/repair_${Date.now().toString(36)}_${++artworkRepairSequence}.jpg`;
+  const part = `${file}.part`;
+  try {
+    for (let attempt = 1; current() && attempt <= 2; attempt++) {
+      let retry = true;
+      try {
+        netTally('coverArt.view (download repair)');
+        const response = await FileSystem.downloadAsync(url, part, { headers: { 'Cache-Control': 'no-cache' } });
+        retry = worthRetrying(response.status) && !header(response.headers, 'retry-after');
+        if (!current()) return;
+        if (response.status === 200 && !isErrorBody(response.headers)) {
+          const info = await FileSystem.getInfoAsync(part, { md5: true });
+          if (!current() || !info.exists || info.isDirectory || !(info.size > 0)) return;
+          if (previous && info.md5) {
+            const old = await FileSystem.getInfoAsync(previous, { md5: true }).catch(() => null);
+            if (!current()) return;
+            if (old?.exists && !old.isDirectory && old.md5 === info.md5 && old.size === info.size) return 'unchanged';
+          }
+          await FileSystem.moveAsync({ from: part, to: file });
+          return { uri: file, bytes: info.size };
+        }
+      } catch {
+        // Retry a transient transport failure once, leaving the old image intact.
+      }
+      if (!retry || attempt === 2) return;
+      await new Promise<void>((resolve) => setTimeout(resolve, RETRY_PAUSE_MS));
+    }
+  } finally {
+    await FileSystem.deleteAsync(part, { idempotent: true }).catch(() => {});
+  }
+}
+
+function removeDownloadCover(uri: string | undefined): Promise<void> {
+  return uri ? FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {}) : Promise.resolve();
+}
+
+async function repairAlbumArtwork(
+  auth: SubsonicAuth,
+  dir: string,
+  album: DlAlbum,
+  mirroredTracks: readonly { id: string; cover: string }[],
+  mode: OfflineArtworkMode,
+  result: ArtworkResult,
+  current: () => boolean,
+) {
+  const coverDir = `${dir}covers/`;
+  const sizes = new Map<string, number>();
+  async function size(uri: string | undefined) {
+    if (!uri) return 0;
+    if (!sizes.has(uri)) sizes.set(uri, await fileSize(uri));
+    return sizes.get(uri) ?? 0;
+  }
+  const trackCovers = { ...album.trackCovers };
+  const albumMissing = (await size(album.coverUri)) === 0;
+  if (!current()) return;
+  // The catalog stores the offline album id in coverArt. The mirror and the
+  // live album response preserve its actual server artwork id.
+  const needsAlbum = mode === 'refresh' || albumMissing;
+  if (!needsAlbum && !mirroredTracks.length && Object.keys(trackCovers).length === 0) return;
+  const mirror = needsAlbum && mode === 'missing' ? await useLibraryMirror.getState().albumDetail(album.id) : undefined;
+  if (!current()) return;
+  const detail = needsAlbum && !mirror && !album.id.startsWith('dl-')
+    ? await getAlbum(auth, album.id).catch(() => undefined) : mirror;
+  if (!current()) return;
+  const rows = await Db.albumSongs(dir, album.id);
+  if (!current() || !rows.length) return;
+  const rowIds = new Set(rows.map((song) => song.id));
+  const albumCoverId = detail?.album.coverArt ?? album.id;
+  const ownCovers = new Map(mirroredTracks.filter((track) => rowIds.has(track.id)).map((track) => [track.id, track.cover]));
+  const useAlbumCover = new Set<string>();
+  for (const song of detail?.songs ?? []) {
+    if (!rowIds.has(song.id)) continue;
+    if (song.coverArt && song.coverArt !== albumCoverId) ownCovers.set(song.id, song.coverArt);
+    else if (mode === 'refresh') useAlbumCover.add(song.id);
+  }
+  const sourceByUri = new Map(Object.entries(trackCovers).map(([source, uri]) => [uri, source]));
+  for (const song of rows) {
+    if (useAlbumCover.has(song.id) || ownCovers.has(song.id) || !song.coverArt) continue;
+    const previous = sourceByUri.get(song.coverArt);
+    if (previous) ownCovers.set(song.id, previous);
+  }
+
+  const added: SavedArtwork[] = [];
+  const obsolete: string[] = [];
+  let coverUri = album.coverUri;
+  let applied = false;
+  async function update(id: string, old: string | undefined): Promise<string | undefined> {
+    const replacement = await fetchReplacementArtwork(auth, dir, id, old, current);
+    if (replacement && replacement !== 'unchanged') {
+      added.push(replacement);
+      sizes.set(replacement.uri, replacement.bytes);
+      return replacement.uri;
+    }
+    if (!replacement && current()) result.failed++;
+    return old;
+  }
+  try {
+    if (needsAlbum) {
+      const fallback = !detail ? await getSong(auth, rows[0].id).catch(() => null) : null;
+      if (!current()) return;
+      const source = fallback?.coverArt ?? fallback?.albumId ?? albumCoverId;
+      coverUri = await update(source, album.coverUri);
+      if (album.coverUri && album.coverUri !== coverUri) obsolete.push(album.coverUri);
+    }
+    for (const source of new Set([...Object.keys(trackCovers), ...ownCovers.values()])) {
+      if (!current()) return;
+      const old = trackCovers[source];
+      if (mode === 'missing' && await size(old) > 0) continue;
+      const uri = await update(source, old);
+      if (uri) trackCovers[source] = uri;
+      // Legacy track images are keyed by the server ID and could be shared by
+      // multiple albums. Repair images are unique to this catalog entry.
+      if (uri !== old && old?.startsWith(`${coverDir}repair_`)) obsolete.push(old);
+    }
+    if (!current()) return;
+    const songCovers = new Map<string, string>();
+    for (const row of rows) {
+      const cover = useAlbumCover.has(row.id) ? album.id : trackCovers[ownCovers.get(row.id) ?? ''];
+      if (cover && cover !== row.coverArt) songCovers.set(row.id, cover);
+    }
+    if (!added.length && !songCovers.size) return;
+    const uris = new Set([coverUri, ...Object.values(trackCovers)]);
+    let dlBytes = 0;
+    for (const uri of uris) dlBytes += await size(uri);
+    await locked(async () => {
+      applied = await Db.applyAlbumArtwork(dir, album, { coverUri, dlBytes, trackCovers }, songCovers, current);
+      if (!applied) return;
+      if (current()) {
+        replaceCover(album.id, coverUri);
+        for (const [id, uri] of Object.entries(trackCovers)) replaceCover(id, uri);
+      }
+      for (const uri of obsolete) {
+        if (!uris.has(uri) && uri.startsWith(coverDir)) await removeDownloadCover(uri);
+      }
+    });
+    if (applied) result.updated += added.length;
+    return applied;
+  } finally {
+    if (!applied) await Promise.all(added.map((art) => removeDownloadCover(art.uri)));
+  }
+}
+
+/** User-triggered and account-scoped. Only cover files and catalog cover fields are written. */
+export async function repairOfflineArtwork(
+  mode: OfflineArtworkMode, progress: (value: ArtworkProgress) => void,
+): Promise<ArtworkResult> {
+  const initial = useAuthStore.getState();
+  const result = { updated: 0, failed: 0, stopped: false };
+  if (artworkRepairRunning || !initial.auth || initial.offline) return { ...result, stopped: true };
+  const auth = initial.auth;
+  const epoch = artworkRepairEpoch;
+  const dir = serverDir(auth);
+  let ownerChanged = false;
+  const unsubscribe = useAuthStore.subscribe((state) => {
+    if (state.auth !== auth || state.offline) ownerChanged = true;
+  });
+  const current = () => {
+    const active = useAuthStore.getState();
+    return !ownerChanged && epoch === artworkRepairEpoch && active.auth === auth && !active.offline;
+  };
+  artworkRepairRunning = true;
+  let changed = false;
+  try {
+    if (useSettings.getState().downloadWifiOnly && await onMobileData()) return { ...result, wifiNeeded: true };
+    if (!current()) return { ...result, stopped: true };
+    const [albums, artistRows] = await Promise.all([Db.allAlbums(dir), Db.allArtists(dir)]);
+    if (!current()) return { ...result, stopped: true };
+    const artists = artistRows.filter((artist) => !!artist.serverId);
+    const total = albums.length + artists.length;
+    let done = 0;
+    progress({ done, total });
+    if (!total) return result;
+    await locked(async () => {
+      if (!current()) return;
+      const coverDir = `${dir}covers/`;
+      await FileSystem.makeDirectoryAsync(coverDir, { intermediates: true });
+      const leftovers = await FileSystem.readDirectoryAsync(coverDir).catch(() => []);
+      for (const file of leftovers) {
+        if (/^repair_[a-z0-9]+_[0-9]+\.jpg\.part$/.test(file)) await removeDownloadCover(coverDir + file);
+      }
+    });
+    if (!current()) return { ...result, stopped: true };
+    const byAlbum = new Map<string, { id: string; cover: string }[]>();
+    if (mode === 'missing') {
+      const files = Object.keys(useDownloads.getState().files);
+      for (const song of await useLibraryMirror.getState().ownCoverSongs(files)) {
+        const list = byAlbum.get(song.album) ?? [];
+        if (!byAlbum.has(song.album)) byAlbum.set(song.album, list);
+        list.push(song);
+      }
+    }
+    for (const album of albums) {
+      if (!current()) break;
+      try {
+        changed = await repairAlbumArtwork(auth, dir, album, byAlbum.get(album.id) ?? [], mode, result, current) || changed;
+      } catch {
+        if (current()) result.failed++;
+      }
+      progress({ done: ++done, total });
+    }
+    for (const artist of artists) {
+      if (!current()) break;
+      let replacement: SavedArtwork | 'unchanged' | undefined;
+      let applied = false;
+      try {
+        if (mode === 'refresh' || !artist.coverUri || await fileSize(artist.coverUri) === 0) {
+          replacement = await fetchReplacementArtwork(auth, dir, artist.serverId!, artist.coverUri, current);
+          if (replacement && replacement !== 'unchanged') {
+            const art = replacement;
+            await locked(async () => {
+              applied = await Db.applyArtistArtwork(dir, artist, art, current);
+              if (!applied) return;
+              if (current()) replaceCover(artist.id, art.uri);
+              if (artist.coverUri?.startsWith(`${dir}covers/`)) await removeDownloadCover(artist.coverUri);
+              result.updated++;
+              changed = true;
+            });
+          } else if (!replacement && current()) result.failed++;
+        }
+      } catch {
+        if (current()) result.failed++;
+      } finally {
+        if (!applied && replacement && replacement !== 'unchanged') await removeDownloadCover(replacement.uri);
+      }
+      progress({ done: ++done, total });
+    }
+    result.stopped = !current();
+    return result;
+  } finally {
+    unsubscribe();
+    artworkRepairRunning = false;
+    if (changed && activeServerDir() === dir) invalidate();
   }
 }
 
@@ -695,18 +953,24 @@ async function refreshCatalogAlbum(
   dir: string,
   album: Album,
 ): Promise<boolean> {
-  const [existing] = await Db.albumsByIds(dir, [album.id]);
-  if (!existing) return false;
-  await Db.addToCatalog(dir, {
-    albums: [
-      {
-        ...toLocalAlbum(album, existing.coverUri, existing.dlBytes, existing.trackCovers),
-        addedAt: existing.addedAt ?? Date.now(),
-      },
-    ],
+  const refreshed = await locked(async () => {
+    if (useAuthStore.getState().auth !== auth) return false;
+    const [existing] = await Db.albumsByIds(dir, [album.id]);
+    if (!existing || useAuthStore.getState().auth !== auth) return false;
+    await Db.addToCatalog(dir, {
+      albums: [
+        {
+          ...toLocalAlbum(album, existing.coverUri, existing.dlBytes, existing.trackCovers),
+          addedAt: existing.addedAt ?? Date.now(),
+        },
+      ],
+    });
+    return true;
   });
-  await saveAlbumArtist(auth, dir, album);
-  return true;
+  if (refreshed && useAuthStore.getState().auth === auth) {
+    await saveAlbumArtist(auth, dir, album, () => useAuthStore.getState().auth === auth);
+  }
+  return refreshed;
 }
 
 /**
@@ -724,17 +988,29 @@ async function refreshCatalogAlbum(
 async function saveAlbumArtist(auth: SubsonicAuth, dir: string, album: Album, current: () => boolean = () => true): Promise<void> {
   if (!current()) throw new DownloadInterrupted('Artist metadata interrupted');
   const key = normKey(album.artist || UNKNOWN_ARTIST);
-  const art = album.artistId ? await downloadArtistArt(auth, dir, key, album.artistId, current) : undefined;
+  const known = album.artistId ? await Db.artistByServerId(dir, album.artistId) : undefined;
   if (!current()) throw new DownloadInterrupted('Artist metadata interrupted');
-  await Db.saveArtists(dir, [
-    {
+  let art: SavedArtwork | undefined;
+  if (album.artistId) {
+    art = known?.id === key && known.coverUri
+      ? await downloadArt(auth, dir, known.coverUri, album.artistId, current)
+      : await downloadArtistArt(auth, dir, key, album.artistId, current);
+  }
+  await locked(async () => {
+    if (!current()) throw new DownloadInterrupted('Artist metadata interrupted');
+    const latest = album.artistId ? await Db.artistByServerId(dir, album.artistId) : undefined;
+    if (!current()) throw new DownloadInterrupted('Artist metadata interrupted');
+    // An artwork refresh may have published a different file while this
+    // album was fetching. Keep the newer file stored by that operation.
+    const publishArt = latest?.id === key && latest.coverUri !== known?.coverUri ? undefined : art;
+    await Db.saveArtists(dir, [{
       id: key,
       name: album.artist ?? '',
       serverId: album.artistId,
-      coverUri: art?.uri,
-      dlBytes: art?.bytes,
-    },
-  ]);
+      coverUri: publishArt?.uri,
+      dlBytes: publishArt?.bytes,
+    }]);
+  });
 }
 
 /** Synthesized album from a song (playlists with partially downloaded albums). */
@@ -880,8 +1156,8 @@ async function downloadArt(
   try {
     const existing = await FileSystem.getInfoAsync(file);
     if (!current()) return undefined;
-    if (existing.exists) {
-      return { uri: file, bytes: (existing as { size?: number }).size ?? 0 };
+    if (existing.exists && !existing.isDirectory && existing.size > 0) {
+      return { uri: file, bytes: existing.size };
     }
     await FileSystem.makeDirectoryAsync(`${dir}covers/`, { intermediates: true }).catch(() => {});
     if (!current()) return undefined;
@@ -1184,19 +1460,43 @@ export const useDownloads = create<DownloadsState>((set, get) => {
       }
       const work = (async () => {
         context.check();
-        const cover = await downloadCover(context.auth, dir, album, context.current); context.check();
+        const [old] = await Db.albumsByIds(dir, [album.id]);
+        context.check();
         const coverId = album.coverArt ?? album.id;
+        const cover = old?.coverUri
+          ? await downloadArt(context.auth, dir, old.coverUri, coverId, context.current)
+          : await downloadCover(context.auth, dir, album, context.current);
+        context.check();
         const own = new Set(pending.filter((track) => track.albumId === album.id && track.coverArt && track.coverArt !== coverId).map((track) => track.coverArt!));
-        const [old] = own.size ? await Db.albumsByIds(dir, [album.id]) : [];
-        context.check();
-        const trackCovers: Record<string, string> = { ...old?.trackCovers }; let artBytes = 0;
+        const downloadedTracks = new Map<string, SavedArtwork>();
         for (const id of own) {
-          context.check(); const art = await downloadTrackArt(context.auth, dir, id, context.current); context.check();
-          if (art) { trackArt.set(id, art.uri); trackCovers[id] = art.uri; registerCover(id, art.uri); artBytes += art.bytes; }
+          context.check();
+          const previous = old?.trackCovers?.[id];
+          const art = previous
+            ? await downloadArt(context.auth, dir, previous, id, context.current)
+            : await downloadTrackArt(context.auth, dir, id, context.current);
+          context.check();
+          if (art) downloadedTracks.set(id, art);
         }
-        context.check();
-        await Db.addToCatalog(dir, { albums: [toLocalAlbum(album, cover?.uri, (cover?.bytes ?? 0) + artBytes,
-          Object.keys(trackCovers).length ? trackCovers : undefined)] });
+        await locked(async () => {
+          context.check();
+          const [latest] = await Db.albumsByIds(dir, [album.id]);
+          const coverUri = latest?.coverUri ?? cover?.uri;
+          const trackCovers = { ...latest?.trackCovers };
+          const trackBytes = new Map<string, number>();
+          for (const [id, art] of downloadedTracks) {
+            const uri = trackCovers[id] ?? art.uri;
+            trackCovers[id] = uri;
+            trackArt.set(id, uri);
+            if (uri === art.uri) trackBytes.set(uri, art.bytes);
+          }
+          let artBytes = coverUri && coverUri === cover?.uri ? cover.bytes : coverUri ? await fileSize(coverUri) : 0;
+          for (const uri of new Set(Object.values(trackCovers))) artBytes += trackBytes.get(uri) ?? await fileSize(uri);
+          context.check();
+          await Db.addToCatalog(dir, { albums: [toLocalAlbum(album, coverUri, artBytes,
+            Object.keys(trackCovers).length ? trackCovers : undefined)] });
+          if (context.current()) for (const [id, uri] of Object.entries(trackCovers)) registerCover(id, uri);
+        });
         context.check();
         const key = normKey(album.artist || UNKNOWN_ARTIST);
         let artist = artistWork.get(key);
@@ -1625,6 +1925,7 @@ export const useDownloads = create<DownloadsState>((set, get) => {
 
     clearAll: async () => {
       protectionEpoch++;
+      artworkRepairEpoch++;
       set({ backgroundError: undefined });
       for (const group of groupRuns.values()) group.cancel();
       groupRuns.clear();

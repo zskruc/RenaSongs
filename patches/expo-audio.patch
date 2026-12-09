@@ -159,7 +159,7 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioModule.kt b/android/s
                releaseAudioFocus()
              }
            }
-@@ -376,6 +413,15 @@
+@@ -376,6 +413,30 @@
          player.id
        }
  
@@ -172,10 +172,25 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioModule.kt b/android/s
 +        }
 +      }
 +
++      // Media3 allocates the default session on its playback looper. An effect
++      // must be installed before prepare even when JS reads its initial 0.
++      Function("ensureAudioSessionId") { player: AudioPlayer ->
++        runOnMain {
++          val existing = player.ref.audioSessionId
++          if (existing > 0) {
++            existing
++          } else {
++            val reserved = audioManager.generateAudioSessionId()
++            if (reserved > 0) player.ref.setAudioSessionId(reserved)
++            reserved
++          }
++        }
++      }
++
        Property("isBuffering") { player ->
          runOnMain {
            player.ref.playbackState == Player.STATE_BUFFERING
-@@ -388,6 +434,16 @@
+@@ -388,6 +449,16 @@
          }
        }
  
@@ -192,7 +207,7 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioModule.kt b/android/s
        Property("isAudioSamplingSupported") { _ ->
          true
        }
-@@ -507,6 +563,33 @@
+@@ -507,6 +578,33 @@
          }
        }
  
@@ -226,7 +241,7 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioModule.kt b/android/s
        Function("setActiveForLockScreen") { ref: AudioPlayer, active: Boolean, metadata: Metadata?, options: AudioLockScreenOptions? ->
          runOnMain {
            ref.setActiveForLockScreen(active, metadata, options)
-@@ -519,12 +602,26 @@
+@@ -519,12 +617,26 @@
          }
        }
  
@@ -253,7 +268,7 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioModule.kt b/android/s
        Function("setAudioSamplingEnabled") { player: AudioPlayer, enabled: Boolean ->
          runOnMain {
            player.setSamplingEnabled(enabled)
-@@ -685,7 +782,16 @@
+@@ -685,7 +797,16 @@
            }
            playlist.loadInitialPlaylist()
            playlist.onPlaybackStateChange = { isPlaying ->
@@ -271,7 +286,7 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioModule.kt b/android/s
                releaseAudioFocus()
              }
            }
-@@ -860,13 +966,34 @@
+@@ -860,13 +981,34 @@
  
    private fun createMediaItem(source: AudioSource?): MediaSource? = source?.uri?.let { uriString ->
      val uri = uriString.toUri()
@@ -307,7 +322,7 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioModule.kt b/android/s
  
      val preloadedBytes = AudioPreloadManager.get(uriString)
      val factory: DataSource.Factory = if (preloadedBytes != null) {
-@@ -914,10 +1041,32 @@
+@@ -914,10 +1056,32 @@
      }
    }
  
@@ -341,7 +356,7 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioModule.kt b/android/s
    }
  
    private fun retrieveStreamType(uri: Uri): Int = Util.inferContentType(uri)
-@@ -931,7 +1080,7 @@
+@@ -931,7 +1095,7 @@
        CONTENT_TYPE_SS -> SsMediaSource.Factory(factory)
        CONTENT_TYPE_DASH -> DashMediaSource.Factory(factory)
        CONTENT_TYPE_HLS -> HlsMediaSource.Factory(factory)
@@ -1128,7 +1143,8 @@ diff --git a/android/src/main/java/expo/modules/audio/BaseAudioPlayer.kt b/andro
          this@BaseAudioPlayer.onLoadingChanged(isLoading)
        }
 diff --git a/android/src/main/java/expo/modules/audio/FragmentSeekingExtractor.kt b/android/src/main/java/expo/modules/audio/FragmentSeekingExtractor.kt
---- a/android/src/main/java/expo/modules/audio/FragmentSeekingExtractor.kt
+new file mode 100644
+--- /dev/null
 +++ b/android/src/main/java/expo/modules/audio/FragmentSeekingExtractor.kt
 @@ -0,0 +1,425 @@
 +package expo.modules.audio
@@ -1557,7 +1573,8 @@ diff --git a/android/src/main/java/expo/modules/audio/FragmentSeekingExtractor.k
 +  }
 +}
 diff --git a/android/src/main/java/expo/modules/audio/PlaybackPowerPolicy.kt b/android/src/main/java/expo/modules/audio/PlaybackPowerPolicy.kt
---- a/android/src/main/java/expo/modules/audio/PlaybackPowerPolicy.kt
+new file mode 100644
+--- /dev/null
 +++ b/android/src/main/java/expo/modules/audio/PlaybackPowerPolicy.kt
 @@ -0,0 +1,33 @@
 +package expo.modules.audio
@@ -1594,7 +1611,8 @@ diff --git a/android/src/main/java/expo/modules/audio/PlaybackPowerPolicy.kt b/a
 +  return scheme !in setOf("file", "asset", "android.resource", "rawresource", "data")
 +}
 diff --git a/android/src/main/java/expo/modules/audio/PlaybackRangePolicy.kt b/android/src/main/java/expo/modules/audio/PlaybackRangePolicy.kt
---- a/android/src/main/java/expo/modules/audio/PlaybackRangePolicy.kt
+new file mode 100644
+--- /dev/null
 +++ b/android/src/main/java/expo/modules/audio/PlaybackRangePolicy.kt
 @@ -0,0 +1,63 @@
 +package expo.modules.audio
@@ -2323,7 +2341,8 @@ diff --git a/android/src/main/java/expo/modules/audio/service/MetadataInjectingP
    }
  }
 diff --git a/android/src/main/java/expo/modules/audio/service/PreloadingBitmapLoader.kt b/android/src/main/java/expo/modules/audio/service/PreloadingBitmapLoader.kt
---- a/android/src/main/java/expo/modules/audio/service/PreloadingBitmapLoader.kt
+new file mode 100644
+--- /dev/null
 +++ b/android/src/main/java/expo/modules/audio/service/PreloadingBitmapLoader.kt
 @@ -0,0 +1,120 @@
 +package expo.modules.audio.service
@@ -2524,7 +2543,7 @@ diff --git a/build/AudioConstants.d.ts b/build/AudioConstants.d.ts
 diff --git a/build/AudioModule.types.d.ts b/build/AudioModule.types.d.ts
 --- a/build/AudioModule.types.d.ts
 +++ b/build/AudioModule.types.d.ts
-@@ -32,6 +32,11 @@
+@@ -32,6 +32,13 @@
       */
      id: string;
      /**
@@ -2532,11 +2551,13 @@ diff --git a/build/AudioModule.types.d.ts b/build/AudioModule.types.d.ts
 +     * effects (such as an equalizer) to this player's output. Android only.
 +     */
 +    audioSessionId: number;
++    /** Android only: reserve the output session before installing media. */
++    ensureAudioSessionId?(): number;
 +    /**
       * Boolean value indicating whether the player is currently playing.
       */
      playing: boolean;
-@@ -129,6 +134,18 @@
+@@ -129,6 +136,18 @@
       * @hidden
       */
      currentStatus: AudioStatus;
@@ -2555,7 +2576,7 @@ diff --git a/build/AudioModule.types.d.ts b/build/AudioModule.types.d.ts
      /**
       * Start playing audio.
       */
-@@ -142,6 +159,14 @@
+@@ -142,6 +161,14 @@
       */
      replace(source: AudioSource): void;
      /**
@@ -2570,7 +2591,7 @@ diff --git a/build/AudioModule.types.d.ts b/build/AudioModule.types.d.ts
       * Seeks the playback by the given number of seconds.
       * @param seconds The number of seconds to seek by.
       * @param toleranceMillisBefore The tolerance allowed before the requested seek time, in milliseconds. iOS only.
-@@ -183,7 +208,25 @@
+@@ -183,7 +210,25 @@
       * This will clear the lock screen's now playing info.
       */
      clearLockScreenControls(): void;
@@ -2596,7 +2617,7 @@ diff --git a/build/AudioModule.types.d.ts b/build/AudioModule.types.d.ts
       * Remove the player from memory to free up resources.
       */
      remove(): void;
-@@ -222,6 +265,29 @@
+@@ -222,6 +267,29 @@
      playbackStatusUpdate(status: AudioStatus): void;
      /** Fired when audio sampling is enabled and new sample data is available. */
      audioSampleUpdate(data: AudioSample): void;
@@ -2626,7 +2647,7 @@ diff --git a/build/AudioModule.types.d.ts b/build/AudioModule.types.d.ts
  };
  export declare class AudioRecorder extends SharedObject<RecordingEvents> {
      /**
-@@ -438,4 +504,4 @@
+@@ -438,4 +506,4 @@
       */
      destroy(): void;
  }
@@ -2634,7 +2655,8 @@ diff --git a/build/AudioModule.types.d.ts b/build/AudioModule.types.d.ts
 \ No newline at end of file
 +//# sourceMappingURL=AudioModule.types.d.ts.map
 diff --git a/ios/AnimatedArtwork.swift b/ios/AnimatedArtwork.swift
---- a/ios/AnimatedArtwork.swift
+new file mode 100644
+--- /dev/null
 +++ b/ios/AnimatedArtwork.swift
 @@ -0,0 +1,569 @@
 +import AVFoundation
@@ -3794,10 +3816,13 @@ diff --git a/src/Audio.types.ts b/src/Audio.types.ts
 diff --git a/src/AudioModule.types.ts b/src/AudioModule.types.ts
 --- a/src/AudioModule.types.ts
 +++ b/src/AudioModule.types.ts
-@@ -166,6 +166,20 @@
+@@ -166,6 +166,23 @@
     * @hidden
     */
    currentStatus: AudioStatus;
++
++  /** Android only: reserve the output session before installing media. */
++  ensureAudioSessionId?(): number;
 +
 +  /** Android only: requirements for background power use; omitted network
 +   * hints remain conservative. Events such as pause/seek/end remain immediate. */

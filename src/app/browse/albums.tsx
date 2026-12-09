@@ -8,7 +8,7 @@ import { GlassBackdrop, GlassPressable } from '@/components/glass';
 import Icon from '@/components/Icon';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Dimensions,
@@ -20,7 +20,7 @@ import {
 import { FlatList as GHFlatList } from 'react-native-gesture-handler';
 import Animated from 'react-native-reanimated';
 
-import { getAlbumList, searchAlbums, type Album, type AlbumListType } from '@/api/data';
+import { getAlbumList, orderAlbums, searchAlbums, type Album, type AlbumListType } from '@/api/data';
 import { AlbumCard } from '@/components/AlbumCard';
 import { AlbumCardsSkeleton } from '@/components/AlbumCardsSkeleton';
 import { AlbumRow } from '@/components/AlbumRow';
@@ -31,6 +31,9 @@ import { useT } from '@/i18n';
 import { useAuthStore } from '@/store/auth';
 import { guardDownloadedRead } from '@/lib/downloadedBrowse';
 import { useDownloadedBrowseRefresh } from '@/hooks/useDownloadedBrowseRefresh';
+import { useDownloadShelf } from '@/hooks/useDownloadShelf';
+import { useStarred } from '@/hooks/useFavoriteIds';
+import { normQ } from '@/lib/librarySort';
 import * as Local from '@/lib/localQueries';
 import { useSettings } from '@/store/settings';
 import { useAppleMusicStyle } from '@/hooks/useAppleMusicStyle';
@@ -97,7 +100,7 @@ export default function BrowseAlbumsScreen() {
   return <AlbumsBrowser />;
 }
 
-export function AlbumsBrowser({ embedded, actionRef, searchOpen, downloaded }: BrowserProps & { downloaded?: boolean }) {
+export function AlbumsBrowser({ embedded, actionRef, searchOpen, downloaded, favorites }: BrowserProps) {
   const appleMusic = useAppleMusicStyle();
   const dockScroll = useLiquidDockScrollHandler();
   // Repaints on a change of appearance or accent: a stack keeps this screen
@@ -129,7 +132,10 @@ export function AlbumsBrowser({ embedded, actionRef, searchOpen, downloaded }: B
   });
   const card = cardWidth(columns);
 
-  const profile = useDownloadedBrowseRefresh(downloaded);
+  const profile = useDownloadedBrowseRefresh(downloaded && !favorites);
+  const starred = useStarred(favorites === true);
+  const shelf = useDownloadShelf(!!downloaded && !!favorites);
+  const { onDevice } = shelf;
 
   const { data, isLoading, isError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } =
     useInfiniteQuery({
@@ -138,7 +144,7 @@ export function AlbumsBrowser({ embedded, actionRef, searchOpen, downloaded }: B
       initialPageParam: 0,
       getNextPageParam: (last, pages) =>
         last.length === PAGE ? pages.length * PAGE : undefined,
-      enabled: canFetch,
+      enabled: canFetch && !favorites,
       // «Recently played» changes with every listen: refreshes on returning to
       // the screen so it feels alive (other orders change little and keep the
       // global staleTime of 5 min).
@@ -171,7 +177,7 @@ export function AlbumsBrowser({ embedded, actionRef, searchOpen, downloaded }: B
   } = useQuery({
     queryKey: downloaded ? ['searchDownloadedAlbums', profile, debounced] : ['searchAlbums', debounced],
     queryFn: () => downloaded ? guardDownloadedRead(() => Local.searchAlbums(debounced, SEARCH_COUNT), profile) : searchAlbums(debounced, SEARCH_COUNT),
-    enabled: canFetch && debounced.length > 0,
+    enabled: canFetch && !favorites && debounced.length > 0,
   });
 
   function clearSearch() {
@@ -188,7 +194,16 @@ export function AlbumsBrowser({ embedded, actionRef, searchOpen, downloaded }: B
   // When searching, the search results rule: the typed text, not the debounce,
   // so the full list doesn't flash back for an instant between keystrokes.
   const isSearch = query.trim().length > 0;
-  const albums = isSearch ? (results ?? []) : (data?.pages.flat() ?? []);
+  const favoriteAlbums = useMemo(() => {
+    if (!favorites || !starred.data) return [];
+    const q = normQ(debounced);
+    return orderAlbums(starred.data.albums.filter((album) =>
+      (!downloaded || onDevice(album)) &&
+      (!q || normQ(album.name).includes(q) || normQ(album.artist ?? '').includes(q))), sort);
+  }, [favorites, starred.data, debounced, downloaded, onDevice, sort]);
+  const albums = favorites ? favoriteAlbums : isSearch ? (results ?? []) : (data?.pages.flat() ?? []);
+  const favoritesPending = starred.isLoading || !!downloaded && shelf.isDownloadLoading;
+  const favoritesError = starred.isError && !starred.data || !!downloaded && shelf.isError && !shelf.data;
   // While the debounce hasn't fired the query is still off, so it's not
   // "loading" but there are also no results: without this «No results» would
   // flash between keystrokes.
@@ -275,19 +290,21 @@ export function AlbumsBrowser({ embedded, actionRef, searchOpen, downloaded }: B
           options={SORTS}
           value={sort}
           onChange={setSort}
-          play={downloaded ? undefined : { source: t('Library'), href: '/browse/albums' }}
+          play={downloaded || favorites ? undefined : { source: t('Library'), href: '/browse/albums' }}
         />
       )}
 
-      {(isSearch ? searchPending : isLoading) ? (
+      {(favorites ? favoritesPending || debounced !== query.trim() : isSearch ? searchPending : isLoading) ? (
         grid ? (
           <AlbumCardsSkeleton width={card} count={8} />
         ) : (
           <AlbumRowsSkeleton />
         )
-      ) : isSearch && searchError ? (
+      ) : favorites && favoritesError ? (
+        <Message text={t("Couldn't load albums.")} onRetry={() => { void starred.refetch(); if (downloaded) void shelf.refetch(); }} />
+      ) : !favorites && isSearch && searchError ? (
         <Message text={t("Couldn't load albums.")} onRetry={() => refetchSearch()} />
-      ) : isError && !data ? (
+      ) : !favorites && isError && !data ? (
         <Message text={t("Couldn't load albums.")} onRetry={() => refetch()} />
       ) : (
         <AnimatedBrowserList
@@ -299,7 +316,7 @@ export function AlbumsBrowser({ embedded, actionRef, searchOpen, downloaded }: B
           // Remount the list when changing sort or layout: otherwise FlatList
           // reuses rows and gets stuck with stale ones (numColumns also doesn't
           // support hot-swapping).
-          key={`${sort}-${layout}-${columns}`}
+          key={`${sort}-${layout}-${columns}-${!!downloaded}-${!!favorites}`}
           keyExtractor={(item, i) => `${item.id}-${i}`}
           {...(grid
             ? { numColumns: columns, columnWrapperStyle: { gap: GAP }, contentContainerStyle: [styles.list, { paddingBottom: bottomPad }] }
@@ -311,10 +328,10 @@ export function AlbumsBrowser({ embedded, actionRef, searchOpen, downloaded }: B
           }
           // Results don't paginate: they're a cap, not a window. Requesting the
           // next page at the end would bring in the normal list instead.
-          onEndReached={() => !isSearch && hasNextPage && fetchNextPage()}
+          onEndReached={() => !favorites && !isSearch && hasNextPage && fetchNextPage()}
           onEndReachedThreshold={0.5}
           ListFooterComponent={
-            !isSearch && isFetchingNextPage ? (
+            !favorites && !isSearch && isFetchingNextPage ? (
               <ActivityIndicator style={{ marginVertical: spacing.lg }} color={colors.accent} />
             ) : null
           }
@@ -325,6 +342,8 @@ export function AlbumsBrowser({ embedded, actionRef, searchOpen, downloaded }: B
                 title={t('No results')}
                 subtitle={t('No results for “{q}”', { q: query.trim() })}
               />
+            ) : favorites ? (
+              <EmptyState icon="heart-outline" title={downloaded ? t('No downloaded favorites') : t('No favorites yet')} />
             ) : downloaded && sort !== 'frequent' && sort !== 'recent' ? (
               <EmptyState icon="download-outline" title={t('Nothing here is downloaded')} />
             ) : sort === 'frequent' || sort === 'recent' ? (

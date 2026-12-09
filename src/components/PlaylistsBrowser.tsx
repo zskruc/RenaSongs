@@ -64,7 +64,9 @@ const SORTS: { key: LibrarySort; label: string }[] = (
   Object.keys(SORT_LABELS) as LibrarySort[]
 ).map((key) => ({ key, label: SORT_LABELS[key] }));
 
-export function PlaylistsBrowser({ embedded, actionRef, searchOpen, downloaded }: BrowserProps) {
+export function PlaylistsBrowser({ embedded, actionRef, searchOpen, downloaded, favoriteIds }: BrowserProps & {
+  favoriteIds?: ReadonlySet<string>;
+}) {
   const downloadedState = useDownloadedPlaylistState();
   const complete = downloadedState.data;
   const dockScroll = useLiquidDockScrollHandler();
@@ -109,7 +111,8 @@ export function PlaylistsBrowser({ embedded, actionRef, searchOpen, downloaded }
   const shown = useMemo(() => {
     const q = normQ(query.trim());
     return sortItems(
-      (data ?? []).filter((p) => matches(q, p.name) && (!downloaded || complete?.has(p.id))),
+      (data ?? []).filter((p) => (!favoriteIds || favoriteIds.has(p.id))
+        && (!downloaded || complete?.has(p.id)) && matches(q, p.name)),
       sort,
       (p) => p.name,
       sort === 'recent'
@@ -118,7 +121,7 @@ export function PlaylistsBrowser({ embedded, actionRef, searchOpen, downloaded }
       // Code point so "+"-prefixed playlists pin to the top like on the server.
       byCodepoint,
     );
-  }, [data, query, sort, times, downloaded, complete]);
+  }, [data, query, sort, times, downloaded, complete, favoriteIds]);
 
   const body = isLoading || (downloaded && downloadedState.isPending) ? (
     <ActivityIndicator style={{ marginTop: spacing.xl }} color={colors.accent} />
@@ -127,7 +130,9 @@ export function PlaylistsBrowser({ embedded, actionRef, searchOpen, downloaded }
   ) : isError && !data ? (
     <Message text={t("Couldn't load playlists.")} onRetry={() => refetch()} />
   ) : shown.length === 0 ? (
-    <EmptyState icon="list-outline" title={query.trim() ? t('No results') : t('No playlists yet')} />
+    <EmptyState icon="list-outline" title={query.trim() ? t('No results') : favoriteIds
+      ? (downloaded ? t('No downloaded favorites') : t('No favorites yet'))
+      : downloaded ? t('Nothing here is downloaded') : t('No playlists yet')} />
   ) : (
     <Animated.FlatList
       onScroll={dockScroll}

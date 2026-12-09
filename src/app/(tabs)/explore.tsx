@@ -48,10 +48,10 @@ import { PlaylistsBrowser } from '@/components/PlaylistsBrowser';
 import { OfflineIndicator } from '@/components/OfflineIndicator';
 import { useAccent } from '@/hooks/useAccent';
 import { useAppleMusicStyle } from '@/hooks/useAppleMusicStyle';
+import { usePlaylistStars } from '@/hooks/usePlaylistStars';
 import { appleMusicStyles } from '@/theme/appleMusic';
 import { useT } from '@/i18n';
 import { useAuthStore } from '@/store/auth';
-import { anyDownloads, useDownloads } from '@/store/downloads';
 import { useSettings, type ExploreSectionKey, type ListLayout } from '@/store/settings';
 import { colors, fontSize, radius, spacing, themed, useTheme, tracking } from '@/theme';
 
@@ -82,13 +82,11 @@ export default function ExploreScreen() {
   const auth = useAuthStore((s) => s.auth);
   const offline = useAuthStore((s) => s.offline);
   const showFolderBrowser = useSettings((s) => s.showFolderBrowser);
-  const hasDownloads = useDownloads(anyDownloads);
   const order = useSettings((s) => s.exploreSections);
   const [section, setSection] = useState<Section>('albums');
   const [downloaded, setDownloaded] = useState(false);
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
   const filterEnabled = order.some((item) => item.key === 'downloaded' && item.enabled);
-  const canFilter = !!auth && !offline && hasDownloads && filterEnabled;
-  const filtering = canFilter && downloaded;
   /** Filled in by whichever section is on screen (see `BrowserProps`). */
   const sectionAction = useRef<() => void>(() => {});
   /**
@@ -135,9 +133,7 @@ export default function ExploreScreen() {
     }
   };
   // What the chips are: turned on, and something this profile can answer for.
-  const chips = order.filter((item) => item.enabled && (item.key === 'downloaded'
-    ? canFilter : available(item.key) && (!filtering || canDownloadFilter(item.key))));
-  const sections = chips.flatMap((item) => item.key === 'downloaded' ? [] : [item.key]);
+  const sections = order.flatMap(({ key, enabled }) => enabled && key !== 'downloaded' && available(key) ? [key] : []);
   /**
    * Going offline can take the section you were on with it, and so can turning
    * it off in the settings.
@@ -148,6 +144,12 @@ export default function ExploreScreen() {
    * nothing in it at all is worse than a tab showing a section somebody hid.
    */
   const current = sections.includes(section) ? section : (sections[0] ?? 'albums');
+  const playlistStars = usePlaylistStars(current === 'playlists');
+  const canFilter = filterEnabled && canDownloadFilter(current) && (current === 'podcasts' || !!auth);
+  const filtering = canFilter && downloaded;
+  const canFavorite = current === 'albums' || current === 'artists' || current === 'songs'
+    || current === 'podcasts' || (current === 'playlists' && !!playlistStars);
+  const favorites = canFavorite && favoritesOnly;
   const requestedIsAvailable = sections.some((key) => key === requestedSection);
   useEffect(() => {
     if (requestedSection && requestedIsAvailable) {
@@ -206,6 +208,18 @@ export default function ExploreScreen() {
   // the first time it is opened, so its first frame was drawn under the status
   // bar and jumped down right after (see "Your library").
   const insets = useSafeAreaInsets();
+  const filterPill = (key: string, label: string, icon: 'heart-outline' | 'arrow-down', active: boolean, onPress: () => void) => (
+    <GlassPressable key={key} tint={active ? accent : undefined} variant={active ? 'prominent' : 'regular'}
+      style={[styles.segment, styles.filterPill, active && { backgroundColor: accent }, appleMusic && {
+        minHeight: 38, justifyContent: 'center', borderRadius: 10,
+        backgroundColor: active ? colors.surfaceHighlight : 'transparent',
+      }]}
+      accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: active }} onPress={onPress}>
+      <Icon name={active ? 'checkmark' : icon} size={14} color={active && !appleMusic ? colors.onAccent : accent} />
+      <Text style={[styles.segmentText, active && styles.segmentTextActive,
+        appleMusic && { fontSize: 15, color: active ? accent : colors.textSecondary }]}>{label}</Text>
+    </GlassPressable>
+  );
 
   return (
     <View style={[styles.safe, { paddingTop: insets.top }]}>
@@ -256,24 +270,12 @@ export default function ExploreScreen() {
         style={styles.segments}
         contentContainerStyle={styles.segmentsContent}
       >
-        {chips.map(({ key }) => {
-          if (key === 'downloaded') return (
-            <GlassPressable key={key} tint={filtering ? accent : undefined} variant={filtering ? 'prominent' : 'regular'}
-              style={[styles.segment, styles.filterPill, filtering && { backgroundColor: accent }, appleMusic && {
-                minHeight: 38, justifyContent: 'center', borderRadius: 10,
-                backgroundColor: filtering ? colors.surfaceHighlight : 'transparent',
-              }]}
-              accessibilityRole="switch" accessibilityLabel={t('Only downloaded')}
-              accessibilityState={{ checked: filtering }} onPress={() => {
-                setSearchFor(null);
-                if (!filtering && !canDownloadFilter(current)) setSection('albums');
-                setDownloaded(!filtering);
-              }}>
-              <Icon name={filtering ? 'checkmark' : 'arrow-down'} size={14} color={filtering && !appleMusic ? colors.onAccent : accent} />
-              <Text style={[styles.segmentText, filtering && styles.segmentTextActive,
-                appleMusic && { fontSize: 15, color: filtering ? accent : colors.textSecondary }]}>{t('Downloaded')}</Text>
-            </GlassPressable>
-          );
+        {canFavorite ? filterPill('favorites', t('Only favorites'), 'heart-outline', favorites, () => setFavoritesOnly((value) => !value)) : null}
+        {order.map(({ key }) => {
+          if (key === 'downloaded') return canFilter
+            ? filterPill(key, t('Only downloaded'), 'arrow-down', filtering, () => setDownloaded((value) => !value))
+            : null;
+          if (!sections.includes(key)) return null;
           const active = key === current;
           return (
             <GlassPressable tint={active ? accent : undefined} variant={active ? 'prominent' : 'regular'}
@@ -307,19 +309,19 @@ export default function ExploreScreen() {
           once, which on a big library is what the app spent #50 undoing. */}
       <View style={styles.body}>
         {current === 'playlists' ? (
-          <PlaylistsBrowser key={String(filtering)} downloaded={filtering} embedded actionRef={sectionAction} searchOpen={searchOpen} />
+          <PlaylistsBrowser downloaded={filtering} favoriteIds={favorites ? playlistStars : undefined} embedded actionRef={sectionAction} searchOpen={searchOpen} />
         ) : current === 'albums' ? (
-          <AlbumsBrowser key={String(filtering)} downloaded={filtering} embedded actionRef={sectionAction} searchOpen={searchOpen} />
+          <AlbumsBrowser downloaded={filtering} favorites={favorites} embedded actionRef={sectionAction} searchOpen={searchOpen} />
         ) : current === 'artists' ? (
-          <ArtistsBrowser key={String(filtering)} downloaded={filtering} embedded actionRef={sectionAction} searchOpen={searchOpen} />
+          <ArtistsBrowser downloaded={filtering} favorites={favorites} embedded actionRef={sectionAction} searchOpen={searchOpen} />
         ) : current === 'songs' ? (
-          <SongsBrowser key={String(filtering)} downloaded={filtering} embedded actionRef={sectionAction} searchOpen={searchOpen} />
+          <SongsBrowser downloaded={filtering} favorites={favorites} embedded actionRef={sectionAction} searchOpen={searchOpen} />
         ) : current === 'genres' ? (
           <GenresBrowser embedded searchOpen={searchOpen} />
         ) : current === 'radio' ? (
           <RadioBrowser embedded actionRef={sectionAction} searchOpen={searchOpen} />
         ) : current === 'podcasts' ? (
-          <PodcastsBrowser embedded actionRef={sectionAction} searchOpen={searchOpen} />
+          <PodcastsBrowser downloaded={filtering} favorites={favorites} embedded actionRef={sectionAction} searchOpen={searchOpen} />
         ) : (
           <FoldersBrowser />
         )}

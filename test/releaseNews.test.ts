@@ -21,7 +21,9 @@ test('release screenshots stay inside the own repository and never reuse upstrea
 });
 
 test('unpublished APK notes are bound to this exact version and stay localized, not latest-release placeholders', () => {
-  assert.equal(bundledInstalledRelease('0.8.10.1-preview.2', 'zh-CN'), null);
+  assert.equal(bundledInstalledRelease('0.8.10.1-preview.4', 'zh-CN'), null);
+  assert.match(bundledInstalledRelease('0.8.10.1-preview.3', 'zh-CN')!.body, /播客统计/);
+  assert.match(bundledInstalledRelease('0.8.10.1-preview.2', 'zh-CN')!.body, /年度回顾/);
   const zh = bundledInstalledRelease('0.8.10.1-preview.1', 'zh-CN')!, en = bundledInstalledRelease('0.8.10.1-preview.1', 'en')!;
   assert.match(zh.body, /最近播放的歌曲/); assert.match(en.body, /on-device history/);
   assert.match(zh.pageUrl, /zskruc\/RenaSongs\/releases\/tag\/v0\.8\.10\.1-preview\.1$/);

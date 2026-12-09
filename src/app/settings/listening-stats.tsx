@@ -88,8 +88,12 @@ export default function ListeningStatsPage() {
         </Pressable> : null}
       </View> : null}
       <View style={styles.footer}>
-        {model.kind === 'music' ? <SettingsGroup><SettingRow icon="stats-chart-outline" label={t('All-time most played')}
-          description={t('Uses the existing server or local play counter.')} chevron onPress={() => { if (model.canAct()) router.push('/browse/songs?sort=frequent'); }} /></SettingsGroup> : null}
+        {model.kind === 'music' ? <SettingsGroup>
+          <SettingRow icon="calendar-outline" label={t('Listening year in review')} chevron
+            onPress={() => { if (model.canAct()) router.push('/settings/listening-year'); }} />
+          <SettingRow icon="stats-chart-outline" label={t('All-time most played')}
+            description={t('Uses the existing server or local play counter.')} chevron onPress={() => { if (model.canAct()) router.push('/browse/songs?sort=frequent'); }} />
+        </SettingsGroup> : null}
         <SettingsGroup title={t('Recording & privacy')}>
           <SwitchList options={[{ label: t('Record listening on this device'), description: t('Only actual advancing playback is counted. Seeking and buffering are excluded.'),
             value: model.recordingEnabled, disabled: model.recordingDisabled, onChange: model.toggleRecording }]} />

@@ -7,10 +7,13 @@ import ts from 'typescript';
 import type { Song } from '../src/api/subsonic';
 import { songContentKind } from '../src/lib/contentKind';
 import { listeningBars, listeningInsights, listeningRange } from '../src/lib/listeningMath';
+import * as artistRadio from '../src/lib/artistRadio';
 
 function harness() {
   const sqlite = new DatabaseSync(':memory:');
   const reads: string[] = [];
+  const podcastEpisodes = new Map<string, Map<string, string>>();
+  const podcastReads: { scope: string; ids: string[] }[] = [];
   let hold: (() => Promise<void>) | undefined;
   const values = (args: any[]) => args.length === 1 && Array.isArray(args[0]) ? args[0] : args;
   const adapter: any = {
@@ -19,7 +22,9 @@ function harness() {
     getFirstAsync: async (sql: string, ...args: any[]) => {
       reads.push(sql); const result = sqlite.prepare(sql).get(...values(args)); await hold?.(); return result;
     },
-    getAllAsync: async (sql: string, ...args: any[]) => { reads.push(sql); return sqlite.prepare(sql).all(...values(args)); },
+    getAllAsync: async (sql: string, ...args: any[]) => {
+      reads.push(sql); const result = sqlite.prepare(sql).all(...values(args)); await hold?.(); return result;
+    },
     withTransactionAsync: async (work: () => Promise<void>) => {
       sqlite.exec('BEGIN'); try { await work(); sqlite.exec('COMMIT'); } catch (error) { sqlite.exec('ROLLBACK'); throw error; }
     },
@@ -28,6 +33,12 @@ function harness() {
   const imports: Record<string, unknown> = {
     'expo-sqlite': { openDatabaseAsync: async () => adapter },
     './currentContentKind': { getSongContentKind: songContentKind }, './smartRules': { normalizeSmartRule: () => null },
+    './artistRadio': artistRadio,
+    './localLibrary': { hashKey: (profile: string) => `podcast:${profile}` },
+    './podcastDb': { findPodcastEpisodeChannels: async (scope: string, ids: readonly string[]) => {
+      podcastReads.push({ scope, ids: [...ids] });
+      return new Map([...(podcastEpisodes.get(scope) ?? [])].filter(([id]) => ids.includes(id)));
+    } },
   };
   const module: Record<string, any> = {};
   runInNewContext(ts.transpileModule(readFileSync(new URL('../src/lib/listeningDb.ts', import.meta.url), 'utf8'), {
@@ -36,10 +47,119 @@ function harness() {
   const credit = (song: Song, seconds: number, plays: number, day = '2026-11-11', profile = 'A') => {
     module.queueListeningCredit({ profile, day, song, seconds, plays, at: new Date(`${day}T12:00:00`).getTime() });
   };
-  return { module, sqlite, reads, credit, holdReads(fn?: () => Promise<void>) { hold = fn; } };
+  const legacyCredit = (song: Song, seconds: number, plays: number, day = '2026-11-11', profile = 'A') => {
+    sqlite.prepare('INSERT INTO listening_days VALUES(?,?,?,?,?,?,?)')
+      .run(profile, day, song.id, JSON.stringify(song), song.artist ?? '', seconds, plays);
+  };
+  const knowPodcastEpisode = (profile: string, id: string, channelId: string) => {
+    const scope = `podcast:${profile}`;
+    const episodes = podcastEpisodes.get(scope) ?? new Map<string, string>();
+    episodes.set(id, channelId);
+    podcastEpisodes.set(scope, episodes);
+  };
+  return { module, sqlite, reads, credit, legacyCredit, knowPodcastEpisode, podcastReads,
+    clearPodcastEvidence(profile: string) { podcastEpisodes.delete(`podcast:${profile}`); },
+    holdReads(fn?: () => Promise<void>) { hold = fn; },
+  };
 }
 const song = (id: string, patch: Partial<Song> = {}): Song => ({ id, title: id, artist: 'Artist', album: 'Album', ...patch });
 const plain = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
+
+test('artist radio seeds use local ranked music and snapshots stay within the owning profile', async () => {
+  const h = harness();
+  try {
+    h.credit(song('one', { artistId: 'a' }), 20, 1);
+    h.credit(song('recent', { artistId: 'a' }), 35, 1, '2026-11-13');
+    h.credit(song('b', { artistId: 'b' }), 40, 1);
+    h.credit(song('old'), 100, 1, '2026-07-01');
+    h.credit(song('podcast', { mediaKind: 'podcast' }), 1000, 1);
+    h.credit(song('other-account'), 1000, 1, '2026-11-11', 'B');
+    const seeds = await h.module.listeningRadioSeeds('A', '2026-09-01', '2026-12-01', () => true);
+    assert.deepEqual(plain(seeds).map((row: { song: Song }) => row.song.id), ['recent', 'b']);
+    await h.module.saveArtistRadio('A', 'id:a', [song('recent', { localUri: 'file:///private.flac' })], () => true);
+    await h.module.saveArtistRadio('B', 'id:a', [song('other-account')], () => true);
+    assert.equal((await h.module.readArtistRadio('A', 'id:a', () => true)).tracks[0].localUri, undefined);
+    await assert.rejects(h.module.saveArtistRadio('A', 'id:a', [song('old')], () => false), /Radio profile changed/);
+    await h.module.clearMusicToolsProfile('A');
+    assert.equal((await h.module.readArtistRadio('A', 'id:a', () => true)).tracks.length, 0);
+    assert.equal((await h.module.readArtistRadio('B', 'id:a', () => true)).tracks[0].id, 'other-account');
+  } finally { h.sqlite.close(); }
+});
+
+test('older RSS listening stays intact and is counted with newer podcast credits for the same day', async () => {
+  const h = harness();
+  const programme = '科技乱炖', channelId = '1q2w3e';
+  const episode = song(`${channelId}/legacy-guid`, { title: '从抖音到红果短剧', artist: programme, album: programme });
+  const catalogueOnly = song(`${channelId}/catalogued-guid`, { artist: programme, album: programme });
+  const marked = song('legacy-marked-episode', { artist: 'Older show', album: 'Older show', podcastChannelId: '7g5dq' });
+  const explicitlyMusic = song(`${channelId}/intentional-music`, { artist: programme, album: programme, mediaKind: 'music' });
+  const sameNameMusic = song(`${channelId}/other-recording`, { title: episode.title, artist: programme, album: programme });
+  try {
+    await h.module.listeningPreferences('A');
+    h.legacyCredit(episode, 600, 2);
+    h.legacyCredit(catalogueOnly, 25, 1);
+    h.legacyCredit(marked, 35, 1, '2020-11-11');
+    h.legacyCredit(explicitlyMusic, 60, 1);
+    h.legacyCredit(sameNameMusic, 45, 1);
+    h.legacyCredit(episode, 200, 1, '2026-11-11', 'B');
+    h.knowPodcastEpisode('A', episode.id, channelId);
+    h.knowPodcastEpisode('A', catalogueOnly.id, channelId);
+    h.knowPodcastEpisode('A', explicitlyMusic.id, channelId);
+    h.credit({ ...episode, mediaKind: 'podcast', podcastChannelId: channelId }, 150, 1);
+    await h.module.flushListeningCredits();
+    const source = h.sqlite.prepare('SELECT * FROM listening_days ORDER BY profile,day,song_id').all();
+
+    const music = await h.module.listeningReport('A', '2026-11-01', '2026-12-01');
+    assert.equal(music.seconds, 105);
+    assert.equal(music.plays, 2);
+    assert.equal(music.firstRecordedDay, '2026-11-11');
+    assert.deepEqual(plain(music.top).map((entry: { song: Song }) => entry.song.id), [explicitlyMusic.id, sameNameMusic.id]);
+    assert.equal(music.artistRanks[0].seconds, 105);
+    assert.equal(music.albumRanks[0].seconds, 105);
+    assert.equal((await h.module.listeningSummary('A', '2026-11-01', '2026-12-01')).seconds, 105);
+
+    const podcast = await h.module.listeningReport('A', '2026-11-01', '2026-12-01', 'podcast');
+    assert.equal(podcast.seconds, 775);
+    assert.equal(podcast.plays, 4);
+    assert.equal(podcast.songs, 2);
+    assert.equal(podcast.firstRecordedDay, '2020-11-11');
+    assert.equal(podcast.top[0].seconds, 750);
+    assert.equal(podcast.top[0].song.podcastChannelId, channelId);
+    assert.deepEqual(plain(podcast.days), [{ day: '2026-11-11', seconds: 775, plays: 4 }]);
+    assert.equal((await h.module.listeningSummary('A', '2026-11-01', '2026-12-01', 'podcast')).seconds, 775);
+    assert.deepEqual(h.sqlite.prepare('SELECT * FROM listening_days ORDER BY profile,day,song_id').all(), source);
+    assert.equal((await h.module.listeningReport('B', '2026-11-01', '2026-12-01')).seconds, 200);
+    assert.equal((await h.module.listeningReport('B', '2026-11-01', '2026-12-01', 'podcast')).seconds, 0);
+    assert.ok(h.podcastReads.some((read) => read.scope === 'podcast:A' && read.ids.includes(catalogueOnly.id)));
+
+    h.clearPodcastEvidence('A');
+    assert.equal((await h.module.listeningReport('A', '2026-11-01', '2026-12-01', 'podcast')).seconds, 775,
+      'known podcast identity survives removal from the episode catalogue');
+    await h.module.clearMusicToolsProfile('A');
+    h.legacyCredit(catalogueOnly, 123, 1);
+    assert.equal((await h.module.listeningSummary('A', '2026-11-01', '2026-12-01')).seconds, 123,
+      'clearing the account removes the derived identities with its listening history');
+    assert.equal((await h.module.listeningSummary('B', '2026-11-01', '2026-12-01')).seconds, 200);
+  } finally { h.sqlite.close(); }
+});
+
+test('confirmed legacy podcasts are removed before limiting artist radio seed rankings', async () => {
+  const h = harness();
+  try {
+    await h.module.listeningPreferences('A');
+    for (let index = 0; index < 10; index++) {
+      const channelId = `abc${index}d`, name = `Legacy podcast ${index}`;
+      const episode = song(`${channelId}/episode`, { artist: name, album: name });
+      h.legacyCredit(episode, 500 + index, 3);
+      h.knowPodcastEpisode('A', episode.id, channelId);
+    }
+    h.credit(song('music', { artist: 'Radio seed', artistId: 'real-artist' }), 61, 2);
+    const seeds = await h.module.listeningRadioSeeds('A', '2026-09-01', '2026-12-01', () => true);
+    assert.deepEqual(plain(seeds).map((seed: { song: Song }) => seed.song.id), ['music']);
+    assert.equal((await h.module.listeningReport('A', '2026-11-01', '2026-12-01')).artistCount, 1);
+    assert.equal((await h.module.listeningReport('A', '2026-11-01', '2026-12-01', 'podcast')).songs, 10);
+  } finally { h.sqlite.close(); }
+});
 
 test('full-range counts and seconds/plays ranking are computed before bounded result limits', async () => {
   const h = harness();

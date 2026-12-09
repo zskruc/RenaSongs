@@ -34,7 +34,7 @@ const categoryRoutes = {
   'Player & lyrics': ['player', 'customize-player', 'player-buttons', 'lyrics', 'lyrics-tools', 'lyric-fonts', 'lyric-sources'],
   'Podcasts & long audio': ['longform', 'audiobooks', 'long-audio', 'chapters', 'listening-tools'],
   'Appearance & layout': ['personalization', 'page-layouts', 'home-layout', 'interface', 'theme', 'glass', 'font', 'language', 'discovery-layout', 'home-title', 'home-buttons', 'home-sections', 'home-chips', 'quick-grid', 'greeting', 'home-widgets', 'navigation-bar', 'explore-sections', 'library-chips', 'song-lists'],
-  'Library & metadata': ['music-tools', 'library', 'music-search', 'listening-stats', 'smart-playlists', 'duplicates', 'local-customizations'],
+  'Library & metadata': ['music-tools', 'library', 'music-search', 'listening-stats', 'listening-year', 'smart-playlists', 'duplicates', 'local-customizations'],
   'Downloads & storage': ['storage', 'downloads', 'download-manager', 'cache', 'media-cache', 'podcast-storage'],
   'Backup & transfer': ['data-tools', 'personal-backup', 'preferences-file', 'playlist-recovery', 'playlist-exchange', 'pending-marks', 'recently-deleted', 'wifi-transfer'],
   'About & diagnostics': ['about', 'diagnostics', 'whats-new'],

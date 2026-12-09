@@ -35,6 +35,7 @@ import { themed } from '@/theme';
  */
 export interface BrowserProps {
   downloaded?: boolean;
+  favorites?: boolean;
   embedded?: boolean;
   actionRef?: MutableRefObject<() => void>;
   searchOpen?: boolean;

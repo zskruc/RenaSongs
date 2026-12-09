@@ -6,7 +6,7 @@ import * as React from 'react';
 import ts from 'typescript';
 
 /** Execute the actual browser toolbar JSX, with no native browser/list mocks. */
-function toolbar(file: string, downloaded: boolean) {
+function toolbar(file: string, downloaded: boolean, favorites = false) {
   const source = readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
   const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   let node: ts.JsxSelfClosingElement | undefined;
@@ -18,7 +18,7 @@ function toolbar(file: string, downloaded: boolean) {
   const exports: Record<string, any> = {};
   runInNewContext(ts.transpileModule(`exports.result = (${node.getText(ast)});`, {
     fileName: 'toolbar.tsx', compilerOptions: { jsx: ts.JsxEmit.React, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  }).outputText, { exports, React, BrowseToolbar: 'BrowseToolbar', downloaded,
+  }).outputText, { exports, React, BrowseToolbar: 'BrowseToolbar', downloaded, favorites,
     SORTS: [{ key: 'recent', label: 'Recent' }], SORT_LABEL: { recent: 'Recent' }, sorts: ['recent'],
     sort: 'recent', setSort: () => {}, setSelectedIds: () => {}, t: (key: string) => key });
   return exports.result.props;
@@ -37,5 +37,11 @@ test('Downloaded albums also hides the server-library play target; artists and p
   for (const downloaded of [false, true]) {
     assert.equal(toolbar('app/browse/artists.tsx', downloaded).play, undefined);
     assert.equal(toolbar('components/PlaylistsBrowser.tsx', downloaded).play, undefined);
+  }
+});
+
+test('Favorite filters do not leave the toolbar pointing to the unfiltered library queue', () => {
+  for (const file of ['app/browse/albums.tsx', 'app/browse/songs.tsx']) {
+    for (const downloaded of [false, true]) assert.equal(toolbar(file, downloaded, true).play, undefined);
   }
 });

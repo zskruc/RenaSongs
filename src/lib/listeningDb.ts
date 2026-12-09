@@ -5,6 +5,44 @@ import type { ListeningCredit } from './listeningMath';
 import { normalizeSmartRule, type SmartRule } from './smartRules';
 import { getSongContentKind } from './currentContentKind';
 import type { ListeningContentKind } from './contentKind';
+import { artistRadioKey, artistRadioTracks, ARTIST_RADIO_LIMIT, type ArtistRadioSeed } from './artistRadio';
+import { hashKey } from './localLibrary';
+import { findPodcastEpisodeChannels } from './podcastDb';
+
+// The old RSS queue wrote the show as both artist and album, omitted catalogue
+// IDs and used "<feed hash>/<episode key>". This only selects candidates: an
+// exact episode identity from this profile is still required to classify one.
+const legacyPodcastCandidate = `INSTR(m.song_id,'/') BETWEEN 2 AND 8
+  AND LENGTH(m.song_id)>INSTR(m.song_id,'/')
+  AND SUBSTR(m.song_id,1,INSTR(m.song_id,'/')-1) NOT GLOB '*[^a-z0-9]*'
+  AND CASE WHEN json_valid(m.song) THEN
+    json_extract(m.song,'$.id')=m.song_id
+    AND json_extract(m.song,'$.mediaKind') IS NULL
+    AND NULLIF(json_extract(m.song,'$.artistId'),'') IS NULL
+    AND NULLIF(json_extract(m.song,'$.albumId'),'') IS NULL
+    AND m.artist<>'' AND json_extract(m.song,'$.album')=m.artist
+  ELSE 0 END`;
+
+const classifiedListeningDays = `
+  CREATE VIEW IF NOT EXISTS listening_classified_days AS
+  WITH legacy AS (
+    SELECT m.*, CASE WHEN json_valid(m.song) THEN
+      CASE WHEN json_extract(m.song,'$.mediaKind') IS NULL AND json_extract(m.song,'$.id')=m.song_id
+        AND json_type(m.song,'$.podcastChannelId')='text'
+        THEN COALESCE(NULLIF(TRIM(json_extract(m.song,'$.podcastChannelId')),''),p.channel_id)
+        ELSE p.channel_id END
+      ELSE NULL END episode_channel
+    FROM listening_days m
+      LEFT JOIN listening_podcast_identity p ON p.profile=m.profile AND p.song_id=m.song_id
+        AND (${legacyPodcastCandidate})
+  )
+  SELECT profile,CASE WHEN episode_channel IS NULL THEN 'music' ELSE 'podcast' END kind,day,song_id,
+    CASE WHEN episode_channel IS NULL THEN song
+      ELSE json_set(song,'$.mediaKind','podcast','$.podcastChannelId',episode_channel) END song,
+    artist,seconds,plays
+  FROM legacy
+  UNION ALL
+  SELECT profile,kind,day,song_id,song,artist,seconds,plays FROM listening_spoken_days;`;
 
 let opening: Promise<SQLite.SQLiteDatabase> | undefined;
 async function database() {
@@ -13,6 +51,9 @@ async function database() {
       CREATE TABLE IF NOT EXISTS listening_meta(profile TEXT PRIMARY KEY NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, started_at INTEGER);
       CREATE TABLE IF NOT EXISTS listening_days(profile TEXT NOT NULL, day TEXT NOT NULL, song_id TEXT NOT NULL, song TEXT NOT NULL, artist TEXT NOT NULL, seconds REAL NOT NULL, plays INTEGER NOT NULL, PRIMARY KEY(profile,day,song_id));
       CREATE TABLE IF NOT EXISTS listening_spoken_days(profile TEXT NOT NULL,kind TEXT NOT NULL,day TEXT NOT NULL,song_id TEXT NOT NULL,song TEXT NOT NULL,artist TEXT NOT NULL,seconds REAL NOT NULL,plays INTEGER NOT NULL,PRIMARY KEY(profile,kind,day,song_id));
+      CREATE TABLE IF NOT EXISTS listening_podcast_identity(profile TEXT NOT NULL,song_id TEXT NOT NULL,channel_id TEXT NOT NULL,PRIMARY KEY(profile,song_id));
+      ${classifiedListeningDays}
+      CREATE TABLE IF NOT EXISTS artist_radios(profile TEXT NOT NULL, radio_key TEXT NOT NULL, tracks TEXT NOT NULL, refreshed_at INTEGER NOT NULL, PRIMARY KEY(profile,radio_key));
       CREATE TABLE IF NOT EXISTS smart_rules(profile TEXT NOT NULL,id TEXT NOT NULL,data TEXT NOT NULL,PRIMARY KEY(profile,id));`);
     return db;
   }).catch((error) => { opening = undefined; throw error; });
@@ -29,6 +70,44 @@ function safeSong(song: Song): Song {
   return { id: song.id, title: song.title, artist: song.artist, album: song.album,
     albumId: song.albumId, artistId: song.artistId, coverArt: song.coverArt && !/:\/\//.test(song.coverArt) ? song.coverArt : undefined,
     duration: song.duration, year: song.year, mediaKind: song.mediaKind, podcastChannelId: song.podcastChannelId };
+}
+
+/** Record an exact identity without rewriting old playback credits or the
+ * backup. Retain verified classifications when the podcast cache is cleared. */
+async function resolveLegacyPodcastIdentities(
+  db: SQLite.SQLiteDatabase, profile: string, check: () => void,
+): Promise<void> {
+  const batchSize = 256;
+  let next = '';
+  while (true) {
+    check();
+    const rows = await db.getAllAsync<{ song_id: string }>(`
+      SELECT DISTINCT m.song_id FROM listening_days m WHERE m.profile=? AND m.song_id>?
+        AND (${legacyPodcastCandidate})
+        AND NOT EXISTS (SELECT 1 FROM listening_podcast_identity p WHERE p.profile=m.profile AND p.song_id=m.song_id)
+      ORDER BY m.song_id LIMIT ?`, profile, next, batchSize);
+    check();
+    if (!rows.length) return;
+    const ids = rows.map(({ song_id }) => song_id);
+    const matches = await findPodcastEpisodeChannels(hashKey(profile), ids).catch(() => new Map<string, string>());
+    check();
+    const proven = ids.flatMap((id) => {
+      const channelId = matches.get(id);
+      return channelId && id.startsWith(`${channelId}/`) ? [{ id, channelId }] : [];
+    });
+    if (proven.length) {
+      await db.withExclusiveTransactionAsync(async (tx) => {
+        check();
+        await tx.runAsync(`
+          INSERT OR IGNORE INTO listening_podcast_identity(profile,song_id,channel_id)
+          SELECT ?,json_extract(value,'$.id'),json_extract(value,'$.channelId') FROM json_each(?)`,
+        profile, JSON.stringify(proven));
+        check();
+      });
+    }
+    if (rows.length < batchSize) return;
+    next = ids[ids.length - 1];
+  }
 }
 
 export async function listeningPreferences(profile: string): Promise<{ enabled: boolean; startedAt?: number }> {
@@ -108,6 +187,8 @@ export function clearMusicToolsProfile(profile: string): Promise<void> {
     await db.withTransactionAsync(async () => {
       await db.runAsync('DELETE FROM listening_days WHERE profile=?', profile);
       await db.runAsync('DELETE FROM listening_spoken_days WHERE profile=?', profile);
+      await db.runAsync('DELETE FROM listening_podcast_identity WHERE profile=?', profile);
+      await db.runAsync('DELETE FROM artist_radios WHERE profile=?', profile);
       await db.runAsync('DELETE FROM listening_meta WHERE profile=?', profile);
       await db.runAsync('DELETE FROM smart_rules WHERE profile=?', profile);
     });
@@ -121,15 +202,22 @@ export interface ListeningSummary {
   artists: { name: string; seconds: number }[];
 }
 export async function listeningSummary(profile: string, from: string, until: string, kind: ListeningContentKind = 'music'): Promise<ListeningSummary> {
+  const version = profileVersions.get(profile) ?? 0;
+  const check = () => {
+    if (version !== (profileVersions.get(profile) ?? 0)) throw new Error('Listening profile changed');
+  };
   await flushListeningCredits();
   return serialized(async () => {
-  const db = await database(), args: (string | number)[] = [profile, from, until];
-  const spoken = kind === 'podcast' || kind === 'audiobook', table = spoken ? 'listening_spoken_days' : 'listening_days';
-  const where = 'profile=? AND day>=? AND day<?' + (spoken ? ' AND kind=?' : ''); if (spoken) args.push(kind);
+  check();
+  const db = await database(), args = [profile, kind, from, until];
+  if (kind !== 'audiobook') await resolveLegacyPodcastIdentities(db, profile, check);
+  const table = 'listening_classified_days';
+  const where = 'profile=? AND kind=? AND day>=? AND day<?';
   const total = await db.getFirstAsync<{ seconds: number; plays: number; songs: number }>(`SELECT COALESCE(SUM(seconds),0) seconds,COALESCE(SUM(plays),0) plays,COUNT(DISTINCT song_id) songs FROM ${table} WHERE ${where}`, args);
   const days = await db.getAllAsync<{ day: string; seconds: number }>(`SELECT day,SUM(seconds) seconds FROM ${table} WHERE ${where} GROUP BY day ORDER BY day`, args);
   const top = await db.getAllAsync<{ song: string; seconds: number; plays: number }>(`SELECT song,SUM(seconds) seconds,SUM(plays) plays FROM ${table} WHERE ${where} GROUP BY song_id ORDER BY seconds DESC LIMIT 30`, args);
   const artists = await db.getAllAsync<{ name: string; seconds: number }>(`SELECT artist name,SUM(seconds) seconds FROM ${table} WHERE ${where} GROUP BY artist ORDER BY seconds DESC LIMIT 10`, args);
+  check();
   return { seconds: total?.seconds ?? 0, plays: total?.plays ?? 0, songs: total?.songs ?? 0, days,
     top: top.flatMap((row) => { try { return [{ ...row, song: JSON.parse(row.song) as Song }]; } catch { return []; } }), artists };
   });
@@ -172,6 +260,80 @@ function reportSong(raw: string, id: string): Song | undefined {
   } catch { return; }
 }
 
+/** Rank the previous 90 days in SQLite and keep only one song per artist. */
+export async function listeningRadioSeeds(profile: string, from: string, until: string, current: () => boolean): Promise<ArtistRadioSeed[]> {
+  const version = profileVersions.get(profile) ?? 0;
+  const check = () => {
+    if (!current() || version !== (profileVersions.get(profile) ?? 0)) throw new Error('Listening profile changed');
+  };
+  check();
+  await flushListeningCredits();
+  check();
+  return serialized(async () => {
+    check();
+    const db = await database();
+    await resolveLegacyPodcastIdentities(db, profile, check);
+    const rows = await db.getAllAsync<{ artistId: string | null; artist: string; song: string; songId: string }>(`
+      WITH music AS (
+        SELECT day,song_id,song,TRIM(artist) artist,seconds,plays,
+          CASE WHEN json_valid(song) THEN CASE WHEN json_type(song,'$.artistId')='text'
+            THEN NULLIF(TRIM(json_extract(song,'$.artistId')),'') END END artistId
+        FROM listening_classified_days WHERE profile=? AND kind='music' AND day>=? AND day<? AND (seconds>0 OR plays>0)
+      )
+      SELECT artistId,artist,song,song_id songId,MAX(day) latest FROM music WHERE artist<>'' AND json_valid(song)
+      GROUP BY CASE WHEN artistId IS NOT NULL THEN 'id:'||artistId ELSE 'name:'||LOWER(artist) END
+      ORDER BY SUM(seconds) DESC, SUM(plays) DESC, latest DESC LIMIT ?`, profile, from, until, ARTIST_RADIO_LIMIT);
+    check();
+    const items = new Map<string, ArtistRadioSeed>();
+    for (const row of rows) {
+      const song = reportSong(row.song, row.songId);
+      const key = artistRadioKey(row.artist, row.artistId ?? undefined);
+      if (song && !items.has(key)) items.set(key, { key, name: row.artist, artistId: row.artistId ?? undefined, song });
+    }
+    return [...items.values()];
+  });
+}
+
+export async function readArtistRadio(profile: string, key: string, current: () => boolean): Promise<{ tracks: Song[]; refreshedAt: number }> {
+  return serialized(async () => {
+    if (!current()) throw new Error('Radio profile changed');
+    const db = await database();
+    const row = await db.getFirstAsync<{ tracks: string; refreshed_at: number }>(
+      'SELECT tracks,refreshed_at FROM artist_radios WHERE profile=? AND radio_key=?', profile, key,
+    );
+    if (!current()) throw new Error('Radio profile changed');
+    if (row) {
+      try {
+        const saved: unknown = JSON.parse(row.tracks);
+        if (Array.isArray(saved)) return { tracks: artistRadioTracks(saved, []), refreshedAt: row.refreshed_at };
+      } catch { /* Rebuild an unreadable snapshot. */ }
+    }
+    return { tracks: [], refreshedAt: 0 };
+  });
+}
+
+export function saveArtistRadio(profile: string, key: string, tracks: Song[], current: () => boolean): Promise<void> {
+  const version = profileVersions.get(profile) ?? 0;
+  const snapshot = artistRadioTracks(tracks, []);
+  const check = () => {
+    if (!current() || version !== (profileVersions.get(profile) ?? 0)) throw new Error('Radio profile changed');
+  };
+  return serialized(async () => {
+    check();
+    const db = await database();
+    await db.withExclusiveTransactionAsync(async (tx) => {
+      check();
+      await tx.runAsync(`INSERT INTO artist_radios(profile,radio_key,tracks,refreshed_at) VALUES(?,?,?,?)
+        ON CONFLICT(profile,radio_key) DO UPDATE SET tracks=excluded.tracks,refreshed_at=excluded.refreshed_at`,
+      profile, key, JSON.stringify(snapshot), Date.now());
+      await tx.runAsync(`DELETE FROM artist_radios WHERE profile=? AND radio_key NOT IN (
+        SELECT radio_key FROM artist_radios WHERE profile=? ORDER BY refreshed_at DESC,radio_key LIMIT ?
+      )`, profile, profile, ARTIST_RADIO_LIMIT * 3);
+      check();
+    });
+  });
+}
+
 /** A detailed report is opt-in. Widgets keep using the inexpensive summary.
  * All ranking and distinct counts run in native SQLite before the bounded
  * result reaches JS; no library scan or per-item metadata request is needed. */
@@ -186,15 +348,14 @@ export async function listeningReport(
   check(); await flushListeningCredits(); check();
   return serialized(async () => {
     check(); const db = await database(); check();
-    const spoken = kind === 'podcast' || kind === 'audiobook';
-    const table = spoken ? 'listening_spoken_days' : 'listening_days';
-    const args: (string | number)[] = [profile, from, until];
-    const where = 'profile=? AND day>=? AND day<?' + (spoken ? ' AND kind=?' : '');
-    if (spoken) args.push(kind);
+    if (kind !== 'audiobook') await resolveLegacyPodcastIdentities(db, profile, check);
+    const table = 'listening_classified_days';
+    const args = [profile, kind, from, until];
+    const where = 'profile=? AND kind=? AND day>=? AND day<?';
     const firstDay = await db.getFirstAsync<{ day: string | null }>(
-      `SELECT MIN(day) day FROM ${table} WHERE profile=?${spoken ? ' AND kind=?' : ''}
+      `SELECT MIN(day) day FROM ${table} WHERE profile=? AND kind=?
         AND (seconds>0 OR plays>0) AND day GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
-        AND date(day,'+0 days')=day`, spoken ? [profile, kind] : [profile]);
+        AND date(day,'+0 days')=day`, profile, kind);
     check();
     // Legacy or damaged metadata must not make real numeric listening totals
     // disappear. JSON fields are only used after json_valid has succeeded.

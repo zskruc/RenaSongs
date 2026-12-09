@@ -1,10 +1,12 @@
 import { SAVED_QUEUE_LIMIT } from './savedQueue';
+import { ARTIST_RADIO_LIMIT } from './artistRadio';
 
 export const NEXT_PODCAST_EPISODE_LIMIT = 10;
 
 export function maximumHomeShelfItems(section: string): number {
   if (section === 'savedQueues') return SAVED_QUEUE_LIMIT;
   if (section === 'nextPodcastEpisode') return NEXT_PODCAST_EPISODE_LIMIT;
+  if (section === 'artistRadios') return ARTIST_RADIO_LIMIT;
   return 50;
 }
 

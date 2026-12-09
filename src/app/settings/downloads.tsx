@@ -9,7 +9,7 @@
 import { DockScrollView } from '@/components/DockScrollView';
 import { Paths } from 'expo-file-system';
 import { useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 
 import { Dialog } from '@/components/Dialog';
@@ -25,7 +25,7 @@ import { albumsLabel, playlistsLabel, songsLabel, useT } from '@/i18n';
 import { appStorageParts, appStorageTotal, type StorageParts } from '@/lib/appStorage';
 import { formatBytes } from '@/lib/format';
 import { useAuthStore } from '@/store/auth';
-import { useDownloads } from '@/store/downloads';
+import { repairOfflineArtwork, useDownloads, type OfflineArtworkMode } from '@/store/downloads';
 import { useLibraryMirror, type MirrorStats } from '@/store/libraryMirror';
 import {
   BITRATE_OPTIONS,
@@ -80,6 +80,7 @@ export default function DownloadsSettings() {
   const t = useT();
   const router = useRouter();
   const toast = useToast((s) => s.show);
+  const auth = useAuthStore((s) => s.auth);
   const offline = useAuthStore((s) => s.offline);
   const lang = useSettings((s) => s.language);
   // From the store, not `colors.accent`: without subscription the space bar
@@ -112,6 +113,8 @@ export default function DownloadsSettings() {
 
   const [usage, setUsage] = useState<number | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [artworkProgress, setArtworkProgress] = useState<{ done: number; total: number } | null>(null);
+  const artworkJob = useRef<symbol | null>(null);
   const count = Object.keys(files).length;
   // The other thing kept for offline use, and the one nobody can see: the copy
   // of the library. Reported rather than managed — it is what turns "the app
@@ -119,6 +122,35 @@ export default function DownloadsSettings() {
   const [mirror, setMirror] = useState<MirrorStats | null>(null);
   // Everything else the app keeps that is neither the music nor the mirror.
   const [parts, setParts] = useState<StorageParts | null>(null);
+  const canCheckArtwork = !!auth && !offline && count > 0 && artworkProgress === null;
+
+  async function checkArtwork(mode: OfflineArtworkMode) {
+    if (!canCheckArtwork || artworkJob.current) return;
+    const job = Symbol();
+    artworkJob.current = job;
+    setArtworkProgress({ done: 0, total: 0 });
+    let reportedAt = 0;
+    try {
+      const result = await repairOfflineArtwork(mode, (value) => {
+        const now = Date.now();
+        if (value.done !== value.total && now - reportedAt < 250) return;
+        reportedAt = now;
+        setArtworkProgress(value);
+      });
+      if (useAuthStore.getState().auth !== auth) return;
+      if (result.wifiNeeded) toast(t('Connect to Wi-Fi to download'));
+      else if (result.stopped) toast(t('Artwork check stopped'));
+      else toast(t('Artwork updated: {updated} · Unavailable: {failed}', { updated: result.updated, failed: result.failed }));
+      if (result.updated) void usageBytes().then((value) => {
+        if (useAuthStore.getState().auth === auth) setUsage(value);
+      }).catch(() => {});
+    } catch {
+      if (useAuthStore.getState().auth === auth) toast(t('Could not check offline artwork'));
+    } finally {
+      artworkJob.current = null;
+      setArtworkProgress(null);
+    }
+  }
 
   // Measured on entering the screen and after deleting, not on every change of
   // `count`: while something downloads that changes with each song, and it used
@@ -158,6 +190,26 @@ export default function DownloadsSettings() {
           <SettingRow label={t('Bulk artwork & lyrics')}
             description={t('Cache artwork and lyrics across your entire library.')}
             icon="download-outline" chevron onPress={() => router.push('/settings/media-cache')} />
+        </SettingsGroup>
+        <SettingsGroup title={t('Offline artwork')}>
+          <SettingRow
+            label={t('Repair missing artwork')}
+            description={t('Fill in missing artwork for downloaded music.')}
+            icon="image-outline"
+            disabled={!canCheckArtwork}
+            onPress={() => void checkArtwork('missing')}
+          />
+          <SettingRow
+            label={t('Refresh offline artwork')}
+            description={t('Check for new covers on the server.')}
+            icon="refresh-outline"
+            disabled={!canCheckArtwork}
+            onPress={() => void checkArtwork('refresh')}
+          />
+          {artworkProgress && <SettingRow
+            label={t('Checking artwork')}
+            right={artworkProgress.total > 0 ? `${artworkProgress.done} / ${artworkProgress.total}` : '…'}
+          />}
         </SettingsGroup>
         {/* The first title sticks to the header (no section margin). */}
         {/* Nothing can be downloaded without a server, so offline these are

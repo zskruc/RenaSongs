@@ -275,6 +275,69 @@ export async function addToCatalog(
   );
 }
 
+/** Change artwork on rows still owned by this download. A concurrent delete or
+ * download may have changed the snapshot during the transfer. */
+export async function applyAlbumArtwork(
+  dir: string,
+  before: DlAlbum,
+  artwork: Pick<DlAlbum, 'coverUri' | 'dlBytes' | 'trackCovers'>,
+  songCovers: ReadonlyMap<string, string>,
+  current: () => boolean,
+): Promise<boolean> {
+  const db = await catalogDb(dir);
+  return serialized(async () => {
+    if (!current()) return false;
+    let applied = false;
+    await db.withTransactionAsync(async () => {
+      const row = await db.getFirstAsync<{ data: string }>(
+        `SELECT a.data FROM albums a WHERE a.id = ? AND EXISTS
+           (SELECT 1 FROM songs WHERE album_id = a.id AND local_uri IS NOT NULL)`,
+        [before.id],
+      );
+      if (!row || !current()) return;
+      const stored = JSON.parse(row.data) as DlAlbum;
+      if (stored.coverUri !== before.coverUri
+        || JSON.stringify(stored.trackCovers ?? {}) !== JSON.stringify(before.trackCovers ?? {})) return;
+      await insertAlbum(db, { ...stored, ...artwork });
+      if (songCovers.size) {
+        const rows = await db.getAllAsync<{ data: string }>(
+          'SELECT data FROM songs WHERE album_id = ? AND local_uri IS NOT NULL',
+          [before.id],
+        );
+        for (const item of rows) {
+          const song = JSON.parse(item.data) as Song;
+          const coverArt = songCovers.get(song.id);
+          if (coverArt && song.coverArt !== coverArt) await insertSong(db, { ...song, coverArt });
+        }
+      }
+      applied = true;
+    });
+    return applied;
+  });
+}
+
+/** Album deletion can remove the artist while new artwork is on its way. */
+export async function applyArtistArtwork(
+  dir: string,
+  artist: DlArtist,
+  art: { uri: string; bytes: number },
+  current: () => boolean,
+): Promise<boolean> {
+  const db = await catalogDb(dir);
+  return serialized(async () => {
+    if (!current()) return false;
+    const result = await db.runAsync(
+      `UPDATE artists SET cover_uri = ?, dl_bytes = ?
+       WHERE id = ? AND server_id = ? AND cover_uri IS ?
+         AND EXISTS
+             (SELECT 1 FROM albums a JOIN songs s ON s.album_id = a.id
+               WHERE a.artist_id = artists.id AND s.local_uri IS NOT NULL)`,
+      [art.uri, art.bytes, artist.id, artist.serverId ?? null, artist.coverUri ?? null],
+    );
+    return result.changes > 0;
+  });
+}
+
 /**
  * Writes down the artists of what has been downloaded.
  *

@@ -71,7 +71,7 @@ function harness(offline = false) {
       listEpisodePage: async (...args: [string, any, any]) => { pages.push(args); return pageRead(...args); },
       getPodcastEpisode: async (id: string) => { currentEpisodeReads.push(id); return allEpisodes.find((episode) => episode.id === id); },
       addedChannelIds: async () => added,
-      listAddedChannels: async () => [channel], refreshAll: async () => ({ failed: 0, total: 0 }),
+      listAddedChannels: async () => [channel], listFavoriteChannels: async () => [], refreshAll: async () => ({ failed: 0, total: 0 }),
       subscribe: async (feed: string) => { subscriptions.push(feed); return subscribe(); },
       podcastCover: (value: any) => value.imageUrl, episodeToSong: (value: any) => value,
     },
@@ -115,7 +115,9 @@ function harness(offline = false) {
   common['@/lib/lyricOwner'] = load('../src/lib/lyricOwner.ts', { '@/store/auth': common['@/store/auth'] });
   common['@/hooks/usePodcastPreview'] = load('../src/hooks/usePodcastPreview.ts', common);
   common['@/lib/podcastStorageLease'] = storageLease;
-  common['@/lib/podcastDb'] = { touchChannel: async (...args: any[]) => { if (args[3]()) visits.push(args); } };
+  common['@/lib/podcastDb'] = { touchChannel: async (...args: any[]) => { if (args[3]()) visits.push(args); },
+    downloadedPodcastChannelIds: async () => new Set() };
+  common['@/lib/downloadedBrowse'] = load('../src/lib/downloadedBrowse.ts', { '@/store/auth': common['@/store/auth'] });
   common['@/hooks/usePodcastStorageVisit'] = load('../src/hooks/usePodcastStorageVisit.ts', common);
   common['@/lib/podcastLibrary'] = load('../src/lib/podcastLibrary.ts', {
     './episodeResume': resume, './localLibrary': common['@/lib/localLibrary'], '@/store/auth': common['@/store/auth'],

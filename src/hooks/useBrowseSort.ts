@@ -18,12 +18,14 @@ export function useBrowseSort<T extends string>(
 ): [T, (next: T) => void] {
   const stored = useSortPrefs((s) => s.prefs[key]?.field) as string | undefined;
   const setPref = useSortPrefs((s) => s.setPref);
-  const [picked, setPicked] = useState<T | undefined>(fromRoute);
+  const [picked, setPicked] = useState<{ key: string; sort: T } | undefined>(
+    fromRoute ? { key, sort: fromRoute } : undefined,
+  );
   const saved = offered.find((s) => s === stored);
-  const sort = picked ?? saved ?? fallback;
+  const sort = picked?.key === key && offered.includes(picked.sort) ? picked.sort : saved ?? fallback;
 
   function set(next: T) {
-    setPicked(next);
+    setPicked({ key, sort: next });
     // The store is typed for the list sorts; the browse orders share the map.
     setPref(
       key,

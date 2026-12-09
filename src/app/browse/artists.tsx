@@ -19,6 +19,8 @@ import { getAlbumList, getArtists, type Album, type Artist } from '@/api/data';
 import * as Local from '@/lib/localQueries';
 import { guardDownloadedRead } from '@/lib/downloadedBrowse';
 import { useDownloadedBrowseRefresh } from '@/hooks/useDownloadedBrowseRefresh';
+import { useStarred } from '@/hooks/useFavoriteIds';
+import { dealt } from '@/lib/queue';
 import { ArtistCard } from '@/components/ArtistCard';
 import { ArtistGridSkeleton } from '@/components/ArtistGridSkeleton';
 import { ArtistListSkeleton } from '@/components/ArtistListSkeleton';
@@ -95,7 +97,7 @@ export default function BrowseArtistsScreen() {
   return <ArtistsBrowser />;
 }
 
-export function ArtistsBrowser({ embedded, actionRef, searchOpen, downloaded }: BrowserProps) {
+export function ArtistsBrowser({ embedded, actionRef, searchOpen, downloaded, favorites }: BrowserProps) {
   const profile = useDownloadedBrowseRefresh(downloaded);
   const appleMusic = useAppleMusicStyle();
   const dockScroll = useLiquidDockScrollHandler();
@@ -135,8 +137,10 @@ export function ArtistsBrowser({ embedded, actionRef, searchOpen, downloaded }: 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: downloaded ? ['downloadedArtists', profile] : ['allArtists'],
     queryFn: () => downloaded ? guardDownloadedRead(Local.getArtists, profile) : getArtists(),
-    enabled: canFetch,
+    enabled: canFetch && (!favorites || !!downloaded),
   });
+  const starred = useStarred(favorites === true);
+  const favoriteArtists = starred.data?.artists;
 
   // The filter bar sits above the toolbar, outside the scroll: both stay put
   // while the list moves under them, so neither can live inside it.
@@ -193,22 +197,21 @@ export function ArtistsBrowser({ embedded, actionRef, searchOpen, downloaded }: 
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return q ? (data ?? []).filter((a) => a.name.toLowerCase().includes(q)) : (data ?? []);
-  }, [data, query]);
+    let all = data ?? [];
+    if (favorites) {
+      if (downloaded) {
+        const locallyAvailable = new Set(all.map((artist) => artist.id));
+        all = (favoriteArtists ?? []).filter((artist) => locallyAvailable.has(artist.id));
+      } else all = favoriteArtists ?? [];
+    }
+    return q ? all.filter((artist) => artist.name.toLowerCase().includes(q)) : all;
+  }, [data, query, favorites, downloaded, favoriteArtists]);
 
   // Shuffled in its own memo, NOT depending on times/byArtist: the history
   // records every song that starts, so with music playing those deps change
   // every track and the Fisher-Yates would re-execute — the grid would
   // reshuffle itself in front of the user on every song change.
-  const shuffledArtists = useMemo(() => {
-    if (sort !== 'random') return null;
-    const arr = filtered.slice();
-    for (let i = arr.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [arr[i], arr[j]] = [arr[j], arr[i]];
-    }
-    return arr;
-  }, [filtered, sort]);
+  const shuffledArtists = useMemo(() => sort === 'random' ? dealt(filtered) : null, [filtered, sort]);
 
   const artists = useMemo(() => {
     if (sort === 'random') return shuffledArtists ?? [];
@@ -300,13 +303,15 @@ export function ArtistsBrowser({ embedded, actionRef, searchOpen, downloaded }: 
       {/* No play beside it: there is no such thing as starting every artist. */}
       <BrowseToolbar options={SORTS} value={sort} onChange={setSort} />
 
-      {isLoading ? (
+      {isLoading || !!favorites && starred.isLoading ? (
         grid ? (
           <ArtistGridSkeleton width={card} />
         ) : (
           <ArtistListSkeleton />
         )
-      ) : isError ? (
+      ) : favorites && starred.isError && !favoriteArtists ? (
+        <Message text={t("Couldn't load artists.")} onRetry={() => { void starred.refetch(); }} />
+      ) : (!favorites || downloaded) && isError ? (
         <Message text={t("Couldn't load artists.")} onRetry={() => refetch()} />
       ) : (
         <AnimatedBrowserList
@@ -318,7 +323,7 @@ export function ArtistsBrowser({ embedded, actionRef, searchOpen, downloaded }: 
           // Remount the list when changing sort or layout: otherwise FlatList
           // reuses rows and gets stuck with stale ones (numColumns also doesn't
           // support hot-swapping).
-          key={`${sort}-${layout}-${columns}`}
+          key={`${sort}-${layout}-${columns}-${!!downloaded}-${!!favorites}`}
           keyExtractor={(item) => item.id}
           {...(grid
             ? { numColumns: columns, columnWrapperStyle: { gap: GAP }, contentContainerStyle: [styles.list, { paddingBottom: bottomPad }] }
@@ -335,6 +340,8 @@ export function ArtistsBrowser({ embedded, actionRef, searchOpen, downloaded }: 
                 title={t('No results')}
                 subtitle={t('No results for “{q}”', { q: query.trim() })}
               />
+            ) : favorites ? (
+              <EmptyState icon="heart-outline" title={downloaded ? t('No downloaded favorites') : t('No favorites yet')} />
             ) : (
               <EmptyState
                 icon="people-outline"

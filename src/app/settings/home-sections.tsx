@@ -47,6 +47,7 @@ const LABEL: Record<HomeSectionKey, string> = {
   podcasts: 'Recent episodes',
   nextPodcastEpisode: 'Next episode',
   savedQueues: 'Saved queues',
+  artistRadios: 'Artist radios',
   randomAlbums: 'Random albums',
   randomArtists: 'Random artists',
 };

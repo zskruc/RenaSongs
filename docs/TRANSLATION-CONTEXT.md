@@ -5,7 +5,7 @@
      `src/i18n/context.jsonc`, and where a string shows up is read off the
      code, so both are fixed at the source and this page follows. -->
 
-Every string the app can show, under the screen it shows up on. 2202 of them.
+Every string the app can show, under the screen it shows up on. 2227 of them.
 The second column is only filled in where the English is ambiguous on its own
 If one tripped you up and the column is empty, that is worth telling us, and
 the answer goes into `src/i18n/context.jsonc` where the next translator of the
@@ -80,7 +80,6 @@ you are actually typing into, which is easier than reading it here.
 | `Couldn't save the file` | Toast: writing to the chosen folder failed |
 | `Couldn't send the file` | Toast: handing it to another app failed |
 | `Current lyrics` |  |
-| `Date added` |  |
 | `Devices` | The audio output devices to cast to |
 | `Disc {n}` | Heading over the songs of one disc of a multi-disc album. `{n}` is its number |
 | `Don't remind me` | Its other button: never show this again |
@@ -122,7 +121,6 @@ you are actually typing into, which is easier than reading it here.
 | `Rate` | Verb: give it stars. Used for a song and for an artist. Not "bitrate" |
 | `Rating` | The stars given to the song. Not a bitrate, not a review |
 | `Recents` | Library section and its sort order: recently opened items |
-| `Release date` |  |
 | `Remove from playlist` | Menu action: take this song out of the playlist it was opened from |
 | `Removed from playlist` | Toast, with an undo button next to it |
 | `Repeat` | Start again at the end |
@@ -158,7 +156,6 @@ you are actually typing into, which is easier than reading it here.
 | `Will pause after {n} songs` |  |
 | `Will pause in {n} min` | Toast when it is set |
 | `Will pause when the song ends` | Toast when it is set to the end of the song |
-| `Year` | Label of a field in the song information sheet: the year of the release |
 | `You can pin up to {n} items.` | Toast: there is no room for another pinned thing. `{n}` is the limit |
 
 ## Artist
@@ -225,13 +222,22 @@ you are actually typing into, which is easier than reading it here.
 | --- | --- |
 | `{n} added to favorites` |  |
 | `{size} copied into the folder you pick.` | The line under that one. Those go loose into the chosen folder, since a handful of songs has no name to give a folder of their own |
-| `Date added` |  |
 | `Export {songs}?` | The same title for a selection instead of a whole album. `{songs}` already reads as a count ("12 songs"), so it comes out like "Export 12 songs?" |
 | `No songs here yet` |  |
 | `Nothing to change` | Answer to favouriting a selection that already is one, or unfavouriting one that isn't |
-| `Release date` |  |
 | `Scrape selected songs` |  |
 | `Try exploring another artist.` |  |
+
+## Artist radio
+
+| String | What it is |
+| --- | --- |
+| `Artist radios` |  |
+| `Could not load the radio` |  |
+| `Could not refresh the radio. Your saved tracks are kept.` |  |
+| `No tracks available for this radio` |  |
+| `Radio for {artist}` |  |
+| `Refresh radio` |  |
 
 ## Audiobooks
 
@@ -278,11 +284,13 @@ you are actually typing into, which is easier than reading it here.
 | `{n} added to favorites` |  |
 | `{size} copied into the folder you pick.` | The line under that one. Those go loose into the chosen folder, since a handful of songs has no name to give a folder of their own |
 | `A-Z` | Sort option: the order of a list |
+| `Date added` |  |
 | `Export {songs}?` | The same title for a selection instead of a whole album. `{songs}` already reads as a count ("12 songs"), so it comes out like "Export 12 songs?" |
 | `Find a song` | The search box's placeholder on that screen |
 | `No songs yet` | Empty state when the library has no songs |
 | `Nothing played yet` | Empty state: this phone has not played anything yet |
 | `Nothing to change` | Answer to favouriting a selection that already is one, or unfavouriting one that isn't |
+| `Release date` |  |
 | `Scrape selected songs` |  |
 | `Your library looks empty.` | Empty state: the server answered, and had nothing |
 | `Your most played songs will show up here.` | Empty state, before anything has been played |
@@ -314,12 +322,12 @@ you are actually typing into, which is easier than reading it here.
 | `Albums by era` |  |
 | `Couldn't load folders.` | Error on the screen, with a Retry button |
 | `Couldn't load playlists.` | Error on the screen, with a Retry button |
-| `Downloaded` | Badge on something whose files are on the phone |
 | `Explore` | The tab holding everything the server has: all albums, artists, songs, genres, stations and folders |
 | `Find a playlist` | The search box's placeholder on that screen |
 | `Music` | The name given to the server's folder when it does not have one of its own, browsing by folder |
 | `No playlists yet` | Empty state heading |
 | `Only downloaded` |  |
+| `Only favorites` |  |
 
 ## Favorites
 
@@ -330,7 +338,6 @@ you are actually typing into, which is easier than reading it here.
 | `Auto-download on` | The toast that says it was turned on |
 | `Couldn't load favorites.` | Error on the screen, with a Retry button |
 | `Find in favorites` | Placeholder of the search box that narrows the favourites already shown |
-| `No favorites yet` | Empty state heading |
 | `Tap the heart on songs to see them here.` | The line under an empty state, saying how to fill it |
 
 ## Favorites add
@@ -385,6 +392,7 @@ you are actually typing into, which is easier than reading it here.
 | `{time} left` |  |
 | `A mix of favorites and discoveries` |  |
 | `another device` |  |
+| `Artist radios` |  |
 | `Back online` | The toast shown when the server answers again and the app comes out of offline mode |
 | `Could not refresh recommendations. Your saved picks are kept.` |  |
 | `Couldn't reach the server. Check your connection.` | Error on Home when the server does not answer at all |
@@ -408,6 +416,7 @@ you are actually typing into, which is easier than reading it here.
 | `Picks for you` |  |
 | `Play here` |  |
 | `Playing on {player}` | Heading of the card at the top of Home: a song playing right now in another app or on another device of the same account. {player} is that app's name, like Feishin |
+| `Radio for {artist}` |  |
 | `Random albums` | A section of Home: albums picked at random, to happen upon something |
 | `Random artists` | A section of Home: artists picked at random |
 | `Random songs` |  |
@@ -439,7 +448,6 @@ you are actually typing into, which is easier than reading it here.
 | `Favorite shows or episodes to see them here.` |  |
 | `Grid view` | Show the list as cards in a grid |
 | `List view` | Show it as rows, one under the other |
-| `No downloaded favorites` |  |
 | `No favorite albums` | Empty state heading on the favourites tab |
 | `No favorite artists` | Empty state heading on the favourites tab |
 | `No favorite podcasts` |  |
@@ -788,7 +796,6 @@ you are actually typing into, which is easier than reading it here.
 | `Source` | The music source (which server, or local). Not source code |
 | `Start metadata task` |  |
 | `Unmatched or ambiguous tracks wait for review. A release track cannot be assigned twice.` |  |
-| `Year` | Label of a field in the song information sheet: the year of the release |
 
 ## Metadata › Bulk
 
@@ -1202,7 +1209,6 @@ you are actually typing into, which is easier than reading it here.
 | --- | --- |
 | `Couldn't load your library.` |  |
 | `Favorite shows or episodes to see them here.` |  |
-| `No downloaded favorites` |  |
 | `No favorite podcasts` |  |
 | `Podcast` |  |
 
@@ -1656,6 +1662,8 @@ you are actually typing into, which is easier than reading it here.
 | --- | --- |
 | `All downloaded music will be removed from this device.` |  |
 | `Applies to new downloads only.` | The line under “Download quality”, explaining it |
+| `Artwork check stopped` |  |
+| `Artwork updated: {updated} · Unavailable: {failed}` |  |
 | `At “Original” quality nothing is transcoded.` |  |
 | `Automatic offline mode` | Fall into offline mode by itself when the server cannot be reached, and come back when it can |
 | `Bulk artwork & lyrics` |  |
@@ -1663,6 +1671,9 @@ you are actually typing into, which is easier than reading it here.
 | `Cache size` |  |
 | `Cache songs you play` |  |
 | `Cached songs` |  |
+| `Check for new covers on the server.` | The line under “Refresh offline artwork”, explaining it |
+| `Checking artwork` |  |
+| `Could not check offline artwork` |  |
 | `Delete all downloads` |  |
 | `Delete all downloads?` |  |
 | `Download codec` |  |
@@ -1673,18 +1684,22 @@ you are actually typing into, which is easier than reading it here.
 | `Downloads` | In the storage bar: the room the downloaded songs take |
 | `Downloads & offline` |  |
 | `Downloads deleted` |  |
+| `Fill in missing artwork for downloaded music.` | The line under “Repair missing artwork”, explaining it |
 | `Free` | Free disk space in the storage bar (Other / Downloads / Free). Not "free of charge" |
 | `Hide unavailable songs` |  |
 | `Library metadata copy` | The offline copy of the library: the album, artist and playlist lists kept so the app works with no connection. Not the songs themselves, which are the downloads |
 | `Local library index` | A line of the storage breakdown: what the app remembers about the phone's own music files. A size, not a setting |
 | `MP3, AAC, Opus and other lossy files are downloaded as they are. Only files like FLAC are transcoded.` |  |
 | `Not used` | Replaces the codec's value when that network's quality is `Original`. Nothing is transcoded then, so the codec setting has nothing to do and the row is greyed out |
+| `Offline artwork` |  |
 | `Offline library` | In the storage bar: the room the offline copy of the library takes. The same thing the line under it calls `Library metadata copy`, so the two should agree |
 | `Original` | Quality option: the file exactly as it is on the server, nothing transcoded. It also appears in quotes inside two descriptions on those screens, so use the same wording in all three |
 | `Other` | Two places, and the same word does for both: in that storage bar, the space used by things other than downloads; and on an artist's page, the last shelf of the discography, holding the records that fit none of the kinds above it |
 | `Pending changes` | A line of the storage breakdown: favourites and edits made offline, waiting to go up to the server |
 | `Playlist covers` | One line of the storage breakdown in Settings › Downloads: how much room the playlist cover images take. It is a size, not a setting |
 | `Radio station art` | A line of the storage breakdown: the pictures of radio stations. A size, not a setting |
+| `Refresh offline artwork` |  |
+| `Repair missing artwork` |  |
 | `Simultaneous downloads` |  |
 | `Song cache` | Copies of streamed songs the app keeps by itself and deletes to make room. Not the same as Downloads, which the person chose |
 | `Songs you stream are kept on this phone and play from it next time, with or without a connection. The next song in the queue is fetched ahead, so it is not streamed at all. When the cache is full, the songs played longest ago make room.` |  |
@@ -2031,6 +2046,7 @@ you are actually typing into, which is easier than reading it here.
 | `Listening time` |  |
 | `Listening time chart` |  |
 | `Listening trend` |  |
+| `Listening year in review` |  |
 | `Loading listening report` |  |
 | `Longest listening streak` |  |
 | `Minutes` |  |
@@ -2061,7 +2077,6 @@ you are actually typing into, which is easier than reading it here.
 | `Tap a day to see listening details` |  |
 | `Tap the chart to see details` |  |
 | `Uses the existing server or local play counter.` | The line under “All-time most played”, explaining it |
-| `Year` | Label of a field in the song information sheet: the year of the release |
 | `Your listening` |  |
 | `Your listening in {year}` |  |
 | `Your next listen starts the story` |  |
@@ -2083,6 +2098,26 @@ you are actually typing into, which is easier than reading it here.
 | `Restoring starts only when you tap a session. Up to 500 queue items are retained around the selected track.` |  |
 | `Separate listening sessions` |  |
 | `This item is no longer available.` |  |
+
+## Settings › Listening year
+
+| String | What it is |
+| --- | --- |
+| `Active days` |  |
+| `Could not create the listening poster.` |  |
+| `Created on this device from your recorded listening.` |  |
+| `Hours` |  |
+| `Listening by month` |  |
+| `Listening statistics are unavailable` |  |
+| `Listening year in review` |  |
+| `Minutes` |  |
+| `No music listening recorded for this year.` |  |
+| `Seconds` |  |
+| `Share listening poster` |  |
+| `Sharing is not available on this device.` |  |
+| `Top albums` |  |
+| `Top artists` |  |
+| `Top songs` |  |
 
 ## Settings › Local customizations
 
@@ -3165,6 +3200,8 @@ you are actually typing into, which is easier than reading it here.
 | `New playlist` | Row at the top of the playlist picker, and the button on an empty library: make one |
 | `New releases` | Home shelf and album sort: albums by the year they came out, newest first. Not "Recently added", which is when the server got hold of them |
 | `Next` | Player control: the next track (accessibility label) |
+| `No downloaded favorites` |  |
+| `No favorites yet` | Empty state heading |
 | `No results` | Nothing matched what was typed |
 | `No results for “{q}”` | Empty state. `{q}` is what was typed |
 | `None` | One of the values of “Buttons next to play” |
@@ -3273,4 +3310,5 @@ you are actually typing into, which is easier than reading it here.
 | `View cover` | The same as `View image`, for album and playlist artwork |
 | `When the episode ends` |  |
 | `Wrong username or password` |  |
+| `Year` | Label of a field in the song information sheet: the year of the release |
 | `Your library` | The tab with your albums, artists and playlists |

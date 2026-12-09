@@ -34,12 +34,16 @@ function idSet(data: Starred, type: StarType): Set<string> {
   return set;
 }
 
-export function useFavoriteIds(enabled = true, type: StarType = 'song'): Set<string> | undefined {
+export function useStarred(enabled = true) {
   const canFetch = useAuthStore((s) => !!s.auth || s.offline);
-  const { data } = useQuery({
+  return useQuery({
     queryKey: ['starred'],
     queryFn: () => getStarred(),
     enabled: enabled && canFetch,
   });
+}
+
+export function useFavoriteIds(enabled = true, type: StarType = 'song'): Set<string> | undefined {
+  const { data } = useStarred(enabled);
   return data ? idSet(data, type) : undefined;
 }

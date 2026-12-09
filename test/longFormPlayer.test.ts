@@ -34,14 +34,15 @@ const executable = ts.transpileModule(`${declarations}\nexports.load=loadIndexSo
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
 }).outputText;
 
-function harness() {
+function harness(eqReady: Promise<void> = Promise.resolve()) {
   const episode: Song = { id: 'ep', title: 'Episode', albumId: 'show', duration: 200, url: 'https://episode', vod: true, podcastChannelId: 'show' };
   const store = createStore<any>(() => ({ queue: [episode], index: 0, positionSec: 0, durationSec: 200, isPlaying: false, sourceHref: '/podcast/show' }));
   let scope = 'A', version = 0, resolve!: (position: number) => void, appEvent!: (state: string) => void, sourceThrows = false;
   const resumes = new Promise<number>((done) => { resolve = done; });
   const seeks: number[] = [], writes: { song: string; position: number; force: boolean }[] = [], sources: string[] = [], books: unknown[][] = [], cleared: unknown[][] = [];
+  const nativeCommands: string[] = [];
   const auth = {}, noop = () => {};
-  const native = { play: noop, volume: 1, audioSessionId: 1 };
+  const native = { play: () => nativeCommands.push('play'), volume: 1, audioSessionId: 1 };
   const settings = { saveAudiobookProgress: true }, podcastPreferences = { ...DEFAULT_PODCAST_PLAYBACK };
   const context: Record<string, any> = { captureSnapshot, restoreSnapshot, cueDeletionBlocked, prepareLoudnessSnapshot: async () => {}, maybeAnalyzeMissingLoudness: noop, exports: {}, AudiobookProgressTracker,
     profileScopeId: () => scope, audiobookProfileScope: () => `book:${scope}`,
@@ -64,8 +65,9 @@ function harness() {
     archiveSavedQueue: async () => false,
     rememberListeningState: noop, currentListeningSource: () => undefined, sessionSpace: () => 'music', chapterStoppedLoad: -1, listeningIntent: 0, listeningCheckpointEnabled: false,
     sourceHasLength: null, scrobbledThisTrack: false, consumeQueuedOnIndexChange: noop, remoteKind: () => null,
-    ensureAudioMode: async () => {}, localSourceFor: () => 'file:///book.mp3', ensurePlayer: () => native, activePlayer: () => native, activeIdx: 0,
-    useEqualizer: { getState: () => ({ attach: noop }) }, replaceSource: (_player: unknown, source: { uri: string }) => {
+    ensureAudioMode: async () => {}, localSourceFor: () => 'file:///book.mp3',
+    ensurePlayer: () => { nativeCommands.push('create'); return native; }, activePlayer: () => native, activeIdx: 0,
+    useEqualizer: { getState: () => ({ hydrate: () => eqReady }) }, replaceSource: (_player: unknown, source: { uri: string }) => {
       if (sourceThrows) throw new Error('native source rejected'); sources.push(source.uri);
     },
     itemMetadataFor: () => ({}), applyLoop: noop, effectiveVolume: () => 1, applySpeed: noop,
@@ -80,13 +82,28 @@ function harness() {
     queueOrigin: null, warmUpcoming: noop, playableOffline: () => true,
   };
   runInNewContext(executable, context); context.loadIndex = context.exports.load; context.exports.init();
-  return { store, episode, seeks, writes, sources, books, cleared, podcastPreferences, complete: () => context.exports.complete(),
+  return { store, episode, seeks, writes, sources, books, cleared, nativeCommands, podcastPreferences, complete: () => context.exports.complete(),
     play: (songs: Song[]) => context.exports.play(songs, 0, 'Book', '/album/book') as Promise<boolean>,
     load: () => context.exports.load(0, true) as Promise<boolean>, resolve: async (position: number) => {
       resolve(position); for (let i = 0; i < 8; i++) await Promise.resolve();
     }, seek: (position: number) => context.exports.seek(position), background: () => appEvent('background'),
     profile: () => { scope = 'B'; }, mark: () => { version++; }, failSource: () => { sourceThrows = true; } };
 }
+
+test('the first native player waits for EQ restore, and a newer load still owns the first source', async () => {
+  let ready!: () => void;
+  const eq = new Promise<void>((resolve) => { ready = resolve; });
+  const h = harness(eq);
+  const first = h.load();
+  const second = h.load();
+  await Promise.resolve();
+  assert.deepEqual(h.nativeCommands, []);
+  assert.deepEqual(h.sources, []);
+  ready();
+  await Promise.all([first, second]);
+  assert.deepEqual(h.nativeCommands, ['create', 'play']);
+  assert.deepEqual(h.sources, ['file:///episode.mp3']);
+});
 
 test('an episode uses its offline file and does not overwrite a saved resume with initial zero ticks', async () => {
   const h = harness(); assert.equal(await h.load(), true);

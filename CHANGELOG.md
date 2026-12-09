@@ -13,6 +13,37 @@ preserved upstream history.
 Releases before 0.2.1 are only listed on the
 [GitHub releases page](https://github.com/juananzzz/resonus/releases).
 
+## [0.8.10.1-preview.3] - 2026-12-10
+
+Android 预发布 / Android prerelease · versionCode `208` · ARM64
+
+### Added
+
+- 下载设置支持补齐和刷新离线封面。探索页可叠加「仅收藏」和「仅显示已下载内容」，切换筛选时保留搜索文字。
+- Repair or refresh offline artwork in download settings. Combine favorites and downloaded filters in Explore while keeping the search text.
+- 首页可开启艺人电台和「最近播放的歌曲」。播放统计新增本机年度回顾，可生成 PNG 海报。
+- Home can show artist radios and recently played songs. Listening statistics can generate an on-device year in review and a PNG poster.
+- 支持 OpenSubsonic API 密钥登录，以及在「关于」中查看已安装版本的更新说明。
+- Sign in with an OpenSubsonic API key and see the installed version's release notes in About.
+
+### Changed
+
+- 播放器设置预览优先显示最近播放的歌曲与已缓存封面。长队列打开时定位到当前曲目，拖过列表边缘时继续滚动。
+- Player settings prefer recent songs and cached artwork in previews. Long queues open at the current track and keep scrolling during an edge drag.
+
+### Fixed
+
+- 按同一账号的播客单集 ID 重新归类可确认的历史播放记录。年度音乐榜和艺人电台排除这些播客，原收听时长和次数计入播客统计。
+- Match older listening records against episode IDs from the same profile. The corrected plays and listening time appear in podcast statistics and stay out of music rankings and artist radios.
+- 修复 Android 均衡器冷启动的初始化时序、首页最近播放栏闪烁、离线专辑定位及 DLNA 不支持定位时的播放回退。
+- Fix Android equalizer startup ordering, recent-song flicker, offline album lookup, and DLNA playback when a renderer rejects seeking.
+
+### Validation
+
+- 2,209 项自动化测试通过。三星用 206 验证了长队列边缘拖动，用 207 验证了筛选、预览、艺人电台、年度海报和均衡器启动顺序。208 的历史播客归类已通过 Android 模拟器覆盖升级对照。
+- All 2,209 automated tests passed. Samsung checks used build 206 for long queue edge dragging and build 207 for filters, the player preview, artist radios, the year-in-review poster and equalizer startup ordering. Build 208's legacy podcast fix passed an in-place Android emulator upgrade from 207.
+- 本包可覆盖安装同签名的预发布版，可从本页手动下载。 / Install this APK manually over a prerelease signed with the same key.
+
 ## [0.8.8.1-preview.26] - 2026-12-07
 
 Android 测试版 / Android preview · versionCode `205` · ARM64
