@@ -35,6 +35,7 @@ export type UpdatePhase = 'idle' | 'offered' | 'permission' | 'downloading';
 
 /** Outside the state: cancelling is not something anything renders. */
 let abort: AbortController | null = null;
+let downloadGeneration = 0;
 
 interface UpdateState {
   phase: UpdatePhase;
@@ -79,6 +80,7 @@ export const useUpdate = create<UpdateState>((set, get) => ({
   },
 
   start: () => {
+    if (get().phase === 'downloading' || get().phase === 'permission') return;
     const release = get().release;
     // No APK on the release, or a build without the native module: the release
     // page still does the job, one tap further away.
@@ -112,6 +114,7 @@ export const useUpdate = create<UpdateState>((set, get) => ({
   close: () => {
     // Aborting is a no-op when nothing is downloading, which is what lets one
     // method answer both the prompt and the progress bar.
+    downloadGeneration++;
     abort?.abort();
     abort = null;
     set({ phase: 'idle', progress: 0 });
@@ -129,11 +132,14 @@ async function download(
 ): Promise<void> {
   const release = get().release;
   if (!release) return;
-  abort = new AbortController();
-  const signal = abort.signal;
+  const controller = new AbortController(), generation = ++downloadGeneration;
+  abort?.abort(); abort = controller;
+  const signal = controller.signal;
+  const current = () => abort === controller && generation === downloadGeneration && !signal.aborted && get().release === release;
   set({ phase: 'downloading', progress: 0 });
   try {
-    const uri = await downloadApk(release, (progress) => set({ progress }), signal);
+    const uri = await downloadApk(release, (progress) => { if (current()) set({ progress }); }, signal);
+    if (!current()) return;
     if (!uri) throw new Error('no apk in the release');
     set({ phase: 'idle', progress: 0 });
     if (!installApk(uri)) {
@@ -141,11 +147,12 @@ async function download(
       void Linking.openURL(release.pageUrl);
     }
   } catch {
+    if (!current()) return;
     set({ phase: 'idle', progress: 0 });
     // Cancelling comes through here too, and somebody who just pressed Cancel
     // does not need to be told what they did.
     if (!signal.aborted) useToast.getState().show(tg("Couldn't download the update"));
   } finally {
-    abort = null;
+    if (abort === controller) abort = null;
   }
 }

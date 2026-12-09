@@ -7,7 +7,7 @@ import { DockScrollView } from '@/components/DockScrollView';
 import { Field, SettingRow, SettingsGroup, SettingsPage, SwitchList, settingsStyles } from '@/components/SettingsUI';
 import { useT } from '@/i18n';
 import { fullReport } from '@/lib/diagnosticsReport';
-import { GITHUB_REPOSITORY, PROJECT_NAME, RELEASES_PAGE, REPOSITORY_URL, SOURCE_BRANCH } from '@/lib/project';
+import { GITHUB_REPOSITORY, PROJECT_NAME, REPOSITORY_URL, SOURCE_BRANCH } from '@/lib/project';
 import { useSettings } from '@/store/settings';
 import { useToast } from '@/store/toast';
 import { useUpdate } from '@/store/update';
@@ -35,7 +35,7 @@ export default function AboutSettings() {
         <Pressable accessibilityRole="button" onPress={() => { taps.current++; if (taps.current >= 5) { taps.current = 0; router.push('/settings/diagnostics'); } }}>
           <Field label={t('Version')} value={`${PROJECT_NAME} v${version ?? '?'}`} />
         </Pressable>
-        <SettingRow icon="sparkles-outline" label={t("What's new")} onPress={() => Linking.openURL(RELEASES_PAGE)} />
+        <SettingRow icon="sparkles-outline" label={t("What's new")} chevron onPress={() => router.push('/settings/whats-new')} />
         <SettingRow icon={checking ? 'hourglass-outline' : 'cloud-download-outline'} label={t('Check for updates')} disabled={checking} onPress={() => {
           if (checking) return;
           void check(true).then(({ ok, release }) => { if (!ok) toast(t("Couldn't check for updates")); else if (!release) toast(t("You're on the latest version")); });

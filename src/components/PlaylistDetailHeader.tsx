@@ -11,19 +11,20 @@ export function playlistCoverSize(width: number, height: number, apple: boolean)
 }
 
 export function PlaylistDetailHeader({ title, owner, description, meta, coverUri, art, apple, onCoverPress,
-  disabled, onPlay, onShuffle, shuffleActive, utility, onMenu, artwork }: {
+  disabled, showPause, onPlay, onShuffle, shuffleActive, utility, onMenu, artwork }: {
   title: string; owner?: string; description?: string; meta?: string; coverUri?: string; art: number;
   apple: boolean; onCoverPress?: () => void; disabled: boolean; onPlay: () => void; onShuffle: () => void;
-  shuffleActive: boolean; utility?: ReactNode; onMenu?: () => void; artwork?: ReactNode;
+  showPause: boolean; shuffleActive: boolean; utility?: ReactNode; onMenu?: () => void; artwork?: ReactNode;
 }) {
   const t = useT();
   const [expanded, setExpanded] = useState(false);
   const cover = artwork ?? <Cover uri={coverUri} size={art} />;
-  const play = <Pressable accessibilityRole="button" accessibilityLabel={t('Play')} disabled={disabled}
+  const playLabel = t(showPause ? 'Pause' : 'Play');
+  const play = <Pressable accessibilityRole="button" accessibilityLabel={playLabel} disabled={disabled}
     onPress={onPlay} style={({ pressed }) => [apple ? styles.applePlay : styles.spotifyPlay,
       disabled && styles.disabled, pressed && styles.pressed]}>
-    <Icon name="play" size={apple ? 19 : 27} color={apple ? colors.accent : colors.onAccent} />
-    {apple ? <Text style={styles.playLabel}>{t('Play')}</Text> : null}
+    <Icon name={showPause ? 'pause' : 'play'} size={apple ? 19 : 27} color={apple ? colors.accent : colors.onAccent} />
+    {apple ? <Text style={styles.playLabel}>{playLabel}</Text> : null}
   </Pressable>;
   const shuffle = <Pressable accessibilityRole="button" accessibilityLabel={t('Shuffle')} disabled={disabled}
     onPress={onShuffle} style={({ pressed }) => [apple ? styles.applePlay : styles.spotifyShuffle,

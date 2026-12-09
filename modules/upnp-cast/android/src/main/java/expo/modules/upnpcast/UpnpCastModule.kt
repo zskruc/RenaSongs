@@ -377,7 +377,7 @@ class UpnpCastModule : Module() {
             if (!current.isSonos) {
               transitionInProgress = false
               if (loaded) {
-                nativeQueue.getOrNull(nativeQueueIndex)?.let { markLoaded(it, request.positionMs) }
+                nativeQueue.getOrNull(nativeQueueIndex)?.let { markLoaded(it, current.lastQueueRestoredPositionMs) }
                 Log.d(Soap.TAG, "Native queue loaded count=${nativeQueue.size} currentIndex=$nativeQueueIndex title=${trackLabel(nativeQueueIndex)}")
               } else {
                 Log.w(Soap.TAG, "Native queue load failed currentIndex=$nativeQueueIndex")
@@ -1056,7 +1056,7 @@ class UpnpCastModule : Module() {
     transitionInProgress = true
     val loaded = current.loadQueue(listOf(track), 0, autoplay = true, positionMs = positionMs, playMode = nativePlayMode)
     transitionInProgress = false
-    if (loaded) markLoaded(track, positionMs)
+    if (loaded) markLoaded(track, current.lastQueueRestoredPositionMs)
     return loaded
   }
 

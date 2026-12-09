@@ -16,12 +16,17 @@ object Services {
 object Soap {
   const val TAG = "UpnpCast"
 
+  private val faultCode = Regex(
+    """<(?:[\w.-]+:)?errorCode(?:\s[^>]*)?>\s*(\d{3})\s*</(?:[\w.-]+:)?errorCode\s*>"""
+  )
+
   data class Result(val body: String?, val fault: String?) {
     val ok: Boolean get() = body != null
+    val errorCode: Int? get() = fault?.let { faultCode.find(it)?.groupValues?.get(1)?.toIntOrNull() }
 
     /** UPnP error 401 is Invalid Action: the service does not implement it. */
     val unsupportedAction: Boolean
-      get() = argument(fault, "errorCode") == "401"
+      get() = errorCode == 401
   }
 
   suspend fun call(

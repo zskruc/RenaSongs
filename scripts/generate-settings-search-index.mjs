@@ -37,7 +37,7 @@ const categoryRoutes = {
   'Library & metadata': ['music-tools', 'library', 'music-search', 'listening-stats', 'smart-playlists', 'duplicates', 'local-customizations'],
   'Downloads & storage': ['storage', 'downloads', 'download-manager', 'cache', 'media-cache', 'podcast-storage'],
   'Backup & transfer': ['data-tools', 'personal-backup', 'preferences-file', 'playlist-recovery', 'playlist-exchange', 'pending-marks', 'recently-deleted', 'wifi-transfer'],
-  'About & diagnostics': ['about', 'diagnostics'],
+  'About & diagnostics': ['about', 'diagnostics', 'whats-new'],
   Account: ['network'],
 };
 const externalPages = [

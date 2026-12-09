@@ -615,6 +615,15 @@ export async function songsByIds(dir: string, ids: string[]): Promise<Map<string
   return out;
 }
 
+/** The album id recorded when this song was downloaded, even after a server rescan. */
+export async function downloadedSongAlbumId(dir: string, songId: string): Promise<string | undefined> {
+  const db = await catalogDb(dir);
+  const row = await db.getFirstAsync<{ album_id: string | null }>(
+    'SELECT album_id FROM songs WHERE id = ?', songId,
+  );
+  return row?.album_id ?? undefined;
+}
+
 /**
  * A handful of song ids, without reading the songs.
  *

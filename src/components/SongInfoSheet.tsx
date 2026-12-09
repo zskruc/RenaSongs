@@ -17,6 +17,7 @@ import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { COVER, songCoverUrl, type Song } from '@/api/data';
 import { useBottomSheetAnim } from '@/hooks/useBottomSheetAnim';
 import { useT } from '@/i18n';
+import { songAlbumHref } from '@/lib/albumHref';
 import { artistTargets } from '@/lib/artistNav';
 import { qualityLabel, sampleLabel, transcodeTarget } from '@/lib/audioQuality';
 import { formatBytes, formatDuration } from '@/lib/format';
@@ -128,7 +129,7 @@ function SongInfoContent({ song, session }: { song: Song; session: number }) {
         ? {
             label: t('Album'),
             chips: [
-              { key: 'album', text: song.album, path: `/album/${song.albumId}` },
+              { key: 'album', text: song.album, path: songAlbumHref(song.albumId, song.id) },
             ],
           }
         : { label: t('Album'), value: song.album },

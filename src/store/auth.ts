@@ -153,6 +153,7 @@ interface AuthState {
     password: string,
     serverType?: string,
     plainAuth?: boolean,
+    withApiKey?: boolean,
   ) => Promise<void>;
   /**
    * Enters a saved profile. With a server profile and no network, instead of
@@ -264,8 +265,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
   },
 
-  login: async (serverUrl, username, password, serverType, plainAuth) => {
-    const base = await makeAuth(serverUrl, username, password, serverType, plainAuth);
+  login: async (serverUrl, username, password, serverType, plainAuth, withApiKey) => {
+    const base = await makeAuth(serverUrl, username, password, serverType, plainAuth, withApiKey);
     const auth: ServerProfile = {
       ...base,
       // Born with its URL as the only candidate; more are added from Settings › Network.

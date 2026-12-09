@@ -40,6 +40,7 @@ const LABEL: Record<HomeSectionKey, string> = {
   recentlyPlayed: 'Recently played',
   mostPlayed: 'Most played albums',
   mostPlayedSongs: 'Most played songs',
+  recentSongs: 'Recently played songs',
   randomSongs: 'Random songs',
   discover: 'Discover',
   playlists: 'Playlists',
@@ -85,21 +86,21 @@ function SectionRow({ section }: { section: HomeSection }) {
       />
     </View>
     {section.key !== 'dailyRecommendations' ? <>
-      {!['mostPlayedSongs', 'randomSongs'].includes(section.key) ? <SelectList
+      {!['mostPlayedSongs', 'randomSongs', 'recentSongs'].includes(section.key) ? <SelectList
         label={t('Layout')}
         value={preference.layout}
         options={(['default', 'cards', 'rows', 'grid'] as const).map((layout) => ({ value: layout, label: t(layout === 'default' ? 'Default layout' : layout === 'cards' ? 'Cards' : layout === 'grid' ? 'Grid' : 'Rows') }))}
         onChange={(layout) => change({ layout })}
       /> : null}
-      {!['mostPlayedSongs', 'randomSongs'].includes(section.key) && !['rows', 'compact'].includes(preference.layout) ? <SelectList
+      {!['mostPlayedSongs', 'randomSongs', 'recentSongs'].includes(section.key) && !['rows', 'compact'].includes(preference.layout) ? <SelectList
         label={t('Cover size')}
         value={preference.size}
         options={(['small', 'default', 'large'] as const).map((size) => ({ value: size, label: t(size === 'small' ? 'Small covers' : size === 'large' ? 'Large covers' : 'Default size') }))}
         onChange={(size) => change({ size })}
       /> : null}
-      {preference.layout === 'grid' || ['mostPlayedSongs', 'randomSongs'].includes(section.key) ? <SelectList
+      {preference.layout === 'grid' || ['mostPlayedSongs', 'randomSongs', 'recentSongs'].includes(section.key) ? <SelectList
         label={t('Rows per column')}
-        value={preference.rows ?? (['mostPlayedSongs', 'randomSongs'].includes(section.key) ? 3 : 2)}
+        value={preference.rows ?? (['mostPlayedSongs', 'randomSongs', 'recentSongs'].includes(section.key) ? 3 : 2)}
         options={([1, 2, 3] as const).map((rows) => ({ value: rows, label: t('{n} rows', { n: rows }) }))}
         onChange={(rows) => change({ rows })}
       /> : null}

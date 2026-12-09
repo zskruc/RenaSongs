@@ -10,6 +10,7 @@ import { create as createStore } from 'zustand';
 import ts from 'typescript';
 import type { Album, Song } from '../src/api/subsonic';
 import { firstArtistSongs, loadArtistSongPreview, ARTIST_SONG_PREVIEW_ALBUM_BUDGET } from '../src/lib/artistSongPreview';
+import { songAlbumHref } from '../src/lib/albumHref';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const song = (id: string): Song => ({ id, title: id });
@@ -160,5 +161,42 @@ test('the production data getAlbum remains a local-only read in offline mode', a
     Subsonic: { getAlbum: () => { throw new Error('Offline preview cannot use HTTP'); } },
   });
   assert.equal((await exported.getAlbum('one')).songs[0].id, 'local'); assert.equal(local, 1);
+});
+
+test('an offline album uses the originating download only when the requested id has no playable tracks', async () => {
+  const source = ts.createSourceFile('data.ts', readFileSync(new URL('../src/api/data.ts', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true);
+  const fn = source.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'getAlbum')!;
+  const code = ts.transpileModule(fn.getText(source), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
+  for (const scenario of ['playable', 'old-album', 'unrelated', 'profile-changed'] as const) {
+    const original = { username: 'A' };
+    const state = createStore(() => ({ auth: original }));
+    const guard = load('../src/lib/downloadedBrowse.ts', { '@/store/auth': { useAuthStore: state, profileScopeId: () => state.getState().auth.username } });
+    const primary = { album: { id: 'new-album' }, songs: [{ ...song('origin'), unavailable: scenario !== 'playable' }] };
+    const recovered = { album: { id: 'old-album' }, songs: [song(scenario === 'unrelated' ? 'unrelated' : 'origin')] };
+    const calls: string[] = [];
+    const exported: Record<string, any> = {};
+    runInNewContext(code, {
+      exports: exported, isOffline: () => true, serverOffline: () => true, activeServerDir: () => 'A-downloads',
+      guardDownloadedRead: guard.guardDownloadedRead,
+      mirrorAlbum: async (id: string) => { calls.push(`mirror:${id}`); return primary; },
+      downloadedSongAlbumId: async (dir: string, id: string) => {
+        calls.push(`${dir}:${id}`);
+        if (scenario === 'profile-changed') {
+          state.setState({ auth: { username: 'B' } });
+          state.setState({ auth: original });
+        }
+        return 'old-album';
+      },
+      Local: { getAlbum: async (id: string) => { calls.push(`local:${id}`); return recovered; } },
+    });
+    const work = exported.getAlbum('new-album', 'origin');
+    if (scenario === 'profile-changed') await assert.rejects(work, /profile changed/);
+    else assert.equal(await work, scenario === 'old-album' ? recovered : primary);
+    assert.deepEqual(calls, ['mirror:new-album',
+      ...(scenario === 'playable' ? [] : ['A-downloads:origin']),
+      ...(scenario === 'old-album' || scenario === 'unrelated' ? ['local:old-album'] : []),
+    ]);
+  }
+  assert.equal(songAlbumHref('album/#?', 'song+&'), '/album/album%2F%23%3F?song=song%2B%26');
 });
 import { defaultCustomizationBoundary } from './helpers/defaultCustomizationBoundary';

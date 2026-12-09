@@ -1,3 +1,4 @@
+import { CustomSleepTimer } from './CustomSleepTimer';
 import { MenuMorphItem } from '@/components/MenuMorphItem';
 import { removeEpisodeDownloads } from '@/lib/downloadRemoval';
 /** One device-owned podcast menu, presented by the existing floating glass card. */
@@ -52,7 +53,7 @@ export function PodcastMenuSheet() {
   const [downloadConfirmation, setDownloadConfirmation] = useState<Target | null>(null);
   const [settingsTarget, setSettingsTarget] = useState<Target | null>(null);
   const [markConfirmation, setMarkConfirmation] = useState<Target | null>(null);
-  const [mode, setMode] = useState<'actions' | 'sleep' | 'notes'>('actions');
+  const [mode, setMode] = useState<'actions' | 'sleep' | 'sleepMinutes' | 'notes'>('actions');
   const openRef = useRef<() => void>(() => {});
   const favorites = usePodcastFavoriteIds(!!target);
   const automatic = usePodcastAutoDownloadIds();
@@ -93,6 +94,7 @@ export function PodcastMenuSheet() {
           {[15, 30, 45, 60].map((minutes) => row('time-outline', t('{n} minutes', { n: minutes }), () => close.select(() => {
             if (current(value)) usePlayerStore.getState().setSleepTimer(minutes);
           })))}
+          {row('time-outline', t('Custom minutes'), () => setMode('sleepMinutes'), false, true)}
           {row('stop-circle-outline', t('When the episode ends'), () => close.select(() => {
             if (current(value)) usePlayerStore.getState().setSleepAtSongEnd();
           }))}
@@ -100,6 +102,10 @@ export function PodcastMenuSheet() {
             if (current(value)) usePlayerStore.getState().cancelSleepTimer();
           }))}
         </>;
+        if (mode === 'sleepMinutes') return <CustomSleepTimer unit="minutes" onBack={() => setMode('sleep')}
+          onStart={(minutes) => close.select(() => {
+            if (current(value)) usePlayerStore.getState().setSleepTimer(minutes);
+          })} />;
         if (mode === 'notes') return <>
           {row('chevron-back', t('Episode notes'), () => setMode('actions'), false, true)}
           <Text style={[styles.action, { paddingVertical: spacing.md }]}>{episode?.description}</Text>

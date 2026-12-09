@@ -11,6 +11,7 @@ patchedDependencies:
   expo-image@57.0.3: 9c42f7cd3a9a667accf24c3ba9b0847851db67e204f94029b2bd4efbf3ad6471
   expo-network: 014208e6859999aec1b86024c476d2ccccc53f1acce25785c2f8729a8b31ee4f
   react-native-reanimated@4.5.1: 7e249a5328d3abeab65f3c2a7d1dd128ccea8c8aaeda6a53818f4845204c42e8
+  react-native-reorderable-list: 0ae65294134797a113144b88e5a145cf1cde9d2b715685d518fbe58e9b87603a
 
 importers:
 
@@ -138,7 +139,7 @@ importers:
         version: 4.5.1(patch_hash=7e249a5328d3abeab65f3c2a7d1dd128ccea8c8aaeda6a53818f4845204c42e8)(react-native-worklets@0.10.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.86.3(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(react-native@0.86.3(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.86.3(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.2.17)(react@19.2.3)(supports-color@8.1.1))(react@19.2.3)(supports-color@8.1.1))(react-native@0.86.3(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.86.3(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.2.17)(react@19.2.3)(supports-color@8.1.1))(react@19.2.3)
       react-native-reorderable-list:
         specifier: ^0.18.0
-        version: 0.18.0(3ca120080912b171f7a0c0cc4496af7f)
+        version: 0.18.0(patch_hash=0ae65294134797a113144b88e5a145cf1cde9d2b715685d518fbe58e9b87603a)(3ca120080912b171f7a0c0cc4496af7f)
       react-native-safe-area-context:
         specifier: ~5.7.0
         version: 5.7.0(react-native@0.86.3(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.86.3(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.2.17)(react@19.2.3)(supports-color@8.1.1))(react@19.2.3)
@@ -8339,7 +8340,7 @@ snapshots:
       react-native-worklets: 0.10.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.86.3(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(react-native@0.86.3(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.86.3(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.2.17)(react@19.2.3)(supports-color@8.1.1))(react@19.2.3)(supports-color@8.1.1)
       semver: 7.8.5
 
-  react-native-reorderable-list@0.18.0(3ca120080912b171f7a0c0cc4496af7f):
+  react-native-reorderable-list@0.18.0(patch_hash=0ae65294134797a113144b88e5a145cf1cde9d2b715685d518fbe58e9b87603a)(3ca120080912b171f7a0c0cc4496af7f):
     dependencies:
       react: 19.2.3
       react-native: 0.86.3(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.86.3(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.2.17)(react@19.2.3)(supports-color@8.1.1)

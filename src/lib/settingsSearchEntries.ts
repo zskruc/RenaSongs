@@ -30,20 +30,6 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "anchor": "Version"
   },
   {
-    "id": "/settings/about#What's new",
-    "route": "/settings/about",
-    "title": "What's new",
-    "chinese": "更新内容",
-    "section": "About & diagnostics",
-    "breadcrumbs": [
-      "About & diagnostics"
-    ],
-    "aliases": [
-      "关于与诊断"
-    ],
-    "anchor": "What's new"
-  },
-  {
     "id": "/settings/about#Check for updates",
     "route": "/settings/about",
     "title": "Check for updates",
@@ -3162,6 +3148,38 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     ]
   },
   {
+    "id": "/settings/music-search#Save search history",
+    "route": "/settings/music-search",
+    "title": "Save search history",
+    "chinese": "保存搜索历史",
+    "section": "Music search index",
+    "breadcrumbs": [
+      "Library & metadata",
+      "Music search index"
+    ],
+    "aliases": [
+      "曲库与元数据",
+      "音乐搜索索引"
+    ],
+    "anchor": "Save search history"
+  },
+  {
+    "id": "/settings/music-search#Clear search history",
+    "route": "/settings/music-search",
+    "title": "Clear search history",
+    "chinese": "清空搜索历史",
+    "section": "Music search index",
+    "breadcrumbs": [
+      "Library & metadata",
+      "Music search index"
+    ],
+    "aliases": [
+      "曲库与元数据",
+      "音乐搜索索引"
+    ],
+    "anchor": "Clear search history"
+  },
+  {
     "id": "/settings/music-search#Indexed songs",
     "route": "/settings/music-search",
     "title": "Indexed songs",
@@ -3604,6 +3622,22 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "播放与声音"
     ],
     "anchor": "Crossfade"
+  },
+  {
+    "id": "/settings/playback#Pause and resume fade",
+    "route": "/settings/playback",
+    "title": "Pause and resume fade",
+    "chinese": "暂停和继续的淡入淡出",
+    "section": "Playback & sound",
+    "breadcrumbs": [
+      "Playback & sound"
+    ],
+    "aliases": [
+      "播放与声音",
+      "Off",
+      "关闭"
+    ],
+    "anchor": "Pause and resume fade"
   },
   {
     "id": "/settings/playback#Normalize volume",
@@ -5525,6 +5559,41 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "/settings/theme#Choose a color",
       "/settings/theme#Follow album artwork"
     ]
+  },
+  {
+    "id": "/settings/whats-new",
+    "route": "/settings/whats-new",
+    "title": "What's new",
+    "chinese": "更新内容",
+    "section": "What's new",
+    "breadcrumbs": [
+      "About & diagnostics",
+      "What's new"
+    ],
+    "aliases": [
+      "关于与诊断",
+      "更新内容",
+      "What's new"
+    ],
+    "legacyIds": [
+      "/settings/about#What's new"
+    ]
+  },
+  {
+    "id": "/settings/whats-new#Retry",
+    "route": "/settings/whats-new",
+    "title": "Retry",
+    "chinese": "重试",
+    "section": "What's new",
+    "breadcrumbs": [
+      "About & diagnostics",
+      "What's new"
+    ],
+    "aliases": [
+      "关于与诊断",
+      "更新内容"
+    ],
+    "anchor": "Retry"
   },
   {
     "id": "/settings/wifi-transfer",

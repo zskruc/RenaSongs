@@ -166,7 +166,7 @@ function list() {
   const artistPickers: unknown[][] = [];
   const artworkEvents: string[] = [];
   let playbackToggles = 0;
-  const player = { shuffle: false, queueDealt: false, sourceHref: '', isPlaying: false,
+  const player = { shuffle: false, queueDealt: false, sourceHref: '', isPlaying: false, queue: [songA, songB],
     toggle() { playbackToggles++; } };
   const gestures: any[] = [];
   const scrolls: unknown[] = [];
@@ -237,7 +237,8 @@ function list() {
     '@/store/artistPicker': { useArtistPicker: (select: (s: unknown) => unknown) => select({ open(targets: unknown[]) { artistPickers.push(targets); } }) },
     '@/store/auth': { useAuthStore: Object.assign((select: (s: unknown) => unknown) => select({ offline: false }),
       { getState: () => ({ offline: false }) }) },
-    '@/store/player': { usePlayerStore: (select: (s: unknown) => unknown) => select(player) },
+    '@/store/player': { usePlayerStore: Object.assign((select: (s: unknown) => unknown) => select(player),
+      { getState: () => player }) },
     '@/store/settings': { useSettings: (select: (s: unknown) => unknown) => select(settings) },
     '@/theme': theme,
     '@/theme/motion': { motion: { duration: { fade: 120 }, reduceMotion: { decorative: 'system' } } },
@@ -826,6 +827,55 @@ describe('recycled shared playlist rendering and positions', () => {
     assert.equal(h.artistPickers.length, 1, 'collaborative albums keep the artist picker');
     assert.equal(JSON.stringify(h.artistPickers[0].map((target: any) => target.id)), '["artist-one","artist-two"]');
     assert.deepEqual(h.navigated, ['/artist/artist-one']);
+  });
+
+  it('pauses and resumes the same non-hero queue in each layout without restarting or changing shuffle', () => {
+    for (const layout of ['volta', 'minidisc', 'spotify', 'playlist-apple', 'playlist-spotify', 'favorites'] as const) {
+      const h = list();
+      h.setUiStyle(layout === 'volta' || layout === 'minidisc' || layout === 'playlist-apple' ? 'appleMusic' : 'spotify');
+      h.setPlaylistStyle('compact');
+      const playlist = layout.startsWith('playlist');
+      const sourceHref = playlist ? '/playlist/p1' : layout === 'favorites' ? '/favorites' : '/album/album-one';
+      h.render({ playlistId: playlist ? 'p1' : undefined, playlistPresentation: playlist, playbackSourceHref: playlist ? undefined : sourceHref,
+        albumActionLayout: layout === 'volta' ? 'volta' : undefined,
+        albumPresentation: layout === 'minidisc' ? { palette: buildMinidiscAlbumPalette('#315b7f', false) } : undefined });
+      const action = (pause: boolean) => {
+        let header = h.recycler().props.ListHeaderComponent;
+        if (layout === 'minidisc' || playlist) {
+          const name = playlist ? 'PlaylistDetailHeader' : 'MinidiscAlbumHeader';
+          const component = find(header, (node) => node.type === name
+            || typeof node.type === 'function' && node.type.name === name);
+          assert.ok(component, layout);
+          const runtime = hooks();
+          const module = load(playlist ? 'components/PlaylistDetailHeader.tsx' : 'components/volta/MinidiscAlbumHeader.tsx',
+            runtime.react, {
+              'react-native': native, 'expo-router': { Link: 'Link' }, './Icon': icon, '@/components/Icon': icon,
+              './Cover': { Cover: 'Cover' }, '@/components/Cover': { Cover: 'Cover' },
+              '@/components/ExplicitBadge': { ExplicitBadge: 'Explicit' }, '@/i18n': { useT: () => (value: string) => value },
+              '@/theme': theme,
+            });
+          runtime.begin();
+          header = module[name](component.props);
+          runtime.commit();
+        }
+        const button = find(header, (node) => node.props.accessibilityLabel === (pause ? 'Pause' : 'Play'));
+        assert.ok(button, layout);
+        return button.props.onPress;
+      };
+      h.setPlayer({ sourceHref, isPlaying: true, shuffle: true });
+      action(true)();
+      h.setPlayer({ isPlaying: false });
+      action(false)();
+      assert.equal(h.playbackToggles(), 2, layout);
+      assert.deepEqual(h.played, [], layout);
+      h.setPlayer({ sourceHref: '/unrelated', isPlaying: true });
+      action(false)();
+      h.setPlayer({ sourceHref, queue: [] });
+      action(false)();
+      assert.deepEqual(h.played, [0, 0], layout);
+      assert.equal(h.playbackToggles(), 2, layout);
+      h.unmount();
+    }
   });
 
   it('keeps a non-navigable playlist owner transparent to the existing cover target', () => {

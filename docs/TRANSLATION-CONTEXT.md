@@ -5,7 +5,7 @@
      `src/i18n/context.jsonc`, and where a string shows up is read off the
      code, so both are fixed at the source and this page follows. -->
 
-Every string the app can show, under the screen it shows up on. 2182 of them.
+Every string the app can show, under the screen it shows up on. 2202 of them.
 The second column is only filled in where the English is ambiguous on its own
 If one tripped you up and the column is empty, that is worth telling us, and
 the answer goes into `src/i18n/context.jsonc` where the next translator of the
@@ -56,9 +56,7 @@ you are actually typing into, which is easier than reading it here.
 
 | String | What it is |
 | --- | --- |
-| `{app} {new} is out. You have {old}.` |  |
 | `{app} {new} is out. You have {old}. The download is about {mb} MB.` |  |
-| `{n} more` | Under a heading of the update prompt: how many more lines of that kind the release notes have |
 | `{n} songs, {size}, copied into a folder of their own.` | The line under that title |
 | `1 day` | How long a shared link lasts, counted from the moment it is made |
 | `1 hour` | How long a shared link lasts, counted from the moment it is made. Not a time of day |
@@ -72,7 +70,6 @@ you are actually typing into, which is easier than reading it here.
 | `Back online` | The toast shown when the server answers again and the app comes out of offline mode |
 | `Battery optimization is on` | Title of the card warning that Android may cut playback off |
 | `BPM` | A property of the audio: beats per minute |
-| `Changes` | Heading in the update prompt over what a release changes |
 | `Channels` | A property of the audio: mono, stereo |
 | `Chapters and chapter stop` |  |
 | `Clean` | A value of `Content`: the edited version, with the explicit language taken out. Not "tidy" and not "free of noise" |
@@ -87,14 +84,12 @@ you are actually typing into, which is easier than reading it here.
 | `Devices` | The audio output devices to cast to |
 | `Disc {n}` | Heading over the songs of one disc of a multi-disc album. `{n}` is its number |
 | `Don't remind me` | Its other button: never show this again |
-| `Downloading {app} {version}` |  |
 | `Duration` | Label of a field in the song information sheet: how long the song is |
 | `Edit and export lyrics` |  |
 | `Explicit` | A value of `Content`: the recording carries a parental advisory (strong language). Also read out for the E badge next to a title |
 | `Export “{name}”?` | Confirms getting the files of an album or playlist out of the app |
 | `Export as M3U` |  |
 | `Find metadata for this song` |  |
-| `Fixes` | Heading in the update prompt over the bugs a release fixes |
 | `Format` | The file format (FLAC, MP3…), written as the player writes it |
 | `Genre` | Label of a field in the song information sheet |
 | `Go to album` | Leave this sheet and open the album the song is on |
@@ -112,7 +107,6 @@ you are actually typing into, which is easier than reading it here.
 | `Mix started` | The toast that says the app is now picking the songs |
 | `Moods` | Mood tags the server has on the song: mellow, energetic… |
 | `Navigation bar` | Settings screen: which tabs are on the bar at the bottom, and in what order |
-| `New features` | Heading in the update prompt over the new things a release brings. The lines under it stay in English |
 | `Next episodes` |  |
 | `No listening history yet` |  |
 | `Offline lyric translation` |  |
@@ -158,10 +152,8 @@ you are actually typing into, which is easier than reading it here.
 | `Try again` |  |
 | `Unknown title` | Fallback when the file and the server have no title |
 | `Unpin` | Stop keeping it at the top of its list |
-| `Update` | The button that installs a newer version of Resonus. A verb, not a noun: `Update it`, not `An update` |
 | `Update available` |  |
 | `View queue` | Read out by the screen reader for the button that opens the queue |
-| `What's new` | Opens what changed in this version |
 | `When the song ends` | A value of the sleep timer: stop when this song finishes, however long that is |
 | `Will pause after {n} songs` |  |
 | `Will pause in {n} min` | Toast when it is set |
@@ -421,6 +413,7 @@ you are actually typing into, which is easier than reading it here.
 | `Random songs` |  |
 | `Recent episodes` |  |
 | `Recent releases in your library` |  |
+| `Recently played songs` |  |
 | `Refresh recommendations` |  |
 | `Remove saved queue: {name}` |  |
 | `Resume queue: {name}` |  |
@@ -527,6 +520,7 @@ you are actually typing into, which is easier than reading it here.
 | `Add profile` | Add another account, keeping the ones already saved |
 | `Advanced` | The link that expands the advanced connection options |
 | `All the music on your device.` | The line under `Scan the whole phone` |
+| `API key` |  |
 | `Choose a folder (recommended)` | One of the two ways to find the phone's own music: point at a folder |
 | `Choose the server type` | The line above the list of server kinds |
 | `Couldn't sign in` | Error when we do not know why it failed |
@@ -541,10 +535,12 @@ you are actually typing into, which is easier than reading it here.
 | `Password` | The password field, on the login screen and wherever the server asks again |
 | `Plain-text password authentication` |  |
 | `Remove profile?` | Dialog title: take a saved account off this phone |
+| `Requires a server with OpenSubsonic API key support.` |  |
 | `Saved profiles` | The accounts already signed in to, to pick one |
 | `Scan the whole phone` | The other way: look everywhere for audio files |
 | `Sends the password directly instead of a salted token. Only enable it if your server sits behind a reverse proxy or SSO that requires it.` |  |
 | `Sign in` | The button that signs in. A verb |
+| `Sign in with an API key` |  |
 | `Subsonic server` | The type subtitle under Navidrome's logo, the same kind of line as `Media server` |
 | `Subsonic-compatible` | The subtitle under OpenSubsonic / Ampache |
 | `The music on your device is not touched.` | The rest of that warning: only the account's own downloads go |
@@ -1376,6 +1372,7 @@ you are actually typing into, which is easier than reading it here.
 | `Acoustic and ambient genre tags, or a slower tagged tempo.` |  |
 | `Ambient, classical and instrumental genre tags, or a moderate tagged tempo.` |  |
 | `Back to the nineties` |  |
+| `Clear search history?` |  |
 | `Could not search cached lyrics. Try again.` |  |
 | `Dance, electronic and rock genre tags, or a faster tagged tempo.` |  |
 | `Familiar favourites` |  |
@@ -1392,6 +1389,7 @@ you are actually typing into, which is easier than reading it here.
 | `Search your music` |  |
 | `Searches lyrics already saved on this device, including supplied translation and romanization.` |  |
 | `Song` | In search results, the little word under a result saying what kind of thing it is |
+| `Songs, albums, artists and playlists.` |  |
 | `Songs, albums, artists and playlists. What you open from here is kept for next time.` |  |
 | `Still unheard` |  |
 | `Tracks at least ten minutes long.` |  |
@@ -2335,6 +2333,8 @@ you are actually typing into, which is easier than reading it here.
 | `Build a device-only metadata index for full pinyin, initials, file paths and listening intentions. No audio or artwork is downloaded. Rebuild after changing your library.` |  |
 | `Build or refresh index` |  |
 | `Cancel indexing` |  |
+| `Clear search history` |  |
+| `Clear search history?` |  |
 | `Dance, electronic and rock genre tags, or a faster tagged tempo.` |  |
 | `Examples: zhoujielun or zjl finds 周杰伦. Paths only match metadata exposed by your music source. Searches use the last complete index and never a partial build.` |  |
 | `Familiar favourites` |  |
@@ -2349,6 +2349,8 @@ you are actually typing into, which is easier than reading it here.
 | `Not yet indexed` |  |
 | `Previously played tracks, ordered by the fewest reported plays.` |  |
 | `Release years from 1990 to 1999.` |  |
+| `Save search history` |  |
+| `Search history` |  |
 | `Still unheard` |  |
 | `Tracks at least ten minutes long.` |  |
 | `Tracks marked as favourites in the indexed library.` |  |
@@ -2488,6 +2490,7 @@ you are actually typing into, which is easier than reading it here.
 
 | String | What it is |
 | --- | --- |
+| `{n} ms` |  |
 | `A–B repeat` |  |
 | `Always` | A value of when a downloaded song is played from the file instead of streamed |
 | `At “Original” quality nothing is transcoded.` |  |
@@ -2510,6 +2513,7 @@ you are actually typing into, which is easier than reading it here.
 | `On opening with nothing playing, take the newer queue another player left on the server.` |  |
 | `Only if it is the original file` | One of the values of “Play downloaded songs from the phone” |
 | `Original` | Quality option: the file exactly as it is on the server, nothing transcoded. It also appears in quotes inside two descriptions on those screens, so use the same wording in all three |
+| `Pause and resume fade` |  |
 | `Pick up the queue from other players` | A switch: whether to take the queue another player left on the server when the app is opened with nothing playing |
 | `Play downloaded songs from the phone` |  |
 | `Play similar songs when the queue ends. Mixes always do.` | The line under “Autoplay”, explaining it |
@@ -2931,6 +2935,21 @@ you are actually typing into, which is easier than reading it here.
 | `System` | Two places: a theme setting (use whichever appearance the phone itself is set to, light or dark), and `System::section`, the heading in Settings › Quality & playback over Keep screen on and the battery warning. Add `System::section` to your file if one word cannot do both |
 | `Theme` | The screen where the appearance and the accent colour are chosen, and the name of the row that opens it |
 
+## Settings › Whats new
+
+| String | What it is |
+| --- | --- |
+| `Changes` | Heading in the update prompt over what a release changes |
+| `Could not load release notes.` |  |
+| `Downloading update` |  |
+| `Fixes` | Heading in the update prompt over the bugs a release fixes |
+| `Installed version` |  |
+| `New features` | Heading in the update prompt over the new things a release brings. The lines under it stay in English |
+| `Release notes are not published for this version yet.` |  |
+| `Update` | The button that installs a newer version of Resonus. A verb, not a noun: `Update it`, not `An update` |
+| `View release on GitHub` |  |
+| `What's new` | Opens what changed in this version |
+
 ## Settings › Wifi transfer
 
 | String | What it is |
@@ -3065,6 +3084,8 @@ you are actually typing into, which is easier than reading it here.
 | `Created playlist not found` |  |
 | `CUE audio is being cleared` |  |
 | `CUE audio is being cleared. Try again when clearing finishes.` |  |
+| `Custom minutes` |  |
+| `Custom song count` |  |
 | `Default` | Sorting pill: what you get when nothing is sorted, which is the order the server keeps its songs in. Not alphabetical, and not Resonus deciding. On a playlist it is the order the list came in, which is the one you made by dragging the songs if it is an ordinary playlist and the one its rules produced if it is a smart one — hence a word that is true of both rather than "custom" or "pre-defined" |
 | `Delete` | The confirm button of a delete dialog, for a playlist or a radio station |
 | `Delete downloaded episodes` |  |
@@ -3090,6 +3111,7 @@ you are actually typing into, which is easier than reading it here.
 | `Duplicate songs` |  |
 | `Enable all server libraries before a complete backup or missing-track scan.` |  |
 | `English` |  |
+| `Enter an API key` |  |
 | `Episode details` |  |
 | `Episode notes` |  |
 | `Export` | Get the downloaded file itself out of the app, as a file. Not the same as `Share`, which makes a link on the server |
@@ -3105,6 +3127,8 @@ you are actually typing into, which is easier than reading it here.
 | `Home` | The first tab, and a folder in the car |
 | `Import, export & transfer` |  |
 | `Interface & library` |  |
+| `Invalid API key` |  |
+| `Invalid server address` |  |
 | `Keep spoken audio, saved positions and listening sessions together.` |  |
 | `Library` | The settings section, and a folder in the car |
 | `Library & metadata` |  |
@@ -3224,6 +3248,7 @@ you are actually typing into, which is easier than reading it here.
 | `Songs already downloaded will be kept.` | The line under that title: stopping does not undo what already arrived |
 | `Sort` | Read out by the screen reader for the button that opens the sort options. A verb |
 | `Sort by` | Heading over the sort options |
+| `Start timer` |  |
 | `Stop` | Stop a download that is running. Not stop playback |
 | `Stop download?` | Dialog title: stop a download that is running |
 | `Storage & maintenance` |  |
@@ -3233,6 +3258,7 @@ you are actually typing into, which is easier than reading it here.
 | `The server did not return a link` |  |
 | `Theme, glass, text and page layouts` |  |
 | `This playlist cannot be edited.` |  |
+| `This server did not return an account for the API key` |  |
 | `This song can't be cast` | Toast: the speaker or TV will not take this file |
 | `Track number` |  |
 | `Turn off` | Turn off the sleep timer |

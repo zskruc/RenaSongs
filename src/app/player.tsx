@@ -61,6 +61,7 @@ import { useScreenSize } from '@/hooks/useScreenSize';
 import { useT } from '@/i18n';
 import { revealOffset } from '@/lib/playerReveal';
 import { playerRevealGuard } from '@/lib/playerRevealOwner';
+import { songAlbumHref } from '@/lib/albumHref';
 import { artistTargets } from '@/lib/artistNav';
 import { formatGroupedDeviceLabel } from '@/lib/format';
 import { applyStarChange, resyncFavorites } from '@/lib/favoritesCache';
@@ -466,10 +467,11 @@ function ResonusPlayerScreen() {
   const playFill = buttonPalette?.accent ?? (lightMode ? toneOf(tintBase, 0.22, 0.2) : toneOf(tintBase, 0.9, 0.3));
   const playInk = buttonPalette?.onAccent ?? (lightMode ? toneOf(tintBase, 0.97, 0.2) : toneOf(tintBase, 0.14, 0.3));
   const ink = palette?.text ?? (lightMode ? toneOf(tintBase, 0.2, 0.2) : colors.text);
-  // Under the blurred artwork the flat colour is irrelevant, but it still
-  // paints the frame before the image decodes, so it stays dark rather than
-  // flashing the old grey.
-  const targetBg = palette?.background ?? (paletteEnabled ? colors.playerPlain : colorBackground ? dominant : background === 'cover' ? colors.background : colors.playerPlain);
+  // Match the current artwork during decode. The classic cover treatment
+  // keeps its existing blur and scrim when the image becomes visible.
+  const coverUnderlay = coverTint.known ? coverTint.color : colors.background;
+  const targetBg = palette?.background ?? (paletteEnabled ? colors.playerPlain
+    : colorBackground ? dominant : background === 'cover' ? coverUnderlay : colors.playerPlain);
   const bgColor = useSharedValue(targetBg);
   const previousBackgroundTheme = useRef(lightMode);
   useEffect(() => {
@@ -841,7 +843,7 @@ function ResonusPlayerScreen() {
         void toggleFavorite();
         break;
       case 'album':
-        if (song?.albumId) pushOnce(`/album/${song.albumId}`);
+        if (song?.albumId) pushOnce(songAlbumHref(song.albumId, song.id));
         break;
       default:
         break;
@@ -975,6 +977,7 @@ function ResonusPlayerScreen() {
   // everywhere else. A stream that announces nothing leaves them as they were:
   // the station's name and "Radio".
   const title = live?.title ?? displayed?.title ?? song.title;
+  const albumHref = song.albumId ? songAlbumHref(song.albumId, song.id) : undefined;
   const artistName = live?.artist ?? displayed?.artist ?? t('Unknown artist');
   // With the two lines above taken by the track, this one is all that is left to
   // say which station it is, so a radio puts its name here and does it whether
@@ -1320,11 +1323,11 @@ function ResonusPlayerScreen() {
               />
             ) : null}
             <View style={{ flex: 1 }}>
-              {song.albumId ? (
+              {albumHref ? (
                 <GlassPressable
                   enabled={false} style={styles.tapText}
                   hitSlop={6}
-                  onPress={() => router.push(`/album/${song.albumId}` as never)}
+                  onPress={() => router.push(albumHref as never)}
                 >
                   <MarqueeText text={title} active={decorativeActive} style={[styles.title, paletteTextStyle]} enabled={marqueeTitles} />
                 </GlassPressable>
@@ -1340,8 +1343,8 @@ function ResonusPlayerScreen() {
                         targets.length > 1
                           ? openArtistPicker(targets)
                           : router.push(`/artist/${targets[0].id}`);
-                const goAlbum = song.albumId
-                  ? () => router.push(`/album/${song.albumId}` as never)
+                const goAlbum = albumHref
+                  ? () => router.push(albumHref as never)
                   : undefined;
                 return (
                   <>

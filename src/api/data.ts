@@ -1,6 +1,6 @@
 import { metadataArtworkUri } from '@/lib/metadata/artworkRegistry';
 import { customizationScope as artworkScope } from '@/lib/localCustomizations';
-import { downloadedFiles } from '@/lib/downloadsDb';
+import { downloadedFiles, downloadedSongAlbumId } from '@/lib/downloadsDb';
 import { completeDownloadedPlaylists } from '@/lib/downloadedPlaylists';
 import { guardDownloadedRead } from '@/lib/downloadedBrowse';
 import { canEditTracks } from '@/lib/playlistMembership';
@@ -429,9 +429,24 @@ async function byYearPage(
   return all.slice(offset, offset + size);
 }
 
-export function getAlbum(id: string): Promise<{ album: Subsonic.Album; songs: Subsonic.Song[] }> {
+export function getAlbum(id: string, viaSong?: string): Promise<{ album: Subsonic.Album; songs: Subsonic.Song[] }> {
   if (isOffline()) {
-    return guardDownloadedRead(() => serverOffline() ? mirrorAlbum(id) : Local.getAlbum(id));
+    const usingMirror = serverOffline();
+    const primary = guardDownloadedRead(() => usingMirror ? mirrorAlbum(id) : Local.getAlbum(id));
+    const dir = usingMirror && viaSong ? activeServerDir() : null;
+    if (!dir || !viaSong) return primary;
+    return guardDownloadedRead(async () => {
+      const album = await primary;
+      if (album.songs.some((song) => !song.unavailable)) return album;
+      // A rescan can assign an album a new id while the originating track's
+      // download still belongs to the old album. The song id is an indexed lookup.
+      const savedId = await guardDownloadedRead(() =>
+        downloadedSongAlbumId(dir, viaSong).catch(() => undefined),
+      );
+      if (!savedId || savedId === id || !isOffline()) return album;
+      const saved = await Local.getAlbum(savedId);
+      return saved.songs.some((song) => song.id === viaSong && !song.unavailable) ? saved : album;
+    });
   }
   const owner = auth();
   return guardDownloadedRead(() => Subsonic.getAlbum(owner, id)).then((res) => {

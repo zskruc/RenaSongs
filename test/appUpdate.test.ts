@@ -44,7 +44,7 @@ const hook = registerHooks({
     return next(specifier, context);
   },
 });
-const { checkForUpdate, compareVersions, currentVersion, downloadApk } = await import('@/lib/appUpdate');
+const { checkForUpdate, compareVersions, currentVersion, downloadApk, installedReleaseNotes } = await import('@/lib/appUpdate');
 hook.deregister();
 
 const originalFetch = globalThis.fetch;
@@ -100,6 +100,7 @@ describe('updates from the Glass repository', () => {
       size: 12345,
       pageUrl: 'https://github.com/zskruc/RenaSongs/releases/tag/v0.8.5',
       notes: { added: [], changed: ['Glass fork update.'], fixed: ['Keep the custom player.'] },
+      body: '### Changed\n- Glass fork update.\n\n### Fixed\n- Keep the custom player.',
     });
   });
 
@@ -153,5 +154,27 @@ describe('updates from the Glass repository', () => {
     assert.deepEqual(device.download, { url: APK_URL, signal: controller.signal });
     assert.equal(device.deletedFiles, 1);
     assert.deepEqual(progress, [0.25]);
+  });
+});
+
+
+describe('installed release notes and constrained assets', () => {
+  it('loads only the own exact installed tag and never substitutes a newer release', async () => {
+    const calls: string[] = [];
+    globalThis.fetch = async (url) => { calls.push(String(url)); return Response.json(publishedRelease('0.8.4')); };
+    assert.equal((await installedReleaseNotes('0.8.4'))?.version, '0.8.4');
+    assert.deepEqual(calls, ['https://api.github.com/repos/zskruc/RenaSongs/releases/tags/v0.8.4']);
+    globalThis.fetch = async () => Response.json(publishedRelease('0.8.5'));
+    assert.equal(await installedReleaseNotes('0.8.4'), null);
+    globalThis.fetch = async () => new Response('', { status: 404 });
+    assert.equal(await installedReleaseNotes('0.8.4'), null);
+  });
+  it('never downloads an upstream or unrelated APK even when release metadata supplies it', async () => {
+    globalThis.fetch = async () => Response.json({ ...publishedRelease(), html_url: 'https://github.com/juananzzz/resonus/releases/tag/v0.8.5',
+      assets: [{ name: 'app.apk', browser_download_url: 'https://github.com/juananzzz/resonus/releases/download/v0.8.5/app.apk' }] });
+    const release = (await checkForUpdate(true))!;
+    assert.equal(release.apkUrl, undefined); assert.equal(release.pageUrl, RELEASES_PAGE);
+    await assert.rejects(downloadApk({ ...release, apkUrl: 'https://evil.test/app.apk' }, () => {}, new AbortController().signal), /Untrusted/);
+    assert.equal(device.download, null); assert.equal(device.deletedFiles, 0);
   });
 });

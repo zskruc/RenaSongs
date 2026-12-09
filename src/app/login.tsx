@@ -135,6 +135,8 @@ export default function LoginScreen() {
   const [serverUrl, setServerUrl] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [apiKey, setApiKey] = useState('');
+  const [useApiKey, setUseApiKey] = useState(false);
   // Plain-text auth (`p=enc:`) for proxy/SSO setups that don't validate the
   // salted hash; off by default (token+salt is standard and secure).
   const [plainAuth, setPlainAuth] = useState(false);
@@ -158,7 +160,8 @@ export default function LoginScreen() {
   const supportsPlainAuth = server === 'navidrome' || server === 'opensubsonic';
   // Password not enforced: some servers have accounts without passwords (e.g.
   // Jellyfin public demo).
-  const canSubmit = serverUrl.trim() && username.trim() && !loading;
+  const apiKeyMode = supportsPlainAuth && useApiKey;
+  const canSubmit = !!serverUrl.trim() && !!(apiKeyMode ? apiKey.trim() : username.trim()) && !loading;
   const visible = profiles.slice(0, MAX_VISIBLE);
   const overflow = profiles.length > MAX_VISIBLE;
 
@@ -170,6 +173,8 @@ export default function LoginScreen() {
     setServer(key);
     setError(null);
     setPlainAuth(false);
+    setUseApiKey(false);
+    setApiKey('');
     setShowAdvanced(false);
     setStep('form');
   }
@@ -193,10 +198,12 @@ export default function LoginScreen() {
   }
 
   async function onSubmit() {
+    if (!canSubmit) return;
     setError(null);
     setLoading(true);
     try {
-      await login(serverUrl, username, password, server, supportsPlainAuth && plainAuth);
+      await login(serverUrl, apiKeyMode ? '' : username, apiKeyMode ? apiKey : password,
+        server, !apiKeyMode && supportsPlainAuth && plainAuth, apiKeyMode);
     } catch (e) {
       setError(e instanceof Error ? e.message : t("Couldn't sign in"));
     } finally {
@@ -401,7 +408,7 @@ export default function LoginScreen() {
                       onChangeText={setServerUrl}
                     />
                   </View>
-                  <View collapsable={false} style={[styles.inputRow, { backgroundColor: 'transparent' }]}>
+                  {!apiKeyMode && <View collapsable={false} style={[styles.inputRow, { backgroundColor: 'transparent' }]}>
                     <GlassBackdrop radius={radius.md} tint={colors.surfaceHighlight} />
                     <Icon name="person-outline" size={20} color={colors.textMuted} />
                     <TextInput
@@ -413,19 +420,21 @@ export default function LoginScreen() {
                       value={username}
                       onChangeText={setUsername}
                     />
-                  </View>
+                  </View>}
                   <View collapsable={false} style={[styles.inputRow, { backgroundColor: 'transparent' }]}>
                     <GlassBackdrop radius={radius.md} tint={colors.surfaceHighlight} />
                     <Icon name="lock-closed-outline" size={20} color={colors.textMuted} />
                     <TextInput
                       style={styles.inputFlex}
-                      placeholder={t('Password')}
+                      key={apiKeyMode ? 'apiKey' : 'password'}
+                      accessibilityLabel={apiKeyMode ? t('API key') : t('Password')}
+                      placeholder={apiKeyMode ? t('API key') : t('Password')}
                       placeholderTextColor={colors.textMuted}
                       secureTextEntry
                       autoCapitalize="none"
                       autoCorrect={false}
-                      value={password}
-                      onChangeText={setPassword}
+                      value={apiKeyMode ? apiKey : password}
+                      onChangeText={apiKeyMode ? setApiKey : setPassword}
                     />
                   </View>
 
@@ -442,8 +451,17 @@ export default function LoginScreen() {
                           color={colors.textSecondary}
                         />
                       </GlassPressable>
-                      {showAdvanced ? (
+                      {showAdvanced ? (<>
                         <View style={styles.switchRow}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.switchLabel}>{t('Sign in with an API key')}</Text>
+                            <Text style={styles.switchDesc}>{t('Requires a server with OpenSubsonic API key support.')}</Text>
+                          </View>
+                          <GlassSwitch value={apiKeyMode} disabled={loading}
+                            onValueChange={(value) => { setUseApiKey(value); setError(null); }}
+                            trackColor={{ false: colors.control, true: colors.accent }} thumbColor={colors.knob} />
+                        </View>
+                        {!apiKeyMode && <View style={styles.switchRow}>
                           <View style={{ flex: 1 }}>
                             <Text style={styles.switchLabel}>
                               {t('Plain-text password authentication')}
@@ -458,8 +476,8 @@ export default function LoginScreen() {
                             trackColor={{ false: colors.control, true: colors.accent }}
                             thumbColor={colors.knob}
                           />
-                        </View>
-                      ) : null}
+                        </View>}
+                      </>) : null}
                     </View>
                   ) : null}
 

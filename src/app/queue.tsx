@@ -18,8 +18,8 @@ import { MenuMorphItem } from '@/components/MenuMorphItem';
  */
 import { GlassPressable } from '@/components/glass';
 import Icon from '@/components/Icon';
-import { useRouter } from 'expo-router';
-import { memo, useMemo, useRef, useState } from 'react';
+import { useIsFocused, useRouter } from 'expo-router';
+import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
 import { Gesture } from 'react-native-gesture-handler';
 import Animated from 'react-native-reanimated';
@@ -41,6 +41,7 @@ import { EmptyState } from '@/components/EmptyState';
 import { ExplicitBadge, useExplicitBadge } from '@/components/ExplicitBadge';
 import { SheetModal } from '@/components/SheetModal';
 import { TrackSwipeable } from '@/components/TrackSwipeable';
+import { useQueueOpeningPosition } from '@/hooks/useQueueOpeningPosition';
 import { useListPadding } from '@/hooks/useScreenSize';
 import { songsLabel, useT } from '@/i18n';
 import { formatTotalDuration } from '@/lib/format';
@@ -183,6 +184,7 @@ export default function QueueScreen() {
   const t = useT();
   const lang = useSettings((s) => s.language);
   const router = useRouter();
+  const focused = useIsFocused();
   const queue = usePlayerStore((s) => s.queue);
   const index = usePlayerStore((s) => s.index);
   const source = usePlayerStore((s) => s.source);
@@ -203,7 +205,7 @@ export default function QueueScreen() {
   const [confirmClear, setConfirmClear] = useState(false);
   // Horizontal movement belongs to the row. A vertical pull remains a list
   // gesture, including when it starts from a row's reorder handle.
-  const listPan = useMemo(() => Gesture.Pan().activeOffsetY([-10, 10]).failOffsetX([-20, 20]), []);
+  const listPan = useMemo(() => Gesture.Pan().activeOffsetY([-10, 10]).failOffsetX([-20, 20]).shouldCancelWhenOutside(false), []);
   const dragTarget = useRef<{ from: number; start: number; queue: Song[]; scope: string | null } | null>(null);
   // ⋯ menu (imperative: opening/closing doesn't re-render the screen).
   const menuRef = useRef<() => void>(() => {});
@@ -214,7 +216,7 @@ export default function QueueScreen() {
 
   const showPrevious = useSettings((s) => s.showPlayedInQueue);
   const current = queue[index] ?? null;
-  const upcoming = queue.slice(index + 1);
+  const upcoming = useMemo(() => queue.slice(index + 1), [queue, index]);
   /**
    * Where the list starts. With the played ones hidden it is the current song;
    * with them shown it is the whole queue, and then everything behind the
@@ -227,9 +229,19 @@ export default function QueueScreen() {
    */
   const start = showPrevious ? 0 : index;
   const scope = savedQueueScope();
-  const captureDrag = (from: number) => { dragTarget.current = { from, start, queue, scope }; };
   // Memoised: `data` changing identity on every render re-renders every row.
   const rows = useMemo(() => queue.slice(start), [queue, start]);
+  const { listKey, positioning, ...openingPosition } = useQueueOpeningPosition<Song>(
+    focused, current && showPrevious ? index : 0, current ? rows.length : 0,
+  );
+  const activeList = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    activeList.current = focused ? listKey : null;
+    return () => { activeList.current = null; dragTarget.current = null; };
+  }, [focused, listKey]);
+  const captureDrag = (from: number) => {
+    if (activeList.current === listKey) dragTarget.current = { from, start, queue, scope };
+  };
   /**
    * A stable key per queue entry: its id plus which occurrence of that id it is
    * within the WHOLE queue, so the same song twice still gets distinct keys.
@@ -246,7 +258,7 @@ export default function QueueScreen() {
       return `${s.id}#${n}`;
     });
   }, [queue]);
-  const totalSec = upcoming.reduce((acc, s) => acc + (s.duration ?? 0), 0);
+  const totalSec = useMemo(() => upcoming.reduce((acc, s) => acc + (s.duration ?? 0), 0), [upcoming]);
 
   // Source label for the "Next from:" section; favorites/history sentinels
   // are translated (like in the player). Playing a mix that autoplay grew, it
@@ -377,8 +389,14 @@ export default function QueueScreen() {
 
       {current ? (
         <ReorderableList
+          key={listKey}
           {...reorderListPerf}
           {...autoscroll}
+          {...openingPosition}
+          style={positioning ? styles.positioningList : undefined}
+          pointerEvents={positioning ? 'none' : 'auto'}
+          importantForAccessibility={positioning ? 'no-hide-descendants' : 'auto'}
+          accessibilityElementsHidden={positioning}
           panGesture={listPan}
           shouldUpdateActiveItem
           data={rows}
@@ -408,6 +426,7 @@ export default function QueueScreen() {
             scheduleOnRN(captureDrag, event.index);
           }}
           onReorder={({ from, to }: ReorderableListReorderEvent) => {
+            if (activeList.current !== listKey) return;
             const target = dragTarget.current;
             dragTarget.current = null;
             // Release animation is asynchronous. If the visible slice slid
@@ -549,6 +568,7 @@ const styles = themed((colors) => ({
   headerTitle: { color: colors.text, fontSize: fontSize.lg, letterSpacing: tracking.heading, fontWeight: '500' },
   headerSub: { color: colors.textSecondary, fontSize: fontSize.xs, marginTop: 2 },
   list: { flexGrow: 1, paddingBottom: spacing.sm },
+  positioningList: { opacity: 0 },
   emptyWrap: { flex: 1, justifyContent: 'center' },
   sectionHeader: {
     color: colors.textSecondary,

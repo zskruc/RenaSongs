@@ -28,30 +28,25 @@
  * The download has its own window rather than living in the dialog: 57 MB needs
  * a progress bar and a way out, and `Dialog` is built for a question.
  */
-import { GlassPressable } from '@/components/glass';
-import { MenuGlassCardFrame } from '@/components/MenuGlassCard';
+import { MenuGlassCardFrame, MenuGlassCardHeader } from '@/components/MenuGlassCard';
+import { ReleaseNewsContent, ReleaseUpdateAction } from '@/components/ReleaseNewsContent';
 import { usePopupMorphPresence } from '@/hooks/usePopupMorphPresence';
 import { useEffect } from 'react';
 import {
-  ActivityIndicator,
   AppState,
-  Linking,
   Modal,
+  ScrollView,
   Text,
-  View,
 } from 'react-native';
 
-import { useAccent } from '@/hooks/useAccent';
 import { useT } from '@/i18n';
-import { clearDownloadedApk, currentVersion, RELEASES_PAGE } from '@/lib/appUpdate';
+import { clearDownloadedApk, currentVersion } from '@/lib/appUpdate';
 import { PROJECT_NAME } from '@/lib/project';
-import { summarize, type NoteKind, type ReleaseNotes } from '@/lib/releaseNotes';
+import { colors, fontSize, spacing } from '@/theme';
 import { useAuthStore } from '@/store/auth';
 import { useNetworkType } from '@/store/networkType';
 import { useSettings } from '@/store/settings';
 import { useUpdate } from '@/store/update';
-import { colors, fontSize, radius, spacing, themed } from '@/theme';
-import { Dialog } from './Dialog';
 
 /** Whether this launch has already cleaned up after the previous one. */
 let swept = false;
@@ -66,11 +61,10 @@ const TICK_MS = 30 * 60 * 1000;
 
 export function UpdatePrompt() {
   const t = useT();
-  const accent = useAccent();
   const enabled = useSettings((s) => s.updateCheck);
   const hydrated = useSettings((s) => s.hydrated);
-  const cellular = useNetworkType((s) => s.cellular);
   const connected = useNetworkType((s) => s.connected);
+  const cellular = useNetworkType((s) => s.cellular);
   // Offline mode as an instruction rather than as a circumstance: a server
   // account whose owner pressed the button in Settings. The local profile
   // (`offline` with no account) and a fall to offline are both `offline` too,
@@ -83,8 +77,8 @@ export function UpdatePrompt() {
   const start = useUpdate((s) => s.start);
   const resume = useUpdate((s) => s.resume);
   const close = useUpdate((s) => s.close);
-  const downloadPopup = usePopupMorphPresence(phase === 'downloading', release?.version);
-  const cancelDownload = () => downloadPopup.close(close);
+  const downloadPopup = usePopupMorphPresence(phase === 'offered' || phase === 'downloading', release?.version);
+  const cancelDownload = () => phase === 'downloading' ? close() : downloadPopup.close(close);
 
   // Whatever a previous run downloaded is 57 MB of somebody's storage, and by
   // now it has either been installed or given up on. Not tied to the switch:
@@ -124,168 +118,21 @@ export function UpdatePrompt() {
     return () => sub.remove();
   }, [phase, resume]);
 
-  const version = release?.version;
-  const megabytes = release?.size ? Math.round(release.size / 1_000_000) : 0;
-
-  return (
-    <>
-      <Dialog
-        visible={phase === 'offered' && !!version}
-        title={t('Update available')}
-        message={
-          // The size only when it is somebody's data plan. On Wi-Fi it is a
-          // number that answers a question nobody asked.
-          //
-          // The number goes in bare, with no `v` in front of it. That letter is
-          // English shorthand and it was being glued on here, which made it
-          // every language's whether they wanted it or not: a translator who
-          // would rather write the word for "version" got "version v0.7.0" and
-          // no way to do anything about it. Now the sentence decides, which is
-          // where a decision about wording belongs.
-          cellular && megabytes > 0
-            ? t('{app} {new} is out. You have {old}. The download is about {mb} MB.', {
-                app: PROJECT_NAME,
-                new: version ?? '',
-                old: currentVersion(),
-                mb: megabytes,
-              })
-            : t('{app} {new} is out. You have {old}.', {
-                app: PROJECT_NAME,
-                new: version ?? '',
-                old: currentVersion(),
-              })
-        }
-        confirmLabel={t('Update')}
-        neutral={{
-          // What changed is the one thing that answers "should I?", and the
-          // notes are written per release and far too long for a dialog. Not a
-          // third answer to the question: it closes nothing, because reading
-          // what changed and then pressing Update is the point of it. Same
-          // words as the row in Settings › About that opens the same page.
-          label: t("What's new"),
-          // Otherwise it is one more grey line among grey lines, and nothing
-          // says it is a place to go rather than something being told to you.
-          icon: 'open-outline',
-          onPress: () => void Linking.openURL(release?.pageUrl ?? RELEASES_PAGE),
-        }}
-        onCancel={close}
-        onConfirm={start}
-      >
-        {release?.notes ? <NotesSummary notes={release.notes} /> : null}
-      </Dialog>
-
-      {/* Nothing to say while the system screen is open: it is on top of us and
-          the prompt underneath would only be in the way when it closes. */}
-      <Modal
-        visible={downloadPopup.mounted}
-        transparent
-        animationType="none"
-        onRequestClose={cancelDownload}
-        onShow={downloadPopup.animation.onModalShow}
-      >
-        <MenuGlassCardFrame onClose={cancelDownload} motion={downloadPopup.animation.motion}
-          backdropStyle={downloadPopup.animation.backdropStyle} cardStyle={downloadPopup.animation.sheetStyle}
-          onLayout={downloadPopup.animation.onSheetLayout}>
-            <Text style={styles.title}>
-              {t('Downloading {app} {version}', { app: PROJECT_NAME, version: version ?? '' })}
-            </Text>
-            <View style={styles.track}>
-              <View
-                style={[
-                  styles.fill,
-                  { width: `${Math.round(progress * 100)}%`, backgroundColor: accent },
-                ]}
-              />
-            </View>
-            <View style={styles.status}>
-              {/* Until the first bytes land there is no fraction to show, and a
-                  bar sitting at zero reads as stuck. */}
-              {progress > 0 ? (
-                <Text style={styles.percent}>{`${Math.round(progress * 100)}%`}</Text>
-              ) : (
-                <ActivityIndicator size="small" color={colors.textSecondary} />
-              )}
-            </View>
-            <GlassPressable variant="subtle"
-              accessibilityRole="button"
-              onPress={cancelDownload}
-              style={({ pressed }) => [styles.cancel, pressed && { opacity: 0.6 }]}
-            >
-              <Text style={styles.cancelLabel}>{t('Cancel')}</Text>
-            </GlassPressable>
-        </MenuGlassCardFrame>
-      </Modal>
-    </>
-  );
+  return <Modal visible={downloadPopup.mounted} transparent animationType="none"
+    onRequestClose={cancelDownload} onShow={downloadPopup.animation.onModalShow}>
+    <MenuGlassCardFrame onClose={cancelDownload} maxWidth={420} menuDragEnabled={phase !== 'downloading'}
+      motion={downloadPopup.animation.motion} backdropStyle={downloadPopup.animation.backdropStyle}
+      cardStyle={downloadPopup.animation.sheetStyle} onLayout={downloadPopup.animation.onSheetLayout}>
+      <MenuGlassCardHeader title={t(phase === 'downloading' ? 'Downloading update' : 'Update available')} onClose={cancelDownload} />
+      <ScrollView style={{ maxHeight: 390, flexShrink: 1 }} showsVerticalScrollIndicator={false}>
+        {cellular && phase === 'offered' && release?.size ? <Text style={{ color: colors.textSecondary, fontSize: fontSize.sm, lineHeight: 21, marginBottom: spacing.md }}>
+          {t('{app} {new} is out. You have {old}. The download is about {mb} MB.', {
+            app: PROJECT_NAME, new: release.version, old: currentVersion(), mb: Math.round(release.size / 1_000_000),
+          })}
+        </Text> : null}
+        {release ? <ReleaseNewsContent release={release} /> : null}
+      </ScrollView>
+      <ReleaseUpdateAction progress={progress} downloading={phase === 'downloading'} start={start} cancel={cancelDownload} />
+    </MenuGlassCardFrame>
+  </Modal>;
 }
-
-/** How many lines of the notes the prompt shows, all sections together. */
-const SUMMARY_LINES = 4;
-
-/**
- * What the release brings, in a few lines: enough to tell new things from
- * fixes and decide, not the notes themselves, which are a tap away under
- * What's new. The lines are the CHANGELOG's own, so they stay in English.
- */
-function NotesSummary({ notes }: { notes: ReleaseNotes }) {
-  const t = useT();
-  const label: Record<NoteKind, string> = {
-    added: t('New features'),
-    changed: t('Changes'),
-    fixed: t('Fixes'),
-  };
-  return (
-    <View style={styles.notes}>
-      {summarize(notes, SUMMARY_LINES).map(({ kind, shown, more }) => (
-        <View key={kind} style={styles.section}>
-          <Text style={styles.sectionLabel}>{label[kind]}</Text>
-          {shown.map((line, i) => (
-            <View key={i} style={styles.item}>
-              <Text style={styles.dot}>•</Text>
-              <Text style={styles.itemText} numberOfLines={2}>
-                {line}
-              </Text>
-            </View>
-          ))}
-          {more > 0 ? <Text style={styles.more}>{t('{n} more', { n: more })}</Text> : null}
-        </View>
-      ))}
-    </View>
-  );
-}
-
-const styles = themed((colors) => ({
-  notes: { gap: spacing.sm },
-  section: { gap: 2 },
-  sectionLabel: { color: colors.text, fontSize: fontSize.sm, fontWeight: '500' },
-  item: { flexDirection: 'row', gap: spacing.xs + 2 },
-  dot: { color: colors.textSecondary, fontSize: fontSize.sm },
-  itemText: { flex: 1, color: colors.textSecondary, fontSize: fontSize.sm },
-  more: { color: colors.textMuted, fontSize: fontSize.xs, marginLeft: spacing.sm + 4 },
-  backdrop: {
-    flex: 1,
-    backgroundColor: colors.backdropStrong,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: spacing.xl,
-  },
-  card: {
-    width: '100%',
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-    padding: spacing.lg,
-    gap: spacing.md,
-  },
-  title: { color: colors.text, fontSize: fontSize.md, fontWeight: '500' },
-  track: {
-    height: 4,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surfaceHighlight,
-    overflow: 'hidden',
-  },
-  fill: { height: '100%', backgroundColor: colors.accent },
-  status: { minHeight: 20, justifyContent: 'center' },
-  percent: { color: colors.textSecondary, fontSize: fontSize.sm },
-  cancel: { alignSelf: 'flex-end', paddingVertical: spacing.xs, paddingHorizontal: spacing.sm },
-  cancelLabel: { color: colors.textSecondary, fontSize: fontSize.md, fontWeight: '500' },
-}));

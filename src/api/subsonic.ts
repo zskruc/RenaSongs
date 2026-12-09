@@ -77,6 +77,8 @@ export interface SubsonicAuth {
    * still uses token + salt (hence it doesn't reuse `password`).
    */
   ndPassword?: string;
+  /** OpenSubsonic credential, stored in the same profile as password-based auth. */
+  apiKey?: string;
   /**
    * Jellyfin (own API, see `jellyfin.ts`): session token, user id and device
    * id. In these profiles `token`/`salt` are empty.
@@ -414,6 +416,26 @@ export async function makeAuth(
   };
 }
 
+/** OpenSubsonic binds the credential to the server-reported account name. */
+export async function makeApiKeyAuth(server: string, key: string, serverType?: string): Promise<SubsonicAuth> {
+  const apiKey = key.trim();
+  if (!apiKey) throw new SubsonicRequestError(tg('Enter an API key'), false);
+  const serverUrl = normalizeUrl(server);
+  try {
+    const url = new URL(serverUrl);
+    if (!url.hostname || url.username || url.password || url.search || url.hash) throw new Error();
+  } catch {
+    throw new SubsonicRequestError(tg('Invalid server address'), false);
+  }
+  const auth: SubsonicAuth = { serverUrl, username: '', token: '', salt: '', apiKey, serverType };
+  const res = await request<{ tokenInfo?: { username?: unknown } }>(auth, 'tokenInfo.view', {}, true);
+  const username = res.tokenInfo?.username;
+  if (typeof username !== 'string' || !username.trim()) {
+    throw new SubsonicRequestError(tg('This server did not return an account for the API key'), false);
+  }
+  return { ...auth, username };
+}
+
 /** Strips trailing slash and ensures the http(s) scheme. */
 export function normalizeUrl(url: string): string {
   let u = url.trim().replace(/\/+$/, '');
@@ -422,7 +444,9 @@ export function normalizeUrl(url: string): string {
 }
 
 function authParams(auth: SubsonicAuth): URLSearchParams {
-  const base = { u: auth.username, v: API_VERSION, c: CLIENT_NAME, f: 'json' };
+  const shared = { v: API_VERSION, c: CLIENT_NAME, f: 'json' };
+  if (auth.apiKey) return new URLSearchParams({ ...shared, apiKey: auth.apiKey });
+  const base = { u: auth.username, ...shared };
   // Classic auth for Ampache; token + salt for the rest.
   if (auth.password !== undefined) {
     return new URLSearchParams({ ...base, p: `enc:${hexEncodeUtf8(auth.password)}` });
@@ -608,11 +632,12 @@ async function request<T>(
     if (controller.signal.aborted) {
       throw new SubsonicRequestError(tg('Server took too long to respond'), true);
     }
+    if (auth.apiKey) throw new SubsonicRequestError(tg('Unexpected server response'), false);
     throw e;
   } finally {
     clearTimeout(timer);
   }
-  const sub = json['subsonic-response'];
+  const sub = json?.['subsonic-response'];
   if (!sub) throw new SubsonicRequestError(tg('Unexpected server response'), false);
   if (sub.status === 'failed') {
     const code = typeof sub.error?.code === 'number' ? sub.error.code : undefined;
@@ -620,7 +645,10 @@ async function request<T>(
       const again = await retryWithCanonicalId<T>(auth, endpoint, extra, allowOffline);
       if (again) return again;
     }
-    throw new SubsonicRequestError(sub.error?.message ?? tg('Subsonic error'), false, code);
+    const message = auth.apiKey
+      ? (code === 44 ? tg('Invalid API key') : tg('Subsonic error'))
+      : sub.error?.message ?? tg('Subsonic error');
+    throw new SubsonicRequestError(message, false, code);
   }
   if (omitsAbsentCovers(sub)) markAbsentCovers(sub);
   return sub as T;

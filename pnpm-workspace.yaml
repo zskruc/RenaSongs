@@ -8,3 +8,4 @@ patchedDependencies:
   expo-image@57.0.3: patches/expo-image@57.0.3.patch
   expo-network: patches/expo-network.patch
   react-native-reanimated@4.5.1: patches/react-native-reanimated@4.5.1.patch
+  react-native-reorderable-list: patches/react-native-reorderable-list.patch

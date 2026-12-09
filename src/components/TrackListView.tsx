@@ -141,6 +141,8 @@ function normQ(s: string): string {
 }
 
 interface Props {
+  /** Queue source of this list, independent of the chosen layout. */
+  playbackSourceHref?: string;
   /** Playlist compositions; their layout preference remains independent from albums. */
   playlistPresentation?: boolean;
   /** Full-width artist composition for an album, including its queue identity. */
@@ -261,6 +263,7 @@ interface Props {
 }
 
 export function TrackListView({
+  playbackSourceHref,
   playlistPresentation,
   albumArtistPresentation,
   albumActionLayout,
@@ -377,11 +380,12 @@ export function TrackListView({
         ? () => openDetail({ kind: 'artist', id: subtitleTargets[0].id })
         : undefined;
 
-  const sourceHref = usePlayerStore((state) => state.sourceHref);
-  const isPlaying = usePlayerStore((state) => state.isPlaying);
-  const togglePlayback = usePlayerStore((state) => state.toggle);
-  const headerSourceHref = primuseAlbumPresentation?.sourceHref ?? albumArtistPresentation?.sourceHref ?? (playlistId ? `/playlist/${playlistId}` : undefined);
-  const currentHeaderQueue = !!headerSourceHref && sourceHref === headerSourceHref;
+  const headerSourceHref = playbackSourceHref ?? primuseAlbumPresentation?.sourceHref
+    ?? albumArtistPresentation?.sourceHref ?? (playlistId ? `/playlist/${playlistId}` : undefined);
+  const showPause = usePlayerStore((state) =>
+    state.isPlaying && !!headerSourceHref && state.sourceHref === headerSourceHref && state.queue.length > 0,
+  );
+  const playLabel = t(showPause ? 'Pause' : 'Play');
   const scrollY = useSharedValue(0);
   const artistNameLayout = useSharedValue({ y: 0, height: 0 });
   const artistHeader = useDerivedValue(() => artistHeaderFromLayout(scrollY.get(), insets.top + TOPBAR_H,
@@ -678,6 +682,15 @@ export function TrackListView({
     listRef.current?.scrollToOffset({ offset: 0, animated: false });
   }
 
+  function pressPlay() {
+    const player = usePlayerStore.getState();
+    if (headerSourceHref && player.sourceHref === headerSourceHref && player.queue.length > 0) {
+      player.toggle();
+    } else if (songs.length > 0) {
+      void onPlay(0);
+    }
+  }
+
   function shufflePlay() {
     if (songs.length === 0) return;
     // The queue itself comes out dealt; the shuffle mode is not touched. It
@@ -836,8 +849,8 @@ export function TrackListView({
                 meta={primuseAlbumPresentation?.meta ?? meta} explicit={showExplicit} coverUri={coverUri}
                 onCoverPress={onCoverPress} description={description} genres={genres}
                 layout={primuseLayout} palette={primuseArtwork.palette} disabled={songs.length === 0}
-                showPause={currentHeaderQueue && isPlaying} shuffleActive={shuffleActive}
-                onPlay={() => { if (currentHeaderQueue) togglePlayback(); else if (songs.length) void onPlay(0); }}
+                showPause={showPause} shuffleActive={shuffleActive}
+                onPlay={pressPlay}
                 onShuffle={shufflePlay} onArtworkLoad={primuseArtwork.onArtworkLoad} onArtworkError={primuseArtwork.onArtworkError}
                 nameStyle={artistNameStyle} onTitleLayout={(layout) => { artistNameLayout.set(layout); }}
                 onCoverCenterY={(coverCenterY) => {
@@ -860,8 +873,8 @@ export function TrackListView({
                 imageStyle={artistImageStyle} nameStyle={artistNameStyle}
                 onNameLayout={(event) => { artistNameLayout.set(event.nativeEvent.layout); }}
                 onCoverPress={onCoverPress} disabled={songs.length === 0}
-                showPause={currentHeaderQueue && isPlaying}
-                onPlay={() => { if (currentHeaderQueue) togglePlayback(); else if (songs.length) void onPlay(0); }}
+                showPause={showPause}
+                onPlay={pressPlay}
                 onShuffle={shufflePlay} shuffleActive={shuffleActive} onMenu={onMenu}
                 favorite={favorite ? <FavoriteButton id={favorite.id} type={favorite.type} starred={favorite.starred}
                   size={25} glyph={appleMusic ? 'star' : undefined}
@@ -891,7 +904,7 @@ export function TrackListView({
             ) : playlistPresentation ? (
               <PlaylistDetailHeader title={title} owner={subtitle} description={description} meta={meta}
                 coverUri={coverUri} art={art} apple={appleMusic} onCoverPress={onCoverPress}
-                artwork={renderCover?.(art)} disabled={songs.length === 0} onPlay={() => { if (songs.length) void onPlay(0); }}
+                artwork={renderCover?.(art)} disabled={songs.length === 0} showPause={showPause} onPlay={pressPlay}
                 onShuffle={shufflePlay} shuffleActive={shuffleActive} onMenu={onMenu}
                 utility={<>
                   {favorite ? <FavoriteButton id={favorite.id} type={favorite.type} starred={favorite.starred}
@@ -912,7 +925,7 @@ export function TrackListView({
                 meta={minidisc.meta} explicit={showExplicit} coverUri={coverUri} coverSize={art}
                 onCoverPress={onCoverPress} description={description} genres={genres} palette={minidisc.palette}
                 disabled={songs.length === 0} shuffleActive={shuffleActive} onShuffle={shufflePlay}
-                onPlay={() => { if (songs.length > 0) void onPlay(0); }} download={download}
+                showPause={showPause} onPlay={pressPlay} download={download}
                 artwork={renderCover?.(art)} />
             ) : (
           <View style={[styles.header, appleMusic && voltaStyles.header]}>
@@ -1023,12 +1036,12 @@ export function TrackListView({
                 </GlassPressable>
                 <GlassPressable variant="prominent"
                   style={[voltaStyles.playPill, voltaAlbum && voltaStyles.albumPlayPill, songs.length === 0 && { opacity: 0.45 }]}
-                  accessibilityRole="button" accessibilityLabel={t('Play')}
+                  accessibilityRole="button" accessibilityLabel={playLabel}
                   disabled={songs.length === 0}
-                  onPress={() => songs.length > 0 && onPlay(0)}
+                  onPress={pressPlay}
                 >
-                  <Icon name="play" size={voltaAlbum ? 14 : 22} color={colors.onInverse} />
-                  <Text style={[voltaStyles.playLabel, voltaAlbum && voltaStyles.albumPlayLabel]}>{t('Play')}</Text>
+                  <Icon name={showPause ? 'pause' : 'play'} size={voltaAlbum ? 14 : 22} color={colors.onInverse} />
+                  <Text style={[voltaStyles.playLabel, voltaAlbum && voltaStyles.albumPlayLabel]}>{playLabel}</Text>
                 </GlassPressable>
                 {download ? (
                   <GlassPressable variant="subtle" style={[voltaStyles.roundAction, voltaAlbum && voltaStyles.albumRoundAction]}
@@ -1148,11 +1161,11 @@ export function TrackListView({
                 <GlassPressable variant="prominent" tint={colors.accent}
                   style={[styles.playButton, { backgroundColor: colors.accent }]}
                   accessibilityRole="button"
-                  accessibilityLabel={t('Play')}
-                  onPress={() => songs.length > 0 && onPlay(0)}
+                  accessibilityLabel={playLabel}
+                  onPress={pressPlay}
                 >
                   <Icon
-                    name="play"
+                    name={showPause ? 'pause' : 'play'}
                     size={28}
                     color={colors.onAccent}
                   />

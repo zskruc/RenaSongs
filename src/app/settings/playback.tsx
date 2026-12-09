@@ -31,6 +31,7 @@ import { useTheme } from '@/theme';
 import {
   BITRATE_OPTIONS,
   clampReplayGainPreamp,
+  PAUSE_FADE_OPTIONS,
   REPLAY_GAIN_PREAMP_LIMIT,
   TRANSCODE_FORMATS,
   useSettings,
@@ -60,6 +61,8 @@ export default function PlaybackSettings() {
   const setAutoplaySimilar = useSettings((s) => s.setAutoplaySimilar);
   const crossfadeSec = useSettings((s) => s.crossfadeSec);
   const setCrossfadeSec = useSettings((s) => s.setCrossfadeSec);
+  const pauseFadeMs = useSettings((s) => s.pauseFadeMs);
+  const setPauseFadeMs = useSettings((s) => s.setPauseFadeMs);
   const preloadUpcoming = useSettings((s) => s.preloadUpcoming);
   const preferDownloads = useSettings((s) => s.preferDownloads);
   const setPreferDownloads = useSettings((s) => s.setPreferDownloads);
@@ -96,6 +99,14 @@ export default function PlaybackSettings() {
             max={12}
             formatValue={(v) => (v === 0 ? t('No') : `${v} s`)}
             onChange={setCrossfadeSec}
+          />
+          <SelectList
+            label={t('Pause and resume fade')}
+            options={PAUSE_FADE_OPTIONS.map((value) => ({
+              value, label: value ? t('{n} ms', { n: value }) : t('Off'),
+            }))}
+            value={pauseFadeMs}
+            onChange={setPauseFadeMs}
           />
           <SelectList
             label={t('Normalize volume')}

@@ -393,6 +393,7 @@ export type HomeSectionKey =
   | 'recentlyPlayed'
   | 'mostPlayed'
   | 'mostPlayedSongs'
+  | 'recentSongs'
   | 'randomSongs'
   | 'discover'
   | 'playlists'
@@ -415,6 +416,7 @@ const HOME_SECTION_KEYS: HomeSectionKey[] = [
   'recentlyPlayed',
   'mostPlayed',
   'mostPlayedSongs',
+  'recentSongs',
   'randomSongs',
   'discover',
   'playlists',
@@ -452,6 +454,7 @@ export const DEFAULT_HOME_SECTIONS: HomeSection[] = [
   { key: 'recentlyPlayed', enabled: true },
   { key: 'mostPlayed', enabled: true },
   { key: 'mostPlayedSongs', enabled: true },
+  { key: 'recentSongs', enabled: true },
   { key: 'randomSongs', enabled: true },
   { key: 'randomAlbums', enabled: true },
   { key: 'randomArtists', enabled: true },
@@ -891,6 +894,9 @@ interface SettingsState extends Omit<AutoSetters, CustomSetter> {
   updateCheck: boolean;
   /** Crossfade seconds between songs (0 = disabled). */
   crossfadeSec: number;
+  /** Duration of the foreground pause and resume volume ramps. */
+  pauseFadeMs: PauseFadeMs;
+  saveSearchHistory: boolean;
   /**
    * The two scrobble rules, in percent of the song and in seconds, each 0 when
    * it is off (see `scrobbleThresholdSec`). Both off means nothing is ever
@@ -1174,7 +1180,16 @@ interface SettingsState extends Omit<AutoSetters, CustomSetter> {
   /** The saved settings have been read from disk. Until then everything is at
    *  its default, so anything that acts ON a setting must wait for this. */
   hydrated: boolean;
+  /** The cold-start settings read has completed, including a failed read. */
+  loadedOnce: boolean;
   hydrate: () => Promise<void>;
+}
+
+export const PAUSE_FADE_OPTIONS = [0, 180, 300, 600] as const;
+type PauseFadeMs = (typeof PAUSE_FADE_OPTIONS)[number];
+
+function isPauseFadeMs(value: unknown): value is PauseFadeMs {
+  return PAUSE_FADE_OPTIONS.some((option) => option === value);
 }
 
 const scope = profileScopeGuard();
@@ -1244,6 +1259,8 @@ const DEFAULTS = {
   // On: see the note on the field. Nothing is downloaded by it.
   updateCheck: true,
   crossfadeSec: 0,
+  pauseFadeMs: 180 as PauseFadeMs,
+  saveSearchHistory: true,
   scrobblePercent: SCROBBLE_PERCENT_DEFAULT,
   scrobbleSeconds: SCROBBLE_SECONDS_DEFAULT,
   preloadUpcoming: false,
@@ -1384,6 +1401,7 @@ function autoSetters(
   const out: Record<string, (value: unknown) => void> = {};
   for (const key of PERSISTED_KEYS) {
     out[`set${key[0].toUpperCase()}${key.slice(1)}`] = (value) => {
+      if (key === 'pauseFadeMs' && !isPauseFadeMs(value)) return;
       if (key === 'downloadConcurrency') value = normalizeDownloadConcurrency(value);
       if (key === 'audiobookContinueRewindSec') value = cleanAudiobookContinueRewindSec(typeof value === 'number' ? value : 10);
       if (key === 'albumStyle') value = normalizeAlbumStyle(value);
@@ -1496,6 +1514,7 @@ function applySaved(raw: unknown, set: (partial: Partial<SettingsState>) => void
   } else if (parsed.showAudioQuality === 'off') {
     set({ showAudioQuality: false });
   }
+  if (isPauseFadeMs(parsed.pauseFadeMs)) set({ pauseFadeMs: parsed.pauseFadeMs });
   if (typeof parsed.crossfadeSec === 'number' && parsed.crossfadeSec >= 0) {
     set({ crossfadeSec: parsed.crossfadeSec });
   }
@@ -1793,6 +1812,7 @@ function applySaved(raw: unknown, set: (partial: Partial<SettingsState>) => void
 export const useSettings = create<SettingsState>((set, get) => ({
   ...DEFAULTS,
   hydrated: false,
+  loadedOnce: false,
   ...autoSetters(set, get),
 
   setLanguage: (language) => {
@@ -1992,7 +2012,7 @@ export const useSettings = create<SettingsState>((set, get) => ({
       // A newer hydration started while we were reading (profile switch, or
       // the saved session arriving on startup): it owns the store now, and
       // applying this would restore the wrong profile's settings.
-      if (!scope.accept(token, key)) return;
+      if (settingsKey() !== key || !scope.accept(token, key)) return;
       // Reset to factory (preserving language, which is global): on profile
       // switch it must not inherit the previous profile's settings. Accent and
       // appearance are applied manually because they're side effects (the blob
@@ -2028,7 +2048,7 @@ export const useSettings = create<SettingsState>((set, get) => ({
       // but not if the settings were already applied — a later failure, such as
       // the global language read, must not undo them — and not if a newer
       // hydration has taken over.
-      if (!applied && scope.accept(token, key)) {
+      if (!applied && settingsKey() === key && scope.accept(token, key)) {
         set({ ...DEFAULTS, language: get().language });
         applyFactoryLook();
       }
@@ -2036,9 +2056,9 @@ export const useSettings = create<SettingsState>((set, get) => ({
       // A read overtaken by a newer one has nothing to hand over: saying
       // hydrated here showed the factory values as the saved ones, and the
       // battery warning asked again after «Don't remind me» (#238).
-      if (!scope.current(token)) return;
+      if (settingsKey() !== key || !scope.accept(token, key)) return;
       // Read or failed, what's in memory is now what this profile gets.
-      set({ hydrated: true });
+      set({ hydrated: true, loadedOnce: true });
       // Here rather than where the value is read, so it is also settled for a
       // profile that saved nothing about it: the measuring starts on, to catch
       // the startup it would otherwise miss, and this is where it is told

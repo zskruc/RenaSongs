@@ -17,6 +17,7 @@ import { requireOptionalNativeModule } from 'expo-modules-core';
 
 import { GITHUB_REPOSITORY, RELEASES_API, RELEASES_PAGE } from './project';
 import { parseReleaseNotes, type ReleaseNotes } from './releaseNotes';
+import { releaseHighlights, type ReleaseHighlight } from './releaseNews';
 import { getItem, setItem } from './storage';
 
 export { RELEASES_PAGE } from './project';
@@ -51,6 +52,9 @@ export interface Release {
   pageUrl: string;
   /** Its notes by section, for the prompt's summary; undefined if unreadable. */
   notes?: ReleaseNotes;
+  /** Own repository content, retained for handwritten/bilingual release notes. */
+  body?: string;
+  highlights?: ReleaseHighlight[];
 }
 
 export function currentVersion(): string {
@@ -118,27 +122,56 @@ function comparePre(a: string, b: string): -1 | 0 | 1 {
  * version when in fact nobody managed to ask is the one answer here that is
  * worse than no answer.
  */
-async function fetchLatest(): Promise<Release | null> {
-  const res = await fetch(RELEASES_API, {
-    headers: { Accept: 'application/vnd.github+json' },
-  });
-  if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
-  const body = (await res.json()) as {
-    tag_name?: string;
-    html_url?: string;
-    body?: string;
-    assets?: { name?: string; browser_download_url?: string; size?: number }[];
-  };
-  const tag = body.tag_name;
-  if (!tag) return null;
-  const apk = body.assets?.find((a) => a.name?.endsWith('.apk'));
-  return {
-    version: tag.replace(/^v/, ''),
-    apkUrl: apk?.browser_download_url,
-    size: apk?.size,
-    pageUrl: body.html_url ?? RELEASES_PAGE,
-    notes: parseReleaseNotes(body.body),
-  };
+function ownReleaseUrl(value: unknown, kind: 'page' | 'apk'): string | undefined {
+  if (typeof value !== 'string') return;
+  try {
+    const url = new URL(value);
+    const base = `/${GITHUB_REPOSITORY.toLowerCase()}/releases/`;
+    if (url.protocol !== 'https:' || url.hostname !== 'github.com' || url.username || url.password || url.search || url.hash) return;
+    const path = url.pathname.toLowerCase();
+    if (kind === 'page' && path.startsWith(`${base}tag/`)) return url.toString();
+    if (kind === 'apk' && path.startsWith(`${base}download/`) && path.endsWith('.apk')) return url.toString();
+  } catch { /* Never offer another project's download or release page. */ }
+}
+
+async function fetchOwnRelease(endpoint: string, signal?: AbortSignal): Promise<Release | null> {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (signal?.aborted) controller.abort(); else signal?.addEventListener('abort', abort, { once: true });
+  let stop!: () => void;
+  const stopped = new Promise<never>((_resolve, reject) => { stop = () => reject(new Error('Release request stopped')); });
+  controller.signal.addEventListener('abort', stop, { once: true });
+  if (controller.signal.aborted) stop();
+  const timer = setTimeout(abort, 20_000);
+  try {
+    return await Promise.race([(async () => {
+      const res = await fetch(endpoint, { headers: { Accept: 'application/vnd.github+json' }, signal: controller.signal });
+      if (res.status === 404) return null;
+      if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
+      const body = await res.json() as { tag_name?: string; html_url?: string; body?: string;
+        assets?: { name?: string; browser_download_url?: string; size?: number }[] };
+      if (controller.signal.aborted) throw new Error('Release request stopped');
+      if (typeof body.tag_name !== 'string' || !/^v?\d+(?:\.\d+){1,3}(?:-[0-9A-Za-z.-]+)?$/.test(body.tag_name)) return null;
+      const apk = body.assets?.find((asset) => asset.name?.endsWith('.apk') && ownReleaseUrl(asset.browser_download_url, 'apk'));
+      const text = typeof body.body === 'string' ? body.body.slice(0, 200_000) : undefined;
+      const highlights = releaseHighlights(text);
+      return { version: body.tag_name.replace(/^v/, ''), apkUrl: ownReleaseUrl(apk?.browser_download_url, 'apk'),
+        size: typeof apk?.size === 'number' && Number.isFinite(apk.size) && apk.size >= 0 ? apk.size : undefined,
+        pageUrl: ownReleaseUrl(body.html_url, 'page') ?? RELEASES_PAGE, notes: parseReleaseNotes(text),
+        ...(text ? { body: text } : {}), ...(highlights.length ? { highlights } : {}) };
+    })(), stopped]);
+  } finally {
+    clearTimeout(timer); controller.signal.removeEventListener('abort', stop); signal?.removeEventListener('abort', abort);
+  }
+}
+
+async function fetchLatest(): Promise<Release | null> { return fetchOwnRelease(RELEASES_API); }
+
+/** Installed notes always target that exact tag, never the latest release. */
+export async function installedReleaseNotes(version = currentVersion(), signal?: AbortSignal): Promise<Release | null> {
+  if (!/^\d+(?:\.\d+){1,3}(?:-[0-9A-Za-z.-]+)?$/.test(version)) return null;
+  const release = await fetchOwnRelease(`https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/tags/v${encodeURIComponent(version)}`, signal);
+  return release?.version === version ? release : null;
 }
 
 /**
@@ -181,6 +214,8 @@ export async function downloadApk(
   signal: AbortSignal,
 ): Promise<string | null> {
   if (!release.apkUrl) return null;
+  if (!ownReleaseUrl(release.apkUrl, 'apk')) throw new Error('Untrusted update source');
+  if (signal.aborted) return null;
   const dir = updatesDir();
   for (const entry of dir.list()) entry.delete();
   const file = await File.downloadFileAsync(release.apkUrl, dir, {

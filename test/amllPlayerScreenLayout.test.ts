@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import * as layoutRules from '../src/lib/amllPlayerLayout';
+import { songAlbumHref } from '../src/lib/albumHref';
 import { artistTargets, type ArtistTarget } from '../src/lib/artistNav';
 import type { Song } from '../src/api/subsonic';
 import { nativeMeasureBoundary } from './helpers/nativeMeasureBoundary';
@@ -101,6 +102,7 @@ function harness() {
     '@/lib/haptics': { haptic() {} },
     '@/lib/playerPalette': { buildPlayerPalette: () => null },
     '@/lib/pushOnce': { pushOnce(href: string) { navigations.push(href); } },
+    '@/lib/albumHref': { songAlbumHref },
     '@/store/jukebox': { useJukebox: (select: (state: object) => unknown) => select({ active: false }) },
     '@/store/player': { currentSong: (state: typeof player) => state.song,
       usePlayerStore: (select: (state: typeof player) => unknown) => select(player), useLiveInfo: () => live },
@@ -364,7 +366,7 @@ test('the actual metadata shows only title and artist, with independent album an
       'neither the album name nor a third metadata field is displayed');
     assert.equal(links.some((node) => node.props.accessibilityLabel === 'Album'), false);
   }
-  assert.deepEqual(h.navigations, ['/artist/artist-id', '/album/album-id', '/artist/artist-id', '/album/album-id']);
+  assert.deepEqual(h.navigations, ['/artist/artist-id', '/album/album-id?song=song', '/artist/artist-id', '/album/album-id?song=song']);
   assert.equal(h.closeCalls(), 0, 'details cover the retained player rather than popping its transition first');
   assert.equal(h.artistPickers.length, 0);
 });
@@ -398,7 +400,7 @@ test('missing metadata IDs leave plain title and artist, while an album ID alone
   assert.equal(find(tree, 'Text').filter((node) => node.props.children === 'Unknown artist').length, 2);
   h.player.song = null;
   assert.equal(metadataLinks(h.render()).length, 0);
-  assert.deepEqual(h.navigations, ['/album/not-a-label']);
+  assert.deepEqual(h.navigations, ['/album/not-a-label?song=unnamed-album']);
 });
 
 test('live radio preserves its broadcast metadata without using station catalog IDs, while a catalog VOD can still navigate', () => {
@@ -419,7 +421,7 @@ test('live radio preserves its broadcast metadata without using station catalog 
   assert.ok(titleLink, 'the catalog title, rather than an album name, links to its verified album');
   titleLink.props.onPress();
   assert.equal(find(tree, 'Text').filter((node) => node.props.children === 'Station album').length, 0);
-  assert.deepEqual(h.navigations, ['/artist/stale-artist', '/album/stale-album']);
+  assert.deepEqual(h.navigations, ['/artist/stale-artist', '/album/stale-album?song=catalog-file']);
 });
 
 test('metadata callbacks reject old song, covered, closing, preparing and unmounted owners while fresh retained-player links still work', () => {
@@ -438,7 +440,7 @@ test('metadata callbacks reject old song, covered, closing, preparing and unmoun
   h.player.isPlaying = true;
   h.render();
   press(firstA.slice(-2));
-  assert.deepEqual(h.navigations, ['/album/album-a', '/artist/artist-a'], 'an unrelated playback rerender retains the valid metadata owner');
+  assert.deepEqual(h.navigations, ['/album/album-a?song=A', '/artist/artist-a'], 'an unrelated playback rerender retains the valid metadata owner');
   h.player.song = songB;
   const oldB = metadataLinks(h.render());
   assertBlocked(firstA);
@@ -459,7 +461,7 @@ test('metadata callbacks reject old song, covered, closing, preparing and unmoun
     assertBlocked(blocked);
   }
   press(currentA.slice(-2));
-  assert.deepEqual(h.navigations.slice(-2), ['/album/album-a', '/artist/artist-a'], 'returning from details restores fresh navigation');
+  assert.deepEqual(h.navigations.slice(-2), ['/album/album-a?song=A', '/artist/artist-a'], 'returning from details restores fresh navigation');
   h.unmount();
   assertBlocked(currentA);
   assert.equal(h.closeCalls(), 0);

@@ -28,6 +28,7 @@ import { COVER, coverArtUrl, getPlaylists, search } from '@/api/data';
 import { getRadioStations } from '@/api/backend';
 import { AlbumCard } from '@/components/AlbumCard';
 import { Cover } from '@/components/Cover';
+import { Dialog } from '@/components/Dialog';
 import { EmptyState } from '@/components/EmptyState';
 import { Message } from '@/components/Message';
 import { OfflineIndicator } from '@/components/OfflineIndicator';
@@ -45,7 +46,7 @@ import { useToast } from '@/store/toast';
 import { currentSearchData, readCurrentSearch, searchGridGeometry, searchGridItems, searchRequestKey } from '@/lib/searchGrid';
 import { useMediaMenu } from '@/store/mediaMenu';
 import { currentSong, usePlayerStore } from '@/store/player';
-import { useRecentSearches, type RecentItem } from '@/store/recentSearches';
+import { ownsRecentSearches, useRecentSearches, type RecentItem } from '@/store/recentSearches';
 import { useSettings } from '@/store/settings';
 import { useAccent } from '@/hooks/useAccent';
 import { useAppleMusicStyle } from '@/hooks/useAppleMusicStyle';
@@ -56,6 +57,7 @@ import { useScreenBottomPadding } from '@/hooks/useScreenBottomPadding';
 import { centredPadding, useScreenSize } from '@/hooks/useScreenSize';
 
 const AnimatedScrollView = Animated.createAnimatedComponent(ScrollView);
+const EMPTY_RECENTS: RecentItem[] = [];
 
 /**
  * What the chips under the box narrow the answer to.
@@ -112,7 +114,9 @@ export default function SearchScreen() {
   const playing = usePlayerStore(currentSong);
   const showListArtwork = useSettings((s) => s.showListArtwork);
   const playQueue = usePlayerStore((s) => s.playQueue);
-  const recent = useRecentSearches((s) => s.items);
+  const saveSearchHistory = useSettings((s) => s.saveSearchHistory && s.hydrated);
+  const recent = useRecentSearches((s) => saveSearchHistory && ownsRecentSearches(s.owner) ? s.items : EMPTY_RECENTS);
+  const [clearHistoryProfile, setClearHistoryProfile] = useState<string | null>(null);
   const addRecent = useRecentSearches((s) => s.add);
   const removeRecent = useRecentSearches((s) => s.remove);
   const clearRecent = useRecentSearches((s) => s.clear);
@@ -571,7 +575,7 @@ export default function SearchScreen() {
           <View style={styles.section}>
             <View style={styles.recentHeader}>
               <Text style={[styles.sectionTitle, appleMusic && appleMusicStyles.sectionTitle]}>{t('Recent searches')}</Text>
-              <GlassPressable variant="subtle" hitSlop={8} onPress={() => clearRecent()}>
+              <GlassPressable variant="subtle" hitSlop={8} onPress={() => setClearHistoryProfile(profile)}>
                 <Text style={styles.clearAll}>{t('Clear all')}</Text>
               </GlassPressable>
             </View>
@@ -610,7 +614,9 @@ export default function SearchScreen() {
           <EmptyState
             icon="search-outline"
             title={t('Search your music')}
-            subtitle={t('Songs, albums, artists and playlists. What you open from here is kept for next time.')}
+            subtitle={saveSearchHistory
+              ? t('Songs, albums, artists and playlists. What you open from here is kept for next time.')
+              : t('Songs, albums, artists and playlists.')}
           />
         ) : null}
 
@@ -618,6 +624,12 @@ export default function SearchScreen() {
 
         {presentation.data.search.sections.map(({ key }) => <View key={key} style={compact ? { marginBottom: -8 } : undefined}>{resultSections[key]}</View>)}
       </AnimatedScrollView>}
+      <Dialog visible={clearHistoryProfile === profile} title={t('Clear search history?')}
+        confirmLabel={t('Clear')} destructive onCancel={() => setClearHistoryProfile(null)}
+        onConfirm={() => {
+          if (clearHistoryProfile === profileScopeId()) clearRecent();
+          setClearHistoryProfile(null);
+        }} />
     </View>
   );
 }

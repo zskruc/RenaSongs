@@ -186,6 +186,7 @@ export default function FavoritesScreen() {
   return (
     <>
       <TrackListView
+        playbackSourceHref="/favorites"
         title={t('Favorites')}
         meta={metaParts.join(' · ')}
         hideCover

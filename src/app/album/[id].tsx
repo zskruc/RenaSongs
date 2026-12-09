@@ -29,7 +29,7 @@ import { useDisplayAlbum } from '@/hooks/useLocalMetadata';
 import { songsLabel, useT } from '@/i18n';
 import { useAudiobookResume } from '@/hooks/useAudiobookResume';
 import { formatTotalDuration } from '@/lib/format';
-import { useAuthStore } from '@/store/auth';
+import { profileScopeId, useAuthStore } from '@/store/auth';
 import { groupDownloadState, useDownloads } from '@/store/downloads';
 import { useMediaMenu } from '@/store/mediaMenu';
 import { currentSong, usePlayerStore } from '@/store/player';
@@ -140,10 +140,11 @@ export default function AlbumScreen() {
   const artistLayout = albumStyle === 'artist';
   const minidisc = albumStyle === 'minidisc' && appleMusic;
   const focused = useIsFocused();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, song } = useLocalSearchParams<{ id: string; song?: string | string[] }>();
   const router = useRouter();
   const canFetch = useAuthStore((s) => !!s.auth || s.offline);
   const offline = useAuthStore((s) => s.offline);
+  const viaSong = offline && typeof song === 'string' ? song : undefined;
   const t = useT();
   const lang = useSettings((s) => s.language);
   const showArtistPhoto = useSettings((s) => s.showArtistPhoto);
@@ -165,8 +166,8 @@ export default function AlbumScreen() {
   const favAlbumIds = useFavoriteIds(canFetch, 'album');
 
   const { data: fresh, isLoading, refetch } = useQuery({
-    queryKey: ['album', id],
-    queryFn: () => getAlbum(id),
+    queryKey: viaSong ? ['album', id, 'offline-source-song', profileScopeId(), viaSong] : ['album', id],
+    queryFn: () => getAlbum(id, viaSong),
     enabled: canFetch && !!id,
   });
 
@@ -190,11 +191,13 @@ export default function AlbumScreen() {
   const lastGood = useRef(fresh);
   if (fresh && fresh.songs.length > 0) lastGood.current = fresh;
   const data = vanished ? (lastGood.current ?? fresh) : fresh;
+  const albumId = data?.album.id ?? id;
+  const playbackSourceHref = `/album/${albumId}`;
   const resumeSongs = useMemo(() => data?.songs ?? [], [data?.songs]);
-  const { resumeAction } = useAudiobookResume(data?.album, resumeSongs, `/album/${id}`);
+  const { resumeAction } = useAudiobookResume(data?.album, resumeSongs, playbackSourceHref);
   const displayedAlbum = useDisplayAlbum(data?.album);
-  const displayedCover = useMetadataArtwork('album',id,data ? coverArtUrl(data.album.coverArt ?? data.album.id, appleMusic || artistLayout || primuse ? COVER.full : COVER.card) : undefined);
-  const localInsight = useMetadataInsight('album',id);
+  const displayedCover = useMetadataArtwork('album', albumId, data ? coverArtUrl(data.album.coverArt ?? albumId, appleMusic || artistLayout || primuse ? COVER.full : COVER.card) : undefined);
+  const localInsight = useMetadataInsight('album', albumId);
   const albumPalette = useMinidiscAlbumPalette(minidisc ? displayedCover : undefined, offline);
 
   const discHeaders = useMemo(
@@ -207,7 +210,7 @@ export default function AlbumScreen() {
 
   const songIds = data?.songs.map((s) => s.id) ?? [];
   const downloadMsg = useDownloadMessage(data?.songs ?? []);
-  const download = useDownloads(useShallow((s) => groupDownloadState(s, `album:${id}`, songIds)));
+  const download = useDownloads(useShallow((s) => groupDownloadState(s, `album:${albumId}`, songIds)));
   const downloadAlbum = useDownloads((s) => s.downloadAlbum);
   const cancelDownload = useDownloads((s) => s.cancelDownload);
   const downloadSongs = useDownloads((s) => s.downloadSongs);
@@ -253,7 +256,7 @@ export default function AlbumScreen() {
 
   const playAlbum = async (startIndex: number, opts?: { shuffled?: boolean }) => {
     try {
-      await playQueue(data.songs, startIndex, data.album.name, `/album/${id}`, opts);
+      await playQueue(data.songs, startIndex, data.album.name, playbackSourceHref, opts);
     } catch {
       // playQueue already shows a failure toast when it can; keep the UI alive.
     }
@@ -289,11 +292,12 @@ export default function AlbumScreen() {
     <ArtistPagePaletteProvider value={minidisc ? albumPalette : undefined}>
       {(primuse || artistLayout && appleMusic) && focused ? <><StatusBar style="light" /><NavigationBar style="light" /></> : null}
       <TrackListView
+        playbackSourceHref={playbackSourceHref}
         resumeAction={resumeAction}
-        primuseAlbumPresentation={primuse ? { sourceHref: `/album/${id}`,
+        primuseAlbumPresentation={primuse ? { sourceHref: playbackSourceHref,
           meta: [...yearParts, songsLabel(data.songs.length, lang), ...(totalSec > 0 ? [formatTotalDuration(totalSec)] : [])].join(' · '),
         } : undefined}
-        albumArtistPresentation={artistLayout ? { sourceHref: `/album/${id}` } : undefined}
+        albumArtistPresentation={artistLayout ? { sourceHref: playbackSourceHref } : undefined}
         albumActionLayout={appleMusic && !minidisc && !artistLayout && !primuse ? 'volta' : undefined}
         albumPresentation={minidisc ? {
           palette: albumPalette,
@@ -330,7 +334,7 @@ export default function AlbumScreen() {
         footer={
           data.songs.length > 0 || data.album.artistId || labelText || minidisc ? (
             <>
-              <FrequentlyPlayedSection songs={data.songs} sourceName={data.album.name} sourceHref={`/album/${id}`}
+              <FrequentlyPlayedSection songs={data.songs} sourceName={data.album.name} sourceHref={playbackSourceHref}
                 style={{ marginTop: spacing.xl }} />
               {minidisc ? <Text style={{ color: albumPalette.textSecondary, fontSize: fontSize.xs,
                 lineHeight: 19, marginTop: spacing.lg }}>{metaParts.join(' · ')}</Text> : null}
@@ -398,7 +402,7 @@ export default function AlbumScreen() {
         onCancel={() => setConfirmStop(false)}
         onConfirm={() => {
           setConfirmStop(false);
-          cancelDownload(`album:${id}`);
+          cancelDownload(`album:${albumId}`);
         }}
       />
     </ArtistPagePaletteProvider>

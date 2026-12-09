@@ -51,6 +51,7 @@ import { PodcastEpisodeCard } from '@/components/PodcastEpisodeCard';
 import { NextPodcastEpisodeShelf } from '@/components/podcast/NextPodcastEpisodeShelf';
 import { TrackRow } from '@/components/TrackRow';
 import { useLiquidDockScrollHandler } from '@/hooks/useLiquidDock';
+import { useRecentHomeSongs } from '@/hooks/useRecentHomeSongs';
 import { useDominantColor } from '@/hooks/useDominantColor';
 import { useScreenBottomPadding } from '@/hooks/useScreenBottomPadding';
 import { columnsFor, useScreenSize } from '@/hooks/useScreenSize';
@@ -415,18 +416,20 @@ function SongListCarousel({
   songs,
   currentId,
   title,
+  owns,
 }: {
   songs: Song[];
   currentId?: string;
   /** Section the queue says it plays from. */
   title: string;
+  owns?: () => boolean;
 }) {
   const { width: screenWidth } = useScreenSize();
   const openSongMenu = useSongMenu((s) => s.open);
   const playQueue = usePlayerStore((s) => s.playQueue);
   const showArtwork = useSettings((s) => s.showListArtwork);
-  const latest = useRef({ songs, title, owns: captureLyricOwner() });
-  useLayoutEffect(() => { latest.current = { songs, title, owns: captureLyricOwner() }; }, [songs, title]);
+  const latest = useRef({ songs, title, owns: owns ?? captureLyricOwner() });
+  useLayoutEffect(() => { latest.current = { songs, title, owns: owns ?? captureLyricOwner() }; }, [songs, title, owns]);
 
   const pageWidth = Math.min(Math.round(screenWidth * 0.85), SONG_PAGE_MAX);
   const gap = spacing.md;
@@ -517,6 +520,19 @@ function MostPlayedSongsSection({ title }: { title: string }) {
       <SongListCarousel songs={data} currentId={currentId} title={title} />
     </HomeShelf>
   );
+}
+
+/** Local history stays mounted through a play/history update: there is no
+ * changing query key and no loading branch that removes this section (#398). */
+function RecentSongsSection({ title }: { title: string }) {
+  const preference = useContext(ShelfContext);
+  const { songs, owns } = useRecentHomeSongs(preference?.limit);
+  const currentId = usePlayerStore((state) => state.queue[state.index]?.id);
+  if (!songs.length) return null;
+  return <HomeShelf>
+    <SectionHeader title={title} href="/history" />
+    <SongListCarousel songs={songs} currentId={currentId} title={title} owns={owns} />
+  </HomeShelf>;
 }
 
 /** How many random songs to fetch. */
@@ -968,7 +984,7 @@ function ScanningPanel() {
 const HOME_ALBUM_CONFIG: Record<
   Exclude<
     HomeSectionKey,
-    'randomArtists' | 'discover' | 'playlists' | 'mostPlayedSongs' | 'randomSongs' | 'podcasts' | 'nextPodcastEpisode' | 'savedQueues' | 'dailyRecommendations'
+    'randomArtists' | 'discover' | 'playlists' | 'mostPlayedSongs' | 'recentSongs' | 'randomSongs' | 'podcasts' | 'nextPodcastEpisode' | 'savedQueues' | 'dailyRecommendations'
   >,
   { title: string; type: 'newest' | 'recent' | 'frequent' | 'random' | 'byYear' }
 > = {
@@ -1188,11 +1204,11 @@ export default function HomeScreen() {
         {!offline && serverUnreachable ? (
           <>
             <Message text={t("Couldn't reach the server. Check your connection.")} onRetry={onRefresh} />
-            {homeSections.some((section) => section.key === 'savedQueues' && section.enabled) ? (
-              <ShelfContext.Provider value={presentation.data.shelves.savedQueues}>
-                <SavedQueuesSection />
+            {homeSections.map((section) => section.enabled && (section.key === 'savedQueues' || section.key === 'recentSongs') ? (
+              <ShelfContext.Provider key={section.key} value={presentation.data.shelves[section.key]}>
+                {section.key === 'savedQueues' ? <SavedQueuesSection /> : <RecentSongsSection title={t('Recently played songs')} />}
               </ShelfContext.Provider>
-            ) : null}
+            ) : null)}
           </>
         ) : (
           <>
@@ -1235,6 +1251,7 @@ export default function HomeScreen() {
                 return wrap(<NextPodcastEpisodesSection />);
               }
               if (s.key === 'savedQueues') return wrap(<SavedQueuesSection />);
+              if (s.key === 'recentSongs') return wrap(<RecentSongsSection key={s.key} title={t('Recently played songs')} />);
               if (s.key === 'mostPlayedSongs') {
                 return wrap(<MostPlayedSongsSection key={s.key} title={t('Most played songs')} />);
               }

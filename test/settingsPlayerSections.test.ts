@@ -21,7 +21,7 @@ function screenHarness(route: 'player' | 'lyrics' | 'playback') {
     lyricsSize: 24, lyricsWeight: '500', lyricsAlign: 'center', blurInactiveLyrics: true,
     lyricsBackground: 'cover', lyricsCardBackground: 'color', showLyricsCard: true, lyricsSource: 'local',
     maxBitRate: 0, maxBitRateCellular: 128, streamFormat: '', streamFormatCellular: 'opus', streamLosslessOnly: true,
-    autoplaySimilar: false, syncQueueFromServer: true, crossfadeSec: 3, preloadUpcoming: true, preferDownloads: 'always',
+    autoplaySimilar: false, syncQueueFromServer: true, crossfadeSec: 3, pauseFadeMs: 180, preloadUpcoming: true, preferDownloads: 'always',
     replayGain: 'off', replayGainPreampDb: 0, keepScreenAwake: false, batteryWarning: true,
   };
   const settings = createStore<Record<string, any>>(() => ({ ...initial }));
@@ -45,7 +45,7 @@ function screenHarness(route: 'player' | 'lyrics' | 'playback') {
     '@/i18n': { useT: () => (key: string) => key },
     '@/store/settings': { useSettings: settings,
       BITRATE_OPTIONS: [{ value: 0, label: 'Original' }, { value: 128, label: '128 kbps' }],
-      TRANSCODE_FORMATS: ['', 'opus'], LYRICS_SIZE_MIN: 14, LYRICS_SIZE_MAX: 48,
+      PAUSE_FADE_OPTIONS: [0, 180, 300, 600], TRANSCODE_FORMATS: ['', 'opus'], LYRICS_SIZE_MIN: 14, LYRICS_SIZE_MAX: 48,
       REPLAY_GAIN_PREAMP_LIMIT: 12, clampReplayGainPreamp: (value: number) => value,
     },
     '@/store/auth': { useAuthStore: auth }, '@/store/playerGlass': { usePlayerGlass: glass },
@@ -141,6 +141,10 @@ test('regrouped playback keeps sound available offline and retains disabled stre
     assert.equal(h.rows('SelectList', 'Streaming quality (mobile data)')[0].props.disabled, true);
     await act(async () => { h.rows('SliderRow', 'Crossfade')[0].props.onChange(5); });
     assert.deepEqual(h.updates, [['crossfadeSec', 5]]);
+    const fade = h.rows('SelectList', 'Pause and resume fade')[0];
+    assert.equal(fade.props.value, 180);
+    await act(async () => { fade.props.onChange(0); });
+    assert.deepEqual(h.updates, [['crossfadeSec', 5], ['pauseFadeMs', 0]]);
     h.context.local = true; await h.refresh();
     assert.equal(h.rows('SelectList', 'Streaming quality (Wi-Fi)').length, 0);
     assert.ok(h.rows('SelectList', 'Normalize volume').length);

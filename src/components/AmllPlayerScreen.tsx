@@ -38,6 +38,7 @@ import { PlainLyrics } from '@/components/PlainLyrics';
 import { useT } from '@/i18n';
 import { AMLL_TOP_PADDING, amllPlayerHeaderArea, amllPlayerLayout } from '@/lib/amllPlayerLayout';
 import { seekAndPlayAmllLyricLine } from '@/lib/amllLyricPlayback';
+import { songAlbumHref } from '@/lib/albumHref';
 import { artistTargets } from '@/lib/artistNav';
 import { formatGroupedDeviceLabel } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
@@ -163,7 +164,7 @@ export function AmllPlayerScreen() {
   }, [metadataBinding, interactive, artists, openArtistPicker]);
   const goAlbum = useCallback(() => {
     if (currentMetadata.current !== metadataBinding || !interactive || liveStream || !song?.albumId) return;
-    pushOnce(`/album/${song.albumId}`);
+    pushOnce(songAlbumHref(song.albumId, song.id));
   }, [metadataBinding, interactive, liveStream, song]);
   const controlsActive = interactive && (!showLyrics || horizontal);
 

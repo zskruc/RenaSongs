@@ -140,7 +140,7 @@ export function homeShelfPreset(data: DiscoveryPreferences, keys: readonly strin
   const shelves: DiscoveryPreferences['shelves'] = { ...data.shelves };
   for (const key of keys) {
     if (key === 'dailyRecommendations') continue;
-    const songs = key === 'mostPlayedSongs' || key === 'randomSongs';
+    const songs = key === 'mostPlayedSongs' || key === 'randomSongs' || key === 'recentSongs';
     shelves[key] = { layout: songs ? 'default' : preset === 'compact' ? 'grid' : 'cards',
       size: preset === 'compact' ? 'small' : 'large', limit: homeShelfItemLimit(key, preset === 'compact' ? 12 : 10), rows: preset === 'compact' ? 3 : songs ? 2 : 1 };
   }

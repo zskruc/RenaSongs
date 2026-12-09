@@ -34,6 +34,7 @@ import {
 import { useCanShare } from '@/hooks/useCanShare';
 import { useFavoriteIds } from '@/hooks/useFavoriteIds';
 import { applyStarChange, resyncFavorites } from '@/lib/favoritesCache';
+import { songAlbumHref } from '@/lib/albumHref';
 import { artistTargets } from '@/lib/artistNav';
 import { exportToFolder, shareSongFile } from '@/lib/exportSong';
 import { useSharePicker } from '@/store/sharePicker';
@@ -55,6 +56,7 @@ import { showUndoToast, useToast } from '@/store/toast';
 import { useT } from '@/i18n';
 import { colors, fontSize, radius, SHEET_MAX_WIDTH, spacing, themed } from '@/theme';
 import { Cover } from './Cover';
+import { CustomSleepTimer } from './CustomSleepTimer';
 import { Dialog } from './Dialog';
 import { ExplicitBadge, useExplicitBadge } from './ExplicitBadge';
 import { StarRating } from './StarRating';
@@ -335,7 +337,7 @@ function SongMenuContent({ song, session }: { song: Song; session: number }) {
   const favIds = useFavoriteIds(!!song);
   const favorited = song ? (favIds ? favIds.has(song.id) : !!song.starred) : false;
 
-  const [mode, updateMode] = useState<'actions' | 'sleep' | 'rating' | 'export'>(
+  const [mode, updateMode] = useState<'actions' | 'sleep' | 'sleepMinutes' | 'sleepSongs' | 'rating' | 'export'>(
     startInSleep ? 'sleep' : 'actions',
   );
   // The action list is scrolled to the top: only then does a downward drag
@@ -552,6 +554,14 @@ function SongMenuContent({ song, session }: { song: Song; session: number }) {
                       <Text style={actionTextStyle}>{t('After {n} songs', { n })}</Text>
                     </MenuMorphItem>
                   )) : null}
+                  <MenuMorphItem keepOpen style={actionStyle} onPress={() => setMode('sleepMinutes')}>
+                    <Icon name="time-outline" size={rowIconSize} color={colors.text} />
+                    <Text style={actionTextStyle}>{t('Custom minutes')}</Text>
+                  </MenuMorphItem>
+                  {canCountSleepSongs && <MenuMorphItem keepOpen style={actionStyle} onPress={() => setMode('sleepSongs')}>
+                    <Icon name="musical-notes-outline" size={rowIconSize} color={colors.text} />
+                    <Text style={actionTextStyle}>{t('Custom song count')}</Text>
+                  </MenuMorphItem>}
                   {sleepEndsAt || sleepAtSongEnd || sleepSongsLeft > 0 ? (
                     <MenuMorphItem
                       style={({ pressed }) => [...actionStyle, pressed && { opacity: 0.6 }]}
@@ -568,6 +578,20 @@ function SongMenuContent({ song, session }: { song: Song; session: number }) {
                     </MenuMorphItem>
                   ) : null}
                 </View>
+              ) : mode === 'sleepMinutes' || mode === 'sleepSongs' ? (
+                <CustomSleepTimer unit={mode === 'sleepMinutes' ? 'minutes' : 'songs'}
+                  onBack={() => setMode('sleep')}
+                  onStart={(value) => {
+                    if (!isOpenSession()) return;
+                    if (mode === 'sleepMinutes') {
+                      setSleepTimer(value);
+                      toast(t('Will pause in {n} min', { n: value }));
+                    } else {
+                      if (!setSleepAtSongEnd(value)) return;
+                      toast(t('Will pause after {n} songs', { n: value }));
+                    }
+                    close();
+                  }} />
               ) : mode === 'export' ? (
                 <View>
                   <MenuMorphItem keepOpen style={actionStyle} onPress={() => setMode('actions')}>
@@ -673,10 +697,10 @@ function SongMenuContent({ song, session }: { song: Song; session: number }) {
                       icon="disc-outline"
                       label={t('Go to album')}
                       onPress={() => {
-                        if (song.albumId) { go(`/album/${song.albumId}`); return; }
+                        if (song.albumId) { go(songAlbumHref(song.albumId, song.id)); return; }
                         if (song.album) {
                           const key = normKey(song.album) + '|' + normKey(song.artist || '');
-                          go(`/album/${key}`);
+                          go(songAlbumHref(key, song.id));
                         }
                       }}
                     />

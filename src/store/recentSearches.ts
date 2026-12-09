@@ -4,6 +4,7 @@ import { create } from 'zustand';
 import { primaryUrl } from '@/lib/serverUrls';
 import { getItem, setItem } from '@/lib/storage';
 import { useAuthStore } from './auth';
+import { useSettings } from './settings';
 
 const MAX = 12;
 
@@ -57,17 +58,22 @@ function storageKey(): string {
 
 interface RecentSearchesState {
   items: RecentItem[];
+  owner: string | null;
   add: (item: RecentItem) => void;
   remove: (item: RecentItem) => void;
   clear: () => void;
   hydrate: () => Promise<void>;
 }
 
-let currentKey = '';
+let readGeneration = 0;
+let pendingWrite = Promise.resolve();
 
-function persist(items: RecentItem[]) {
-  const key = storageKey();
-  if (key) void setItem(key, JSON.stringify(items));
+export function ownsRecentSearches(owner: string | null): boolean {
+  return owner === storageKey();
+}
+
+function persist(owner: string, items: RecentItem[]) {
+  pendingWrite = pendingWrite.then(() => setItem(owner, JSON.stringify(items))).catch(() => {});
 }
 
 function isRecentItem(x: unknown): x is RecentItem {
@@ -83,41 +89,48 @@ function isRecentItem(x: unknown): x is RecentItem {
 
 export const useRecentSearches = create<RecentSearchesState>((set, get) => ({
   items: [],
+  owner: null,
 
   add: (item) => {
-    const rest = get().items.filter((x) => itemKey(x) !== itemKey(item));
-    const items = [item, ...rest].slice(0, MAX);
-    set({ items });
-    persist(items);
+    const { owner, items } = get();
+    const preferences = useSettings.getState();
+    if (!owner || !ownsRecentSearches(owner) || !preferences.hydrated || !preferences.saveSearchHistory) return;
+    const next = [item, ...items.filter((entry) => itemKey(entry) !== itemKey(item))].slice(0, MAX);
+    set({ items: next });
+    persist(owner, next);
   },
 
   remove: (item) => {
-    const items = get().items.filter((x) => itemKey(x) !== itemKey(item));
-    set({ items });
-    persist(items);
+    const { owner, items } = get();
+    if (!owner || !ownsRecentSearches(owner)) return;
+    const next = items.filter((entry) => itemKey(entry) !== itemKey(item));
+    set({ items: next });
+    persist(owner, next);
   },
 
   clear: () => {
+    const { owner } = get();
+    if (!owner || !ownsRecentSearches(owner)) return;
     set({ items: [] });
-    persist([]);
+    persist(owner, []);
   },
 
   hydrate: async () => {
-    try {
-      // Drop whatever belonged to a different key, which is another profile
-      const key = storageKey();
-      if (currentKey && currentKey !== key) {
-        set({ items: [] });
-      }
-      currentKey = key;
-      const raw = await getItem(key);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        // Discard old format (list of strings).
-        if (Array.isArray(parsed)) set({ items: parsed.filter(isRecentItem) });
-      }
-    } catch {
-      // default values on failure
+    const key = storageKey();
+    if (get().owner === key) {
+      readGeneration++;
+      return;
     }
+    const generation = ++readGeneration;
+    let items: RecentItem[] = [];
+    try {
+      await pendingWrite;
+      const raw = await getItem(key);
+      const parsed: unknown = raw ? JSON.parse(raw) : null;
+      if (Array.isArray(parsed)) items = parsed.filter(isRecentItem).slice(0, MAX);
+    } catch {
+      // No history on failure.
+    }
+    if (generation === readGeneration && key === storageKey()) set({ items, owner: key });
   },
 }));

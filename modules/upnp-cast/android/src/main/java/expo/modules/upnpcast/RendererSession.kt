@@ -51,6 +51,12 @@ class RendererSession(
   @Volatile
   private var lastQueueUpdateId: Int = 0
 
+  private var unsupportedLoadSeekControl: String? = null
+
+  /** Position actually requested successfully when loading the current track. */
+  var lastQueueRestoredPositionMs: Long = 0
+    private set
+
   @Volatile
   private var renderingControl: String? =
     initialDescription.controlUrl(Services.RENDERING_CONTROL)
@@ -97,7 +103,7 @@ class RendererSession(
         resetQueueState()
         return false
       }
-      if (positionMs > 0 && !seek(positionMs)) {
+      if (!restoreQueuePosition(target.controlUrl, positionMs)) {
         resetQueueState()
         return false
       }
@@ -289,9 +295,7 @@ class RendererSession(
       if (!setUri(control, tracks[selectedIndex])) return false
     }
 
-    if (positionMs > 0) {
-      if (!seek(positionMs)) return false
-    }
+    if (!restoreQueuePosition(control, positionMs)) return false
 
     if (autoplay) {
       if (!play()) return false
@@ -410,11 +414,9 @@ class RendererSession(
       return false
     }
 
-    if (positionMs > 0) {
-      if (!seek(positionMs)) {
-        resetQueueState()
-        return false
-      }
+    if (!restoreQueuePosition(control, positionMs)) {
+      resetQueueState()
+      return false
     }
 
     if (autoplay) {
@@ -736,11 +738,38 @@ class RendererSession(
     ).ok
   }
 
-  suspend fun seek(positionMs: Long): Boolean = transport(
+  suspend fun seek(positionMs: Long): Boolean {
+    val control = avTransport ?: refreshControlUrl() ?: return false
+    return seekOnControl(control, positionMs).ok
+  }
+
+  private suspend fun seekOnControl(control: String, positionMs: Long): Soap.Result = Soap.call(
+    control,
+    Services.AV_TRANSPORT,
     "Seek",
     "<InstanceID>0</InstanceID><Unit>REL_TIME</Unit>" +
-      "<Target>${Didl.hms((positionMs / 1000).toInt())}</Target>"
+      "<Target>${Didl.hms((positionMs / MILLIS_PER_SEEK_SECOND).toInt())}</Target>"
   )
+
+  /**
+   * A renderer can refuse REL_TIME before playback without refusing the track
+   * itself. Remember an explicit 710 for this control URL and still attempt
+   * user-initiated seeks. An unreadable response or network error is a failure.
+   */
+  private suspend fun restoreQueuePosition(control: String, positionMs: Long): Boolean {
+    lastQueueRestoredPositionMs = 0
+    if (positionMs < MILLIS_PER_SEEK_SECOND || unsupportedLoadSeekControl == control) return true
+
+    val result = seekOnControl(control, positionMs)
+    if (result.ok) {
+      lastQueueRestoredPositionMs = positionMs / MILLIS_PER_SEEK_SECOND * MILLIS_PER_SEEK_SECOND
+      return true
+    }
+    val errorCode = result.errorCode ?: return false
+    if (errorCode == SEEK_MODE_UNSUPPORTED) unsupportedLoadSeekControl = control
+    Log.d(Soap.TAG, "Queue position restore refused ($errorCode); continuing from the track start")
+    return true
+  }
 
   private suspend fun transport(action: String, arguments: String): Boolean {
     val control = avTransport ?: refreshControlUrl() ?: return false
@@ -902,5 +931,7 @@ class RendererSession(
   private companion object {
     const val INSTANCE = "<InstanceID>0</InstanceID>"
     const val COORDINATOR_CACHE_MS = 15_000L
+    const val MILLIS_PER_SEEK_SECOND = 1_000L
+    const val SEEK_MODE_UNSUPPORTED = 710
   }
 }

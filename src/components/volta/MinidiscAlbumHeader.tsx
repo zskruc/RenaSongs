@@ -28,6 +28,7 @@ interface Props {
   genres?: string[];
   palette: MinidiscAlbumPalette;
   disabled: boolean;
+  showPause: boolean;
   shuffleActive: boolean;
   onShuffle: () => void;
   onPlay: () => void;
@@ -37,8 +38,9 @@ interface Props {
 
 export function MinidiscAlbumHeader({ title, subtitle, onSubtitlePress, meta, explicit, coverUri,
   coverSize, onCoverPress, description, genres, palette, disabled, shuffleActive, onShuffle,
-  onPlay, download, artwork }: Props) {
+  onPlay, showPause, download, artwork }: Props) {
   const t = useT();
+  const playLabel = t(showPause ? 'Pause' : 'Play');
   const [expanded, setExpanded] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const circular = [styles.circle, { backgroundColor: palette.controlFill }];
@@ -66,10 +68,10 @@ export function MinidiscAlbumHeader({ title, subtitle, onSubtitlePress, meta, ex
           style={({ pressed }) => [circular, (pressed || disabled) && styles.dim]}>
           <Icon name="shuffle" size={22} color={palette.text} />
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel={t('Play')} disabled={disabled}
+        <Pressable accessibilityRole="button" accessibilityLabel={playLabel} disabled={disabled}
           onPress={onPlay} style={({ pressed }) => [styles.play, (pressed || disabled) && styles.dim]}>
-          <Icon name="play" size={20} color={palette.playLabel} />
-          <Text style={[styles.playLabel, { color: palette.playLabel }]}>{t('Play')}</Text>
+          <Icon name={showPause ? 'pause' : 'play'} size={20} color={palette.playLabel} />
+          <Text style={[styles.playLabel, { color: palette.playLabel }]}>{playLabel}</Text>
         </Pressable>
         {download ? <Pressable accessibilityRole="button"
           accessibilityLabel={download.status === 'done' ? t('Remove download') : t('Download')}

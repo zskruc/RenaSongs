@@ -18,6 +18,8 @@ function keyFor(profile: string, auth?: SubsonicAuth): string {
   return `resonus.playHistory.server.${safe(profile.slice(0, separator))}.${safe(profile.slice(separator + 1))}`;
 }
 function storageKey() { return keyFor(profileScopeId(), useAuthStore.getState().auth ?? undefined); }
+/** A render-time fence before the profile hydration effect replaces entries. */
+export function playHistoryMatchesProfile(): boolean { return currentKey === storageKey(); }
 export interface HistoryEntry { song: Song; playedAt: number }
 export function mergeHistoryEntries(...groups: readonly HistoryEntry[][]): HistoryEntry[] {
   const result = new Map<string, HistoryEntry>();

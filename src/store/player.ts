@@ -2638,7 +2638,6 @@ function runFade(
 // System play/pause (notification, lock screen, Android Auto, headphones)
 // go through native and stay instant, which is expected there.
 
-const PAUSE_FADE_MS = 180;
 let pauseFadeTimer: ReturnType<typeof setInterval> | null = null;
 
 /** The ramp in flight, so it can be closed out before its timer stops running. */
@@ -2654,8 +2653,8 @@ let pendingFade: { p: AudioPlayer; to: number; onDone?: () => void } | null = nu
  * back in the volume stays at zero, so the song runs silently with its progress
  * bar moving (#140). Backgrounded, the change is made outright.
  */
-function canFade(): boolean {
-  return AppState.currentState === 'active';
+function pauseRampDuration(): number {
+  return AppState.currentState === 'active' ? useSettings.getState().pauseFadeMs : 0;
 }
 
 /** Ends the ramp in flight where it was headed, and runs what was waiting on
@@ -2677,9 +2676,9 @@ function settleFade() {
   fade.onDone?.();
 }
 
-/** Linear ramp of `p`'s volume from `from` to `to` in PAUSE_FADE_MS; when done
+/** Linear ramp of `p`'s volume from `from` to `to` over the chosen duration; when done
  *  calls `onDone`. Cancels any previous pause/resume ramp. */
-function fadeVolume(p: AudioPlayer, from: number, to: number, onDone?: () => void) {
+function fadeVolume(p: AudioPlayer, from: number, to: number, duration: number, onDone?: () => void) {
   if (pauseFadeTimer) {
     clearInterval(pauseFadeTimer);
     pauseFadeTimer = null;
@@ -2687,7 +2686,7 @@ function fadeVolume(p: AudioPlayer, from: number, to: number, onDone?: () => voi
   pendingFade = { p, to, onDone };
   const t0 = Date.now();
   pauseFadeTimer = setInterval(() => {
-    const x = Math.min(1, (Date.now() - t0) / PAUSE_FADE_MS);
+    const x = Math.min(1, (Date.now() - t0) / duration);
     try {
       p.volume = from + (to - from) * x;
     } catch {
@@ -4779,6 +4778,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     }
     // Effective volume of the current track (user × ReplayGain).
     const vol = effectiveVolume(currentSong(get()));
+    const ramp = pauseRampDuration();
+    // An instant toggle still supersedes a pending pause callback from an
+    // earlier preference value. Only the current intent may settle playback.
+    if (!ramp && pauseFadeTimer) {
+      clearInterval(pauseFadeTimer);
+      pauseFadeTimer = null;
+      pendingFade = null;
+    }
     if (get().isPlaying) {
       cancelSpeculativePriority();
       // Pausing mid-fade cuts the outgoing: on resume only the current track
@@ -4799,10 +4806,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       // Lower volume and pause when done; leaves volume restored so a later
       // play (including system/lock screen) sounds normal. Backgrounded there
       // is no ramp to wait on: the pause is what matters and it happens now.
-      if (canFade()) fadeVolume(p, vol, 0, stop);
+      if (ramp) fadeVolume(p, vol, 0, ramp, stop);
       else stop();
     } else {
-      const ramp = canFade();
       // Start silent and ramp up: fade-in on resume. Backgrounded it starts at
       // its own volume instead, because nothing would raise it afterwards.
       try {
@@ -4818,7 +4824,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       try { p.play(); } catch { /* The same one-shot check handles a failed command. */ }
       set({ isPlaying: true });
       if (ramp) {
-        fadeVolume(p, 0, vol, () => {
+        fadeVolume(p, 0, vol, ramp, () => {
           try {
             p.volume = effectiveVolume(currentSong(get()));
           } catch {

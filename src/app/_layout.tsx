@@ -213,6 +213,7 @@ export default function RootLayout() {
   const offline = useAuthStore((s) => s.offline);
   const offlineSource = useAuthStore((s) => s.offlineSource);
   const hydrating = useAuthStore((s) => s.hydrating);
+  const settingsLoaded = useSettings((s) => s.loadedOnce);
   const hydrate = useAuthStore((s) => s.hydrate);
   // With downloads, the local profile works without having chosen a music source.
   const hasDownloads = useDownloads(anyDownloads);
@@ -380,7 +381,7 @@ export default function RootLayout() {
             background: dark on the light theme, light on the dark one. */}
         <StatusBar style={themeMode() === 'light' ? 'dark' : 'light'} />
         <NavigationBar style={themeMode() === 'light' ? 'dark' : 'light'} />
-        {hydrating ? (
+        {hydrating || !settingsLoaded ? (
           <View
             style={{
               flex: 1,
