@@ -19,8 +19,8 @@ import { MenuMorphItem } from '@/components/MenuMorphItem';
 import { GlassPressable } from '@/components/glass';
 import Icon from '@/components/Icon';
 import { useIsFocused, useRouter } from 'expo-router';
-import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Platform, Pressable, Text, View } from 'react-native';
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Platform, Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { Gesture } from 'react-native-gesture-handler';
 import Animated from 'react-native-reanimated';
 import ReorderableList, {
@@ -56,6 +56,15 @@ import { useToast } from '@/store/toast';
 import { colors, fontSize, spacing, themed, useTheme, tracking } from '@/theme';
 
 const autoscroll = reorderAutoscroll(Platform.OS, 'nativeFabricUIManager' in globalThis);
+const QUEUE_TITLE_LINE = 21;
+const QUEUE_ARTIST_LINE = 16;
+const QUEUE_HEADER_LINE = 18;
+
+function queueRowHeight(song: Song, artwork: boolean, showExplicit: boolean, fontScale: number): number {
+  const explicit = showExplicit && song.explicitStatus === 'explicit';
+  const subtitle = song.artist || explicit ? 2 + Math.max(song.artist ? QUEUE_ARTIST_LINE * fontScale : 0, explicit ? 14 : 0) : 0;
+  return Math.ceil(Math.max(artwork ? 44 : 0, 24 * fontScale, QUEUE_TITLE_LINE * fontScale + subtitle)) + 2 * spacing.sm;
+}
 
 function SectionHeader({ title, gap }: { title: string; gap?: boolean }) {
   return <Text style={[styles.sectionHeader, gap && styles.sectionGap]}>{title}</Text>;
@@ -94,12 +103,14 @@ const QueueRow = memo(function QueueRow({
   state,
   queue,
   scope,
+  height,
 }: {
   item: Song;
   absIndex: number;
   state: 'previous' | 'current' | 'upcoming';
   queue: readonly Song[];
   scope: string | null;
+  height?: number;
 }) {
   const showListArtwork = useSettings((s) => s.showListArtwork);
   const toast = useToast((s) => s.show);
@@ -126,7 +137,7 @@ const QueueRow = memo(function QueueRow({
   };
   const beginReorder = () => { if (ownsRow()) { haptic('medium'); drag(); } };
   const row = (
-    <Animated.View style={[styles.row, state === 'previous' && styles.previous]}>
+    <Animated.View style={[styles.row, height !== undefined && { minHeight: height }, state === 'previous' && styles.previous]}>
       <Pressable
         style={styles.main}
         onPress={current ? undefined : () => {
@@ -215,6 +226,9 @@ export default function QueueScreen() {
   const topPad = insets.top > 0 ? insets.top : 12;
 
   const showPrevious = useSettings((s) => s.showPlayedInQueue);
+  const showArtwork = useSettings((s) => s.showListArtwork);
+  const showExplicit = useSettings((s) => s.showExplicitTag);
+  const { fontScale } = useWindowDimensions();
   const current = queue[index] ?? null;
   const upcoming = useMemo(() => queue.slice(index + 1), [queue, index]);
   /**
@@ -277,10 +291,6 @@ export default function QueueScreen() {
    * section. In a radio the whole queue is the mix and there is nothing to
    * separate, so nothing carries the mark there either.
    */
-  type Kind = 'queued' | 'mix' | 'source';
-  const kindOf = (i: number): Kind =>
-    queue[i]?.queued ? 'queued' : queue[i]?.fromMix ? 'mix' : 'source';
-
   /**
    * Section header for the row at queue position `abs` (or null).
    *
@@ -292,7 +302,8 @@ export default function QueueScreen() {
    * and read as the list rebuilding itself. Making them real items would mean
    * remapping the drag-to-reorder indices around them.
    */
-  const headerFor = (abs: number): string | null => {
+  const headerFor = useCallback((abs: number): string | null => {
+    const kindOf = (i: number) => queue[i]?.queued ? 'queued' : queue[i]?.fromMix ? 'mix' : 'source';
     if (abs === start && start < index) return t('Previous::queue');
     if (abs === index) return t('Now playing');
     if (abs < index) return null;
@@ -310,7 +321,25 @@ export default function QueueScreen() {
       });
     }
     return contextHeader;
-  };
+  }, [contextHeader, index, queue, start, t]);
+
+  // Supply a full scroll extent so a far current row can be reached on the
+  // first imperative scroll. Nominal body heights are shared with the cells;
+  // actual cells may still grow for text (including wrapped section labels).
+  // Prefix offsets are prepared only when the queue or its layout changes.
+  const cellLayouts = useMemo(() => {
+    if (!showPrevious) return undefined;
+    let offset = 0;
+    return rows.map((song, relative) => {
+      const body = queueRowHeight(song, showArtwork, showExplicit, fontScale);
+      const heading = headerFor(start + relative);
+      const headerHeight = heading ? Math.ceil(QUEUE_HEADER_LINE * fontScale) + spacing.sm + (relative === 0 ? 0 : spacing.lg) : 0;
+      const length = body + headerHeight;
+      const layout = { index: relative, length, offset, body };
+      offset += length;
+      return layout;
+    });
+  }, [fontScale, headerFor, rows, showArtwork, showExplicit, showPrevious, start]);
 
   // The title is centred over the whole bar, so it has to stay clear of the
   // icons on both sides: as much room on the left as the right side takes,
@@ -400,6 +429,7 @@ export default function QueueScreen() {
           panGesture={listPan}
           shouldUpdateActiveItem
           data={rows}
+          getItemLayout={cellLayouts ? (_items, rowIndex) => cellLayouts[rowIndex]! : undefined}
           // The cursor is not in `data`: without this, advancing a track would
           // leave the accent and the speaker on the row that just ended.
           extraData={index}
@@ -416,6 +446,7 @@ export default function QueueScreen() {
                   absIndex={abs}
                   queue={queue}
                   scope={scope}
+                  height={cellLayouts?.[rel]?.body}
                   state={abs === index ? 'current' : abs < index ? 'previous' : 'upcoming'}
                 />
               </View>
@@ -574,6 +605,8 @@ const styles = themed((colors) => ({
     color: colors.textSecondary,
     fontSize: fontSize.sm,
     fontWeight: '500',
+    lineHeight: QUEUE_HEADER_LINE,
+    includeFontPadding: false,
     marginBottom: spacing.sm,
   },
   sectionGap: { marginTop: spacing.lg },
@@ -595,11 +628,11 @@ const styles = themed((colors) => ({
   },
   artwork: { width: 44, height: 44 },
   info: { flex: 1 },
-  title: { color: colors.text, fontSize: fontSize.md },
+  title: { color: colors.text, fontSize: fontSize.md, lineHeight: QUEUE_TITLE_LINE, includeFontPadding: false },
   // The line's own gap moved up to the row, so badge and name sit on the same
   // middle; `flexShrink` keeps a long name from pushing the badge off the row.
   subRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
-  artist: { color: colors.textSecondary, fontSize: fontSize.xs, flexShrink: 1 },
+  artist: { color: colors.textSecondary, fontSize: fontSize.xs, lineHeight: QUEUE_ARTIST_LINE, includeFontPadding: false, flexShrink: 1 },
   actions: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   removeAction: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.accent },
 }));
