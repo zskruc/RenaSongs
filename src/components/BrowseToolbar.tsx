@@ -17,7 +17,7 @@
  */
 import Icon from '@/components/Icon';
 import { GlassPressable } from '@/components/glass';
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 
 import { getSongList, type Song } from '@/api/data';
@@ -53,6 +53,7 @@ export function BrowseToolbar<T extends string>({
   value,
   onChange,
   play,
+  action,
 }: {
   /** In the order they should be shown; the label is a translation key. One of
    *  them, or none, is not a choice, and then no control is drawn. */
@@ -60,6 +61,7 @@ export function BrowseToolbar<T extends string>({
   value: T;
   onChange: (value: T) => void;
   play?: PlayTarget;
+  action?: ReactNode;
 }) {
   const t = useT();
   const accent = useAccent();
@@ -117,29 +119,34 @@ export function BrowseToolbar<T extends string>({
         </GlassPressable>
       )}
 
-      {play ? (
+      {play || action ? (
         <View style={styles.playRow}>
-          <GlassPressable
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityLabel={t('Shuffle')}
-            onPress={() => void onShuffle()}
-          >
-            <Icon name="shuffle" size={26} color={colors.textSecondary} />
-          </GlassPressable>
-          <GlassPressable
-            variant="prominent" tint={accent}
-            style={[styles.playButton, { backgroundColor: accent }]}
-            accessibilityRole="button"
-            accessibilityLabel={t('Play')}
-            onPress={() => void onPlay()}
-          >
-            {starting ? (
-              <ActivityIndicator color={colors.onAccent} />
-            ) : (
-              <Icon name="play" size={28} color={colors.onAccent} style={{ marginLeft: 3 }} />
-            )}
-          </GlassPressable>
+          {action}
+          {play ? (
+            <>
+              <GlassPressable
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel={t('Shuffle')}
+                onPress={() => void onShuffle()}
+              >
+                <Icon name="shuffle" size={26} color={colors.textSecondary} />
+              </GlassPressable>
+              <GlassPressable
+                variant="prominent" tint={accent}
+                style={[styles.playButton, { backgroundColor: accent }]}
+                accessibilityRole="button"
+                accessibilityLabel={t('Play')}
+                onPress={() => void onPlay()}
+              >
+                {starting ? (
+                  <ActivityIndicator color={colors.onAccent} />
+                ) : (
+                  <Icon name="play" size={28} color={colors.onAccent} style={{ marginLeft: 3 }} />
+                )}
+              </GlassPressable>
+            </>
+          ) : null}
         </View>
       ) : null}
 

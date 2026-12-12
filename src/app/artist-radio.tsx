@@ -2,12 +2,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useIsFocused, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useMemo, useRef } from 'react';
 import { ActivityIndicator, Text } from 'react-native';
-import { COVER, getSimilarSongs, getTopSongs, markUnplayableOffline, searchSongs, songCoverUrl } from '@/api/data';
+import { COVER, getArtistInfo, getSimilarSongs, getTopSongs, markUnplayableOffline, searchSongs, songCoverUrl } from '@/api/data';
 import type { Song } from '@/api/subsonic';
 import { EmptyState } from '@/components/EmptyState';
 import { TrackListView } from '@/components/TrackListView';
 import { songsLabel, useT } from '@/i18n';
 import { ARTIST_RADIO_AGE, artistRadioKey, artistRadioTracks } from '@/lib/artistRadio';
+import { currentContentClassifier } from '@/lib/currentContentKind';
 import { readArtistRadio, saveArtistRadio } from '@/lib/listeningDb';
 import { captureLyricOwner } from '@/lib/lyricOwner';
 import { resolveRecommendationQueue } from '@/lib/recommendationPlayback';
@@ -15,6 +16,7 @@ import { currentRecommendationSongs } from '@/lib/recommendationPlaybackSource';
 import { profileScopeId, useAuthStore } from '@/store/auth';
 import { useDownloads } from '@/store/downloads';
 import { enabledFolderIds, useLibraries } from '@/store/libraries';
+import { isDislikedSong, usePlaybackAdaptations } from '@/store/playbackAdaptations';
 import { currentSong, usePlayerStore } from '@/store/player';
 import { useSettings } from '@/store/settings';
 import { recommendationProfileScope } from '@/store/shufflePreferences';
@@ -34,6 +36,7 @@ export default function ArtistRadioScreen() {
   useLibraries((state) => state.folders);
   const files = useDownloads((state) => state.files), language = useSettings((state) => state.language);
   const currentId = usePlayerStore((state) => currentSong(state)?.id);
+  const disliked = usePlaybackAdaptations((state) => state.disliked);
   const scope = recommendationProfileScope(), folders = enabledFolderIds(auth)?.sort();
   const folderKey = JSON.stringify(folders ?? []);
   const artist = typeof params.artist === 'string' ? params.artist.trim().slice(0, 300) : '';
@@ -66,14 +69,17 @@ export default function ArtistRadioScreen() {
       const current = () => !signal.aborted && mine();
       if (!current()) throw new Error('Radio profile changed');
       const fallback = () => getTopSongs(artist, 24, artistId);
-      const [own, similar] = await Promise.all([
+      const [own, similar, related] = await Promise.all([
         auth && folders?.length ? searchSongs(artist, 50).then((tracks) => tracks.filter((song) =>
           artistId && song.artistId ? song.artistId === artistId : song.artist?.trim().toLowerCase() === artist.toLowerCase()))
           : fallback(),
         auth && !offline && !folders?.length && seedId ? getSimilarSongs(seedId, 24).catch(() => EMPTY) : EMPTY,
+        auth && !offline && !folders?.length && seedId && artistId
+          ? getArtistInfo(artistId).then((info) => info.similarArtists).catch(() => []) : [],
       ]);
       if (!current()) throw new Error('Radio profile changed');
-      const tracks = artistRadioTracks(own, similar);
+      const classify = currentContentClassifier();
+      const tracks = artistRadioTracks(own, similar, { related, eligible: (song) => classify(song) === 'music' && !isDislikedSong(song) });
       if (tracks.length) await saveArtistRadio(profile, key, tracks, current);
       if (!current()) throw new Error('Radio profile changed');
       if (tracks.length) client.setQueryData(cacheKey, { tracks, refreshedAt: Date.now(), stale: false });
@@ -83,10 +89,13 @@ export default function ArtistRadioScreen() {
     retry: false,
   });
   const tracks = valid ? fresh.data?.length ? fresh.data : cached?.tracks ?? EMPTY : EMPTY;
-  const songs = useMemo(() => auth && offline ? markUnplayableOffline(tracks) : tracks,
+  const songs = useMemo(() => {
+    const allowed = disliked.size ? tracks.filter((song) => !isDislikedSong(song)) : tracks;
+    return auth && offline ? markUnplayableOffline(allowed) : allowed;
+  },
     // Reading the download index recomputes playability when a download finishes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [auth, offline, tracks, files]);
+    [auth, offline, tracks, files, disliked]);
   const title = artist ? t('Radio for {artist}', { artist }) : t('Artist radios');
   const sourceHref = `/artist-radio?profile=${encodeURIComponent(scope)}&artist=${encodeURIComponent(artist)}`
     + (artistId ? `&artistId=${encodeURIComponent(artistId)}` : '') + (seedId ? `&seedId=${encodeURIComponent(seedId)}` : '');

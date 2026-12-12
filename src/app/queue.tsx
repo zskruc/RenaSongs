@@ -26,6 +26,7 @@ import Animated from 'react-native-reanimated';
 import ReorderableList, {
   useIsActive,
   useReorderableDrag,
+  type ReorderableListDragEndEvent,
   type ReorderableListDragStartEvent,
   type ReorderableListReorderEvent,
 } from 'react-native-reorderable-list';
@@ -60,10 +61,12 @@ const QUEUE_TITLE_LINE = 21;
 const QUEUE_ARTIST_LINE = 16;
 const QUEUE_HEADER_LINE = 18;
 
-function queueRowHeight(song: Song, artwork: boolean, showExplicit: boolean, fontScale: number): number {
+type RequeueAction = 'next' | 'end';
+
+function queueRowHeight(song: Song, artwork: number, showExplicit: boolean, fontScale: number, padding: number): number {
   const explicit = showExplicit && song.explicitStatus === 'explicit';
   const subtitle = song.artist || explicit ? 2 + Math.max(song.artist ? QUEUE_ARTIST_LINE * fontScale : 0, explicit ? 14 : 0) : 0;
-  return Math.ceil(Math.max(artwork ? 44 : 0, 24 * fontScale, QUEUE_TITLE_LINE * fontScale + subtitle)) + 2 * spacing.sm;
+  return Math.ceil(Math.max(artwork, 24 * fontScale, QUEUE_TITLE_LINE * fontScale + subtitle)) + 2 * padding;
 }
 
 function SectionHeader({ title, gap }: { title: string; gap?: boolean }) {
@@ -102,15 +105,23 @@ const QueueRow = memo(function QueueRow({
   absIndex,
   state,
   queue,
+  queueId,
   scope,
   height,
+  artworkSize = 44,
+  rowPadding = spacing.sm,
+  openRequeue,
 }: {
   item: Song;
   absIndex: number;
   state: 'previous' | 'current' | 'upcoming';
   queue: readonly Song[];
+  queueId: string | undefined;
   scope: string | null;
   height?: number;
+  artworkSize?: number;
+  rowPadding?: number;
+  openRequeue: (run: (action: RequeueAction) => void) => void;
 }) {
   const showListArtwork = useSettings((s) => s.showListArtwork);
   const toast = useToast((s) => s.show);
@@ -120,13 +131,16 @@ const QueueRow = memo(function QueueRow({
   // Memoised, so it has to ask for a repaint on a theme change itself.
   useTheme();
   const current = state === 'current';
+  const previous = state === 'previous';
   // The same song object can occupy two distinct positions in the queue.
   // A pending swipe belongs to this position in this particular queue.
-  const swipeIdentity = useMemo(() => ({ queue, absIndex, scope, dragging }), [queue, absIndex, scope, dragging]);
+  const swipeIdentity = useMemo(() => ({ queue, queueId, absIndex, scope, dragging, state }),
+    [queue, queueId, absIndex, scope, dragging, state]);
 
   const ownsRow = () => {
     const active = usePlayerStore.getState();
-    return savedQueueScope() === scope && active.queue === queue && active.queue[absIndex] === item
+    return savedQueueScope() === scope && active.savedQueueId === queueId
+      && active.queue === queue && active.queue[absIndex] === item
       && (active.index === absIndex) === current;
   };
   const remove = async (swipe: boolean) => {
@@ -135,19 +149,35 @@ const QueueRow = memo(function QueueRow({
     const undo = await usePlayerStore.getState().removeAt(absIndex);
     if (undo && savedQueueScope() === scope) toast(t('Removed from queue'), { label: t('Undo'), run: undo });
   };
+  const canRequeue = () => previous && !dragging && ownsRow()
+    && absIndex < usePlayerStore.getState().index && useSettings.getState().showPlayedInQueue;
+  const requeue = (action: RequeueAction) => {
+    if (!canRequeue()) return;
+    const player = usePlayerStore.getState();
+    if (action === 'next') player.playNext(item);
+    else player.addToQueue(item);
+    toast(t(action === 'next' ? 'Playing next' : 'Added to queue'));
+  };
   const beginReorder = () => { if (ownsRow()) { haptic('medium'); drag(); } };
   const row = (
-    <Animated.View style={[styles.row, height !== undefined && { minHeight: height }, state === 'previous' && styles.previous]}>
+    <Animated.View style={[styles.row, { paddingVertical: rowPadding }, height !== undefined && { minHeight: height }, state === 'previous' && styles.previous]}>
       <Pressable
         style={styles.main}
+        accessibilityActions={previous && !dragging ? [
+          { name: 'next', label: t('Play next') },
+          { name: 'end', label: t('Add to queue') },
+        ] : undefined}
+        onAccessibilityAction={previous ? ({ nativeEvent }) => {
+          if (nativeEvent.actionName === 'next' || nativeEvent.actionName === 'end') requeue(nativeEvent.actionName);
+        } : undefined}
         onPress={current ? undefined : () => {
           if (ownsRow()) usePlayerStore.getState().jumpTo(absIndex);
         }}
         onLongPress={beginReorder}
       >
         {showListArtwork ? (
-          <View style={styles.artwork}>
-            <Cover uri={songCoverUrl(item, COVER.thumb)} size={44} />
+          <View style={{ width: artworkSize, height: artworkSize }}>
+            <Cover uri={songCoverUrl(item, COVER.thumb)} size={artworkSize} />
           </View>
         ) : null}
         <View style={styles.info}>
@@ -173,14 +203,17 @@ const QueueRow = memo(function QueueRow({
 
   if (current) return row;
   return (
-    <TrackSwipeable rowIdentity={swipeIdentity} allowRight={false} allowLeft={!dragging}
+    <TrackSwipeable rowIdentity={swipeIdentity} allowRight={previous && !dragging} allowLeft={!dragging}
       actionWidth={22 + spacing.lg * 2}
-      renderAction={() => (
-        <View style={styles.removeAction}>
-          <Icon name="trash-outline" size={22} color={colors.onAccent} />
+      renderAction={(direction) => (
+        <View style={styles.swipeAction}>
+          <Icon name={direction > 0 ? 'list-outline' : 'trash-outline'} size={22} color={colors.onAccent} />
         </View>
       )}
-      onSwipe={() => void remove(true)}
+      onSwipe={(direction) => {
+        if (direction < 0) void remove(true);
+        else if (canRequeue()) openRequeue(requeue);
+      }}
     >
       {row}
     </TrackSwipeable>
@@ -197,6 +230,7 @@ export default function QueueScreen() {
   const router = useRouter();
   const focused = useIsFocused();
   const queue = usePlayerStore((s) => s.queue);
+  const queueId = usePlayerStore((s) => s.savedQueueId);
   const index = usePlayerStore((s) => s.index);
   const source = usePlayerStore((s) => s.source);
   const mixSeed = usePlayerStore(mixSeedOf);
@@ -220,6 +254,8 @@ export default function QueueScreen() {
   const dragTarget = useRef<{ from: number; start: number; queue: Song[]; scope: string | null } | null>(null);
   // ⋯ menu (imperative: opening/closing doesn't re-render the screen).
   const menuRef = useRef<() => void>(() => {});
+  const requeueMenuRef = useRef<() => void>(() => {});
+  const requeueTarget = useRef<((action: RequeueAction) => void) | null>(null);
   const insets = useSafeAreaInsets();
   // Inside a full-screen modal iOS reports no top inset, and the close
   // button would sit against the edge.
@@ -229,6 +265,11 @@ export default function QueueScreen() {
   const showArtwork = useSettings((s) => s.showListArtwork);
   const showExplicit = useSettings((s) => s.showExplicitTag);
   const { fontScale } = useWindowDimensions();
+  const appTextScale = useSettings((s) => s.appTextScale);
+  const spacious = useSettings((s) => s.listDensity === 'spacious');
+  const queueFontScale = fontScale * appTextScale;
+  const artworkSize = spacious ? 52 : 44;
+  const rowPadding = spacing.sm + (spacious ? 4 : 0);
   const current = queue[index] ?? null;
   const upcoming = useMemo(() => queue.slice(index + 1), [queue, index]);
   /**
@@ -245,16 +286,21 @@ export default function QueueScreen() {
   const scope = savedQueueScope();
   // Memoised: `data` changing identity on every render re-renders every row.
   const rows = useMemo(() => queue.slice(start), [queue, start]);
-  const { listKey, positioning, ...openingPosition } = useQueueOpeningPosition<Song>(
-    focused, current && showPrevious ? index : 0, current ? rows.length : 0,
-  );
   const activeList = useRef<number | null>(null);
-  useLayoutEffect(() => {
-    activeList.current = focused ? listKey : null;
-    return () => { activeList.current = null; dragTarget.current = null; };
-  }, [focused, listKey]);
+  const openRequeue = useCallback((run: (action: RequeueAction) => void) => {
+    if (activeList.current === null || dragTarget.current || requeueTarget.current) return;
+    requeueTarget.current = run;
+    requeueMenuRef.current();
+  }, []);
+  const chooseRequeue = (action: RequeueAction) => {
+    if (activeList.current !== null && !dragTarget.current) requeueTarget.current?.(action);
+  };
   const captureDrag = (from: number) => {
     if (activeList.current === listKey) dragTarget.current = { from, start, queue, scope };
+  };
+  const finishUnmovedDrag = (from: number) => {
+    // The reorderable list does not call onReorder for a same-position drop.
+    if (activeList.current === listKey && dragTarget.current?.from === from) dragTarget.current = null;
   };
   /**
    * A stable key per queue entry: its id plus which occurrence of that id it is
@@ -331,15 +377,27 @@ export default function QueueScreen() {
     if (!showPrevious) return undefined;
     let offset = 0;
     return rows.map((song, relative) => {
-      const body = queueRowHeight(song, showArtwork, showExplicit, fontScale);
+      const body = queueRowHeight(song, showArtwork ? artworkSize : 0, showExplicit, queueFontScale, rowPadding);
       const heading = headerFor(start + relative);
-      const headerHeight = heading ? Math.ceil(QUEUE_HEADER_LINE * fontScale) + spacing.sm + (relative === 0 ? 0 : spacing.lg) : 0;
+      const headerHeight = heading ? Math.ceil(QUEUE_HEADER_LINE * queueFontScale) + spacing.sm + (relative === 0 ? 0 : spacing.lg) : 0;
       const length = body + headerHeight;
       const layout = { index: relative, length, offset, body };
       offset += length;
       return layout;
     });
-  }, [fontScale, headerFor, rows, showArtwork, showExplicit, showPrevious, start]);
+  }, [artworkSize, headerFor, queueFontScale, rowPadding, rows, showArtwork, showExplicit, showPrevious, start]);
+
+  const { listKey, positioning, registerRow, ...openingPosition } = useQueueOpeningPosition<Song>(
+    focused, current && showPrevious ? index : 0, current ? rows.length : 0, cellLayouts,
+  );
+  useLayoutEffect(() => {
+    activeList.current = focused ? listKey : null;
+    return () => {
+      activeList.current = null;
+      dragTarget.current = null;
+      requeueTarget.current = null;
+    };
+  }, [focused, listKey]);
 
   // The title is centred over the whole bar, so it has to stay clear of the
   // icons on both sides: as much room on the left as the right side takes,
@@ -438,16 +496,21 @@ export default function QueueScreen() {
             const abs = start + rel;
             const header = headerFor(abs);
             return (
-              <View style={styles.cell}>
+              <View style={styles.cell} collapsable={positioning ? false : undefined}
+                ref={positioning ? (view) => { registerRow(rel, view); } : undefined}>
                 {/* No gap above the first one: it is already at the top. */}
                 {header ? <SectionHeader title={header} gap={abs !== start} /> : null}
                 <QueueRow
                   item={item}
                   absIndex={abs}
                   queue={queue}
+                  queueId={queueId}
                   scope={scope}
                   height={cellLayouts?.[rel]?.body}
+                  artworkSize={artworkSize}
+                  rowPadding={rowPadding}
                   state={abs === index ? 'current' : abs < index ? 'previous' : 'upcoming'}
+                  openRequeue={openRequeue}
                 />
               </View>
             );
@@ -455,6 +518,10 @@ export default function QueueScreen() {
           onDragStart={(event: ReorderableListDragStartEvent) => {
             'worklet';
             scheduleOnRN(captureDrag, event.index);
+          }}
+          onDragEnd={({ from, to }: ReorderableListDragEndEvent) => {
+            'worklet';
+            if (from === to) scheduleOnRN(finishUnmovedDrag, from);
           }}
           onReorder={({ from, to }: ReorderableListReorderEvent) => {
             if (activeList.current !== listKey) return;
@@ -507,6 +574,25 @@ export default function QueueScreen() {
           if (undo) toast(t('Queue cleared'), { label: t('Undo'), run: undo });
         }}
       />
+
+      <SheetModal openRef={requeueMenuRef} onClosed={() => { requeueTarget.current = null; }}>
+        {(close) => (
+          <>
+            <MenuMorphItem
+              style={({ pressed }) => [styles.action, pressed && { opacity: 0.6 }]}
+              onPress={() => close.select(() => chooseRequeue('next'))}>
+              <Icon name="play-forward-outline" size={24} color={colors.text} />
+              <Text style={styles.actionText}>{t('Play next')}</Text>
+            </MenuMorphItem>
+            <MenuMorphItem
+              style={({ pressed }) => [styles.action, pressed && { opacity: 0.6 }]}
+              onPress={() => close.select(() => chooseRequeue('end'))}>
+              <Icon name="list-outline" size={24} color={colors.text} />
+              <Text style={styles.actionText}>{t('Add to queue')}</Text>
+            </MenuMorphItem>
+          </>
+        )}
+      </SheetModal>
 
       <SheetModal openRef={menuRef}>
         {(close) => (
@@ -614,7 +700,6 @@ const styles = themed((colors) => ({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: spacing.sm,
     // Opaque background so the dragged row covers the others while passing.
     backgroundColor: colors.background,
   },
@@ -626,7 +711,6 @@ const styles = themed((colors) => ({
     alignItems: 'center',
     gap: spacing.md,
   },
-  artwork: { width: 44, height: 44 },
   info: { flex: 1 },
   title: { color: colors.text, fontSize: fontSize.md, lineHeight: QUEUE_TITLE_LINE, includeFontPadding: false },
   // The line's own gap moved up to the row, so badge and name sit on the same
@@ -634,5 +718,5 @@ const styles = themed((colors) => ({
   subRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
   artist: { color: colors.textSecondary, fontSize: fontSize.xs, lineHeight: QUEUE_ARTIST_LINE, includeFontPadding: false, flexShrink: 1 },
   actions: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  removeAction: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.accent },
+  swipeAction: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.accent },
 }));

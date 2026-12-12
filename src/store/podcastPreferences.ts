@@ -12,7 +12,8 @@ const removed = new Map<string, number>();
 let pending: { profile: string; promise: Promise<void> } | undefined;
 let writes: Promise<unknown> = Promise.resolve();
 type State = { profile: string; ready: boolean; values: Record<string, PodcastPlaybackPreferences>;
-  load(): Promise<void>; save(channelId: string, value: PodcastPlaybackPreferences): Promise<boolean> };
+  load(): Promise<void>; save(channelId: string, value: PodcastPlaybackPreferences): Promise<boolean>;
+  update(channelId: string, patch: Partial<PodcastPlaybackPreferences>): Promise<boolean> };
 export const usePodcastPreferences = create<State>((set, get) => ({
   profile: '', ready: false, values: {},
   load: () => {
@@ -33,7 +34,8 @@ export const usePodcastPreferences = create<State>((set, get) => ({
     })().finally(() => { if (pending?.promise === promise) pending = undefined; });
     pending = { profile, promise }; return promise;
   },
-  save: async (channelId, value) => {
+  save: (channelId, value) => get().update(channelId, { speed: undefined, enhanceVoice: undefined, shortenSilence: undefined, ...value }),
+  update: async (channelId, patch) => {
     const profile = profileScopeId(), epoch = accountEpoch, revision = removed.get(profile) ?? 0;
     // Start hydration before joining the write queue: it must not wait on itself.
     const prepared = get().load();
@@ -41,7 +43,8 @@ export const usePodcastPreferences = create<State>((set, get) => ({
     const run = async () => {
       await prepared;
       if (epoch !== accountEpoch || revision !== (removed.get(profile) ?? 0) || profileScopeId() !== profile || get().profile !== profile || !get().ready) return false;
-      const values = { ...get().values, [channelId]: podcastPlaybackPreferences(value) };
+      const values = { ...get().values,
+        [channelId]: podcastPlaybackPreferences({ ...getPodcastPreferences(channelId), ...patch }) };
       await setItemStrict(key(profile), JSON.stringify(values));
       if (epoch !== accountEpoch || revision !== (removed.get(profile) ?? 0) || profileScopeId() !== profile || get().profile !== profile) return false;
       set({ values }); return true;

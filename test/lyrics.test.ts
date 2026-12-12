@@ -152,6 +152,94 @@ describe('Enhanced LRC', () => {
   });
 });
 
+describe('Single-track bilingual LRC', () => {
+  it('pairs concatenated blocks after expanding chorus clocks', () => {
+    const lyrics = parseLrc([
+      '[00:05.00][00:15.00]Paper ships sail away', '[00:10.00]The shore grows quiet',
+      '[00:05.00]//', '[00:05.00]纸船渐行渐远', '[00:10.00]岸边渐渐安静', '[00:15.00]纸船渐行渐远',
+    ].join('\n'))!;
+    assert.deepEqual(lyrics.lines, [
+      { start: 5000, value: 'Paper ships sail away', translation: '纸船渐行渐远' },
+      { start: 10000, value: 'The shore grows quiet', translation: '岸边渐渐安静' },
+      { start: 15000, value: 'Paper ships sail away', translation: '纸船渐行渐远' },
+    ]);
+    assert.deepEqual(parseLrc(serializeLrc(lyrics)), lyrics);
+  });
+
+  it('keeps word clocks from the original, including words before the shared line start', () => {
+    const lyrics = parseLrc([
+      '[offset:250]', '[00:03.00]鸟儿回家', '[00:03.00]<00:02.92>Birds <00:03.50>return<00:04.07>',
+      '[00:07.00]星星坠落', '[00:07.00]<00:07.00>Stars <00:07.58>fall<00:08.13>',
+    ].join('\n'))!;
+    assert.equal(lyrics.lines.length, 2);
+    assert.deepEqual(lyrics.lines[0], {
+      start: 2750, value: 'Birds return', translation: '鸟儿回家',
+      words: [{ start: 2670, value: 'Birds ' }, { start: 3250, end: 3820, value: 'return' }],
+    });
+  });
+
+  it('separates matching readings from translations at the same clock', () => {
+    const lyrics = parseLrc([
+      '[00:01.00]月亮升起', '[00:01.00]Yuèliang shēngqǐ', '[00:01.00]The moon rises',
+      '[00:02.00]太阳落下', '[00:02.00]Tàiyáng luòxià', '[00:02.00]The sun sets',
+      '[00:03.00]星星闪烁', '[00:03.00]Xīngxing shǎnshuò', '[00:03.00]The stars twinkle',
+    ].join('\n'))!;
+    assert.equal(lyrics.lines.length, 3);
+    assert.deepEqual(lyrics.lines[0], {
+      start: 1000, value: '月亮升起', romanization: 'Yuèliang shēngqǐ', translation: 'The moon rises',
+    });
+  });
+
+  it('attaches kana readings only when the written kana can be matched', () => {
+    const lyrics = parseLrc([
+      '[00:01.00]星が光った', '[00:01.00]ほしがひかった',
+      '[00:02.00]海が眠った', '[00:02.00]うみがねむった',
+      '[00:03.00]風が止まった', '[00:03.00]かぜがとまった',
+      '[00:04.00]鳥が歌った', '[00:04.00]もういちど',
+    ].join('\n'))!;
+    assert.deepEqual(lyrics.lines.map((line) => [line.value, line.romanization]), [
+      ['星が光った', 'ほしがひかった'], ['海が眠った', 'うみがねむった'], ['風が止まった', 'かぜがとまった'],
+      ['鳥が歌った', undefined], ['もういちど', undefined],
+    ]);
+  });
+
+  it('preserves independent vocals with their own word timing, even across scripts', () => {
+    const text = [
+      '[00:02.00]<00:02.00>Night <00:02.50>falls', '[00:02.00]<00:02.20>天<00:02.63>黑了',
+      '[00:04.00]<00:04.00>Lights <00:04.50>shine', '[00:04.00]<00:04.20>发<00:04.63>光吧',
+      '[00:06.00]<00:06.00>Stars <00:06.50>appear', '[00:06.00]<00:06.20>星<00:06.63>星来了',
+    ].join('\n');
+    const lyrics = parseLrc(text)!;
+    assert.equal(lyrics.lines.length, 6);
+    assert.ok(lyrics.lines.every((line) => line.words?.length && !line.translation));
+  });
+
+  it('leaves isolated overlaps, same-script lyrics, and offset collisions as separate lines', () => {
+    const texts = [
+      '[00:01.00]Bells echo\n[00:01.00]钟声回荡\n[00:04.00]Walk home\n[00:06.00]Watch the stars',
+      '[00:01.00]I remember\n[00:01.00]Yo recuerdo\n[00:03.00]I forget\n[00:03.00]Me olvido\n[00:06.00]It rains\n[00:06.00]Llueve',
+      '[offset:1500]\n[00:01.00]Wind rises\n[00:01.01]风起\n[00:04.00]Clouds form\n[00:04.01]云起\n[00:08.00]Rain falls\n[00:08.01]雨落',
+      '[00:01.00]v1: Wind rises\n[00:01.00]v2: 风起\n[00:04.00]v1: Clouds form\n[00:04.00]v2: 云起\n[00:08.00]v1: Rain falls\n[00:08.00]v2: 雨落',
+    ];
+    for (const [index, text] of texts.entries()) {
+      const lyrics = parseLrc(text)!;
+      assert.equal(lyrics.lines.length, index === 0 ? 4 : 6);
+      assert.ok(lyrics.lines.every((line) => !line.translation && !line.romanization));
+    }
+  });
+
+  it('keeps explicitly authored companion rows and avoids reinterpreting their document', () => {
+    const lyrics = parseLrc([
+      '[00:01.00]Night falls', '[00:01.00]天黑了', '[00:02.00]Lights shine', '[00:02.00]发光吧',
+      '[00:03.00]Stars appear', '[00:03.00]星星来了',
+      '[resonus-companions:[{"start":2000,"value":"发光吧","romanization":"fāguāng ba"}]]',
+    ].join('\n'))!;
+    assert.equal(lyrics.lines.length, 6);
+    assert.equal(lyrics.lines[3].romanization, 'fāguāng ba');
+    assert.deepEqual(parseLrc(serializeLrc(lyrics)), lyrics);
+  });
+});
+
 describe('OpenSubsonic cues', () => {
   const LINE = '눈을 뜬 순간';
 

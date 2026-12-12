@@ -19,6 +19,8 @@ import { usePlayerStore } from '@/store/player';
 import { useToast } from '@/store/toast';
 import { useSettings } from '@/store/settings';
 import { useSortPrefs } from '@/store/sortPrefs';
+import { type PodcastMenuAction } from '@/lib/playerMenuActions';
+import { usePlayerMenuPrefs } from '@/store/playerMenuPrefs';
 import { podcastEpisodeOrder, podcastEpisodeSortKey, sortPodcastEpisodes } from '@/lib/podcastPresentation';
 import { useT } from '@/i18n';
 import { colors, fontSize, spacing, themed } from '@/theme';
@@ -49,6 +51,7 @@ export function PodcastMenuSheet() {
   const owner = profileScopeId();
   const language = useSettings((state) => state.language);
   const [target, setTarget] = useState<Target | null>(null);
+  const hidden = usePlayerMenuPrefs((state) => target?.extras?.playerMenu ? state.hidden.podcast : undefined);
   const [confirmation, setConfirmation] = useState<{ target: Target; remove: boolean } | null>(null);
   const [downloadConfirmation, setDownloadConfirmation] = useState<Target | null>(null);
   const [settingsTarget, setSettingsTarget] = useState<Target | null>(null);
@@ -81,6 +84,8 @@ export function PodcastMenuSheet() {
       <Text style={[styles.action, danger && { color: colors.danger }]}>{label}</Text>
     </MenuMorphItem>
   );
+  const episodeRow = (action: PodcastMenuAction, ...args: Parameters<typeof row>) =>
+    hidden?.includes(action) ? null : row(...args);
   return <>
     <SheetModal key={`${owner}|${hostId(auth)}|${offline}`} openRef={openRef} onClosed={() => setTarget(null)}>
       {(close) => {
@@ -116,7 +121,7 @@ export function PodcastMenuSheet() {
             <View style={{ flex: 1 }}><Text style={styles.title} numberOfLines={2}>{episode?.title || ch.title}</Text>
               {episode ? <Text style={styles.sub} numberOfLines={1}>{ch.title}</Text> : null}</View>
           </View>
-          {row('play-outline', t('Play'), () => close.select(() => perform(value, async () => {
+          {episodeRow('play', 'play-outline', t('Play'), () => close.select(() => perform(value, async () => {
             const ready = episode ? [episode] : await listAllEpisodes(ch.id);
             if (!current(value)) return;
             const pref = useSortPrefs.getState().prefs[podcastEpisodeSortKey(value.owner, ch.id)];
@@ -126,22 +131,22 @@ export function PodcastMenuSheet() {
             if (episode) queueEpisode(episode, ch);
             else await usePlayerStore.getState().playQueue(playable.map((item) => episodeToSong(item, ch)), 0, ch.title, `/podcast/${ch.id}`, { ordered: true });
           })))}
-          {row(heart ? 'heart' : 'heart-outline', t(heart ? 'Remove from favorites' : 'Add to favorites'), () => close.select(() =>
+          {episodeRow('favorite', heart ? 'heart' : 'heart-outline', t(heart ? 'Remove from favorites' : 'Add to favorites'), () => close.select(() =>
             perform(value, () => togglePodcastHeart(episode?.id ?? ch.id, episode ? 'episode' : 'channel', ch.id))))}
           {episode ? <>
-            {row('document-text-outline', t('Episode details'), () => close(() => { if (current(value)) router.push({ pathname: '/podcast-episode/[id]', params: { id: episode.id, channelId: ch.id } }); }))}
-            {row('play-skip-forward-outline', t('Play next'), () => close.select(() => {
+            {episodeRow('episodeDetails', 'document-text-outline', t('Episode details'), () => close(() => { if (current(value)) router.push({ pathname: '/podcast-episode/[id]', params: { id: episode.id, channelId: ch.id } }); }))}
+            {episodeRow('playNext', 'play-skip-forward-outline', t('Play next'), () => close.select(() => {
               if (current(value) && (episode.url || files[episode.id]) && (!isManualOffline() || files[episode.id])) usePlayerStore.getState().playNext(episodeToSong(episode, ch));
             }))}
-            {row('list-outline', t('Add to queue'), () => close.select(() => {
+            {episodeRow('addToQueue', 'list-outline', t('Add to queue'), () => close.select(() => {
               if (current(value) && (episode.url || files[episode.id]) && (!isManualOffline() || files[episode.id])) usePlayerStore.getState().addToQueue(episodeToSong(episode, ch));
             }))}
-            {row('checkmark-circle-outline', t('Mark as played'), () => close(() => perform(value, () => setEpisodePlayed(episodeToSong(episode, ch), true))))}
-            {row('refresh-outline', t('Mark as unplayed'), () => close(() => perform(value, () => setEpisodePlayed(episodeToSong(episode, ch), false))))}
-            {value.extras?.queue ? row('list-outline', t('Queue'), () => close(() => { if (current(value)) router.push('/queue'); })) : null}
-            {value.extras?.speed ? row('speedometer-outline', t('Playback speed'), () => close(() => { if (current(value)) value.extras?.speed?.(); })) : null}
-            {value.extras?.devices ? row('volume-high-outline', t('Output device'), () => close(() => { if (current(value)) value.extras?.devices?.(); })) : null}
-            {row('moon-outline', t('Sleep timer'), () => setMode('sleep'), false, true)}
+            {episodeRow('markPlayed', 'checkmark-circle-outline', t('Mark as played'), () => close(() => perform(value, () => setEpisodePlayed(episodeToSong(episode, ch), true))))}
+            {episodeRow('markUnplayed', 'refresh-outline', t('Mark as unplayed'), () => close(() => perform(value, () => setEpisodePlayed(episodeToSong(episode, ch), false))))}
+            {value.extras?.queue ? episodeRow('queue', 'list-outline', t('Queue'), () => close(() => { if (current(value)) router.push('/queue'); })) : null}
+            {value.extras?.speed ? episodeRow('speed', 'speedometer-outline', t('Playback speed'), () => close(() => { if (current(value)) value.extras?.speed?.(); })) : null}
+            {value.extras?.devices ? episodeRow('devices', 'volume-high-outline', t('Output device'), () => close(() => { if (current(value)) value.extras?.devices?.(); })) : null}
+            {episodeRow('sleep', 'moon-outline', t('Sleep timer'), () => setMode('sleep'), false, true)}
           </> : <>
             {row('settings-outline', t('Podcast settings'), () => close(() => { if (current(value)) setSettingsTarget(value); }))}
             {row('checkmark-done-outline', t('Mark all as played'), () => close(() => { if (current(value)) setMarkConfirmation(value); }))}
@@ -153,12 +158,12 @@ export function PodcastMenuSheet() {
               })))}
             <Text style={styles.hint}>{t('The latest 3 of each new batch, over Wi-Fi only.')}</Text>
           </>}
-          {!offline ? row('download-outline', t(episode ? 'Download episode' : 'Download episodes'), () => close(() => {
+          {!offline ? episodeRow('download', 'download-outline', t(episode ? 'Download episode' : 'Download episodes'), () => close(() => {
             if (!current(value)) return;
             if (episode) perform(value, () => usePodcastDownloads.getState().download(ch, [episode]));
             else setDownloadConfirmation(value);
           })) : null}
-          {downloaded.length ? row('trash-outline', t('Delete downloaded episodes'), () => close(() => setConfirmation({ target: value, remove: false })), true) : null}
+          {downloaded.length ? episodeRow('removeDownload', 'trash-outline', t('Delete downloaded episodes'), () => close(() => setConfirmation({ target: value, remove: false })), true) : null}
           {!episode && ch.feedUrl && !offline ? row('refresh', t('Refresh'), () => close(() => perform(value, () => refreshChannel(ch.feedUrl!)))) : null}
           {!episode && ch.siteUrl && /^https?:\/\//i.test(ch.siteUrl) ? row('link-outline', t('Open website'), () => close(() => perform(value, () => Linking.openURL(ch.siteUrl!)))) : null}
           {!episode ? row('trash-outline', t('Unsubscribe'), () => close(() => setConfirmation({ target: value, remove: true })), true) : null}

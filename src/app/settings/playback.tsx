@@ -176,6 +176,7 @@ export default function PlaybackSettings() {
               fits under a heading here, and it is a thing somebody sets once. */}
           <SettingRow label={t('A–B repeat')} chevron onPress={() => router.push('/playback-range')} />
           <SettingRow label={t('Shuffle preference')} chevron onPress={() => router.push('/settings/shuffle')} />
+          <SettingRow label={t('Playback assists')} chevron onPress={() => router.push('/settings/playback-assists')} />
           <SettingRow label={t('Linked songs in shuffle')} chevron onPress={() => router.push('/settings/shuffle-links')} />
           <SettingRow label={t('Skip leading and trailing silence')} chevron onPress={() => router.push('/settings/silence-trim')} />
           <SettingRow

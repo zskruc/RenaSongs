@@ -9,17 +9,17 @@ import { DockScrollView } from '@/components/DockScrollView';
 import { GlassPressable } from '@/components/glass';
 import Icon from '@/components/Icon';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import { Dialog } from '@/components/Dialog';
-import { SETTINGS_ROW_LAYOUT, SettingRow, SettingsGroup, SettingsPage, settingsStyles, SwitchList } from '@/components/SettingsUI';
-import { reachable } from '@/api/backend';
+import { SettingRow, SettingsGroup, SettingsPage, settingsStyles, SwitchList } from '@/components/SettingsUI';
+import { reachable, type SubsonicAuth } from '@/api/backend';
 import { isLanUrl } from '@/lib/serverUrls';
 import { useT } from '@/i18n';
 import { useAuthStore } from '@/store/auth';
 import { checkAutoUrlNow } from '@/store/autoUrl';
 import { useToast } from '@/store/toast';
-import { colors, fontSize, spacing, themed, useTheme } from '@/theme';
+import { colors, spacing, themed, useTheme } from '@/theme';
 
 /** Strips the scheme to show a more compact URL. */
 function shown(url: string): string {
@@ -33,6 +33,7 @@ export default function NetworkSettings() {
   const t = useT();
   const toast = useToast((s) => s.show);
   const auth = useAuthStore((s) => s.auth);
+  const manuallyOffline = useAuthStore((s) => s.offline && !s.autoOffline);
   const setActiveUrl = useAuthStore((s) => s.setActiveUrl);
   const addServerUrl = useAuthStore((s) => s.addServerUrl);
   const editServerUrl = useAuthStore((s) => s.editServerUrl);
@@ -43,24 +44,27 @@ export default function NetworkSettings() {
   // stays mounted.
   const { accent } = useTheme();
 
-  const [health, setHealth] = useState<'checking' | 'ok' | 'down'>('checking');
+  const [probe, setProbe] = useState<{ owner: SubsonicAuth; status: 'ok' | 'down' }>();
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
 
   const activeUrl = auth?.serverUrl ?? '';
+  const health = manuallyOffline ? 'offline' : probe?.owner === auth ? probe.status : 'checking';
 
   // Checks whether the active URL responds right now (green/red check).
   useEffect(() => {
-    if (!auth) return;
+    if (!auth || manuallyOffline) {
+      setProbe(undefined);
+      return;
+    }
     let alive = true;
-    setHealth('checking');
     reachable(auth, activeUrl).then((ok) => {
-      if (alive) setHealth(ok ? 'ok' : 'down');
+      if (alive) setProbe({ owner: auth, status: ok ? 'ok' : 'down' });
     });
     return () => {
       alive = false;
     };
-  }, [auth, activeUrl]);
+  }, [auth, activeUrl, manuallyOffline]);
 
   if (!auth) {
     return <SettingsPage title={t('Network')}>{null}</SettingsPage>;
@@ -89,35 +93,6 @@ export default function NetworkSettings() {
   return (
     <SettingsPage title={t('Network')}>
       <DockScrollView contentContainerStyle={settingsStyles.content}>
-        <SettingsGroup title={t('Current server address')}>
-        <View style={styles.activeRow}>
-          {health === 'checking' ? (
-            <ActivityIndicator size="small" color={colors.textMuted} />
-          ) : (
-            <Icon
-              name={health === 'ok' ? 'checkmark-circle' : 'alert-circle'}
-              size={22}
-              color={health === 'ok' ? colors.success : colors.danger}
-            />
-          )}
-          <Text style={styles.activeUrl} numberOfLines={1}>
-            {shown(activeUrl)}
-          </Text>
-        </View>
-        <SwitchList
-          options={[
-            {
-              label: t('Automatic URL switching'),
-              value: !!auth.autoUrl,
-              onChange: (v) => {
-                void setAutoUrl(v);
-                if (v) checkAutoUrlNow();
-              },
-            },
-          ]}
-        />
-
-        </SettingsGroup>
         <SettingsGroup title={t('Server addresses')} description={t('Add the address you use from outside next to the one you use at home, so the server works wherever you are.')}>
 
           {urls.map((url) => {
@@ -146,6 +121,9 @@ export default function NetworkSettings() {
                       a glance. */}
                   <Text style={settingsStyles.rowDescription}>
                     {isLanUrl(url) ? t('Local') : t('Remote')}
+                    {isActive ? <>{' · '}<Text style={health === 'ok' ? { color: colors.success } : health === 'down' ? { color: colors.danger } : undefined}>
+                      {health === 'ok' ? t('In use') : health === 'down' ? t('Not responding') : health === 'offline' ? t('Offline') : t('Checking…')}
+                    </Text></> : null}
                   </Text>
                 </View>
                 {/* Side by side, so their reach is spread out rather than
@@ -173,6 +151,14 @@ export default function NetworkSettings() {
             );
           })}
           <SettingRow icon="add" label={t('Add address')} onPress={() => setAdding(true)} />
+          <SwitchList options={[{
+            label: t('Automatic URL switching'),
+            value: !!auth.autoUrl,
+            onChange: async (v) => {
+              await setAutoUrl(v);
+              if (v) checkAutoUrlNow();
+            },
+          }]} />
         </SettingsGroup>
       </DockScrollView>
 
@@ -202,12 +188,4 @@ const ACTION_SLOP = { top: 12, bottom: 12, left: spacing.sm, right: spacing.sm }
 
 const styles = themed((colors) => ({
   rowActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg },
-  activeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    ...SETTINGS_ROW_LAYOUT,
-    paddingHorizontal: spacing.lg,
-  },
-  activeUrl: { color: colors.text, fontSize: fontSize.md, flex: 1 },
 }));

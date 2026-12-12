@@ -10,6 +10,7 @@ import { usePlayCounts } from '@/store/playCounts';
 import { usePlayHistory } from '@/store/playHistory';
 import { type Album, type Artist, type ArtistInfo, type FolderContents, type GuestAlbum, type MusicFolder, type Playlist, type SearchResult, type Song, type SongListSort, type StarType, type Starred } from '@/api/subsonic';
 import { byFolderName } from '@/lib/librarySort';
+import { albumEditionSearchText } from './albumEdition';
 import { queryClient } from '@/lib/query';
 import { deleteItem, getItem, setItem, setItemStrict } from '@/lib/storage';
 import { activeServerDir, getDownloadShelf, getDownloadsCatalog } from '@/store/downloads';
@@ -174,6 +175,7 @@ function sourceTicket() {
 interface CatAlbum {
   id: string;
   name: string;
+  version?: string;
   artist?: string;
   coverUri?: string;
   songCount?: number;
@@ -395,6 +397,7 @@ function toAlbum(local: CatAlbum): Album {
   return {
     id: local.id,
     name: local.name === UNKNOWN_ALBUM ? tg('Unknown album') : local.name,
+    version: local.version,
     artist: local.artist,
     artistId: local.artist ? normKey(local.artist) : undefined,
     coverArt: local.id,
@@ -1506,7 +1509,7 @@ export async function search(query: string): Promise<SearchResult> {
         albums: ranked(
           albumPool,
           (a) =>
-            rank(a.name, q0) ??
+            rank(albumEditionSearchText(a.name, a.version), q0) ??
             (rank(a.artist, q0) !== null ? 2 : albumsWithHit.has(a.id) ? 3 : null),
           (a) => a.name,
         ).map(toAlbum),
@@ -1540,7 +1543,7 @@ export async function search(query: string): Promise<SearchResult> {
   const albums = ranked(
     c.albums,
     (a) =>
-      rank(a.name, q) ??
+      rank(albumEditionSearchText(a.name, a.version), q) ??
       (rank(a.artist, q) !== null ? 2 : a.id && albumsWithHit.has(a.id) ? 3 : null),
     (a) => a.name,
   );
@@ -1592,7 +1595,7 @@ export async function searchAlbums(query: string, count = 50): Promise<Album[]> 
   return c.albums
     .filter(
       (a) =>
-        (a.name?.toLowerCase() ?? '').includes(q) ||
+        albumEditionSearchText(a.name, a.version).toLowerCase().includes(q) ||
         (a.artist?.toLowerCase() ?? '').includes(q),
     )
     .slice(0, count)

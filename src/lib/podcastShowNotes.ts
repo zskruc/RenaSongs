@@ -43,7 +43,7 @@ function timedSpans(span: PodcastNoteSpan): PodcastNoteSpan[] {
 }
 /** Parse a conservative subset into paragraph/link/text spans. Feed markup is
  * untrusted; style attributes, remote images and embedded documents are ignored. */
-export function podcastShowNotes(source: string | undefined, base?: string): PodcastNoteBlock[] {
+export function podcastShowNotes(source: string | undefined, base?: string, separateLines = false): PodcastNoteBlock[] {
   if (!source?.trim()) return [];
   let raw = source.slice(0, MAX_PODCAST_NOTES_CHARS);
   if (!/<[a-z/!][^>]*>/i.test(raw) && /&lt;(?:p|div|br|a|ul|li|h[1-6])\b/i.test(raw)) raw = decodePodcastText(raw);
@@ -63,8 +63,13 @@ export function podcastShowNotes(source: string | undefined, base?: string): Pod
   for (const match of raw.matchAll(/<([^>]+)>|([^<]+)/g)) {
     if (blocks.length >= 300) break;
     if (match[2] !== undefined) {
-      const text = decodePodcastText(match[2]).replace(/\s+/g, ' ');
-      if (text) spans.push({ text, ...(bold ? { bold: true } : {}), ...(italic ? { italic: true } : {}), ...(href ? { href } : {}) });
+      const text = decodePodcastText(match[2]);
+      const lines = separateLines ? text.split(/\r?\n/) : [text];
+      for (let i = 0; i < lines.length && blocks.length < 300; i++) {
+        if (i) flush();
+        const line = lines[i].replace(/\s+/g, ' ');
+        if (line) spans.push({ text: line, ...(bold ? { bold: true } : {}), ...(italic ? { italic: true } : {}), ...(href ? { href } : {}) });
+      }
       continue;
     }
     const tag = match[1].trim(), closing = tag.startsWith('/'), name = tag.replace(/^\//, '').split(/[\s/]/)[0].toLowerCase();

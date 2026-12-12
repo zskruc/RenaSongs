@@ -11,9 +11,10 @@ import { useRootNavigationState } from 'expo-router';
 import { useState } from 'react';
 import { Share, Text, View } from 'react-native';
 
-import { SettingRow, SettingsPage, settingsStyles } from '@/components/SettingsUI';
+import { SettingRow, SettingsPage, SwitchList, settingsStyles } from '@/components/SettingsUI';
 import { useT } from '@/i18n';
 import { eventLines, fullReport, profileLines, stateLines } from '@/lib/diagnosticsReport';
+import { clearFrameDiagnostics, nativeFrameMetrics, useFrameOverlay } from '@/lib/frameDiagnostics';
 import {
   clearPerfEvents,
   perfAway,
@@ -43,6 +44,8 @@ export default function DiagnosticsSettings() {
   const away = perfAway();
   const counts = perfCounts();
   const enabled = useSettings((s) => s.diagnostics);
+  const overlay = useFrameOverlay((state) => state.visible);
+  const setOverlay = useFrameOverlay((state) => state.setVisible);
   const navState = useRootNavigationState();
   const screensOpen = navState?.routes?.length;
   const profile = profileLines();
@@ -64,6 +67,11 @@ export default function DiagnosticsSettings() {
             ? t('Measured over the last {n} min of use.', { n: minutes })
             : t('Measuring is off (Settings › About), so there is nothing to show.')}
         </Text>
+
+        {nativeFrameMetrics?.takeWindowFrameSample && enabled ? <>
+          <SwitchList options={[{ label: t('Show frame rate overlay'), value: overlay, onChange: setOverlay }]} />
+          <Text style={settingsStyles.sectionDescription}>{t('Drag the overlay to move it. Drawn frames are measured for the focused Android window and can be low while idle.')}</Text>
+        </> : null}
 
         <Text style={settingsStyles.sectionTitle}>{t('Profile')}</Text>
         {profile.map((line) => (
@@ -198,6 +206,7 @@ export default function DiagnosticsSettings() {
           onPress={() => {
             resetPerfLog();
             clearPerfEvents();
+            clearFrameDiagnostics();
             setTick(tick + 1);
           }}
         />

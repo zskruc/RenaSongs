@@ -215,8 +215,11 @@ export function PodcastsBrowser({ embedded, actionRef, searchOpen, downloaded, f
       </GlassPressable>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }}
         contentContainerStyle={{ paddingHorizontal: listPad, gap: 8, paddingBottom: 14 }}>
-        {([['shows', 'Shows'], ['continue', 'Continue listening'], ['unplayed', 'Latest unplayed'], ['downloaded', 'Downloaded']] as const).map(([value, label]) =>
-          <GlassPressable key={value} accessibilityRole="button" accessibilityState={{ selected: mode === value }} onPress={() => setMode(value)}
+        {([['shows', 'Shows'], ['smart', 'Smart lists'], ['continue', 'Continue listening'], ['unplayed', 'Latest unplayed'], ['downloaded', 'Downloaded']] as const)
+          .filter(([value]) => value !== 'smart' || !downloaded && !favorites).map(([value, label]) =>
+          <GlassPressable key={value} accessibilityRole="button" accessibilityState={{ selected: mode === value }} onPress={() => {
+            if (value === 'smart') router.push('/podcast-smart-lists'); else setMode(value);
+          }}
             style={[styles.chip, { backgroundColor: mode === value ? colors.accent : colors.surfaceHighlight }]}>
             <Text style={{ color: mode === value ? colors.onAccent : colors.text, fontSize: 13, fontWeight: '600' }}>{t(label)}</Text>
           </GlassPressable>)}

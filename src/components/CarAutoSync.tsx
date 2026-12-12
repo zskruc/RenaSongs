@@ -30,8 +30,9 @@ import { getItem, setItem } from '@/lib/storage';
 import { useAuthStore } from '@/store/auth';
 import { useLastPlayed } from '@/store/lastPlayed';
 import { favoriteLabel, favoriteState, onFavoritesChange, toggleFavorite } from '@/lib/remoteFavorite';
-import { currentSong, playbackUserSeekVersion, usePlayerStore, type StreamInfo } from '@/store/player';
-import { requestPodcastCarPage, resetPodcastCarTree } from '@/lib/carPodcastTree';
+import { currentPlaybackRate, currentSong, playbackUserSeekVersion, usePlayerStore, type StreamInfo } from '@/store/player';
+import { usePodcastPreferences } from '@/store/podcastPreferences';
+import { CAR_SMART_PODCAST_FOLDER, requestPodcastCarPage, resetPodcastCarTree } from '@/lib/carPodcastTree';
 import { queryClient } from '@/lib/query';
 
 const REBUILD_DEBOUNCE_MS = 600;
@@ -88,7 +89,10 @@ export function CarAutoSync() {
         const { auth, offline } = useAuthStore.getState();
         if (!auth && !offline) return;
         const tree = await buildBrowseTree(deep).catch(() => null);
-        if (!cancelled && tree) setNodes(tree);
+        if (!cancelled && tree) {
+          setNodes(tree);
+          if (carSeen) notifyCarBrowseChanged(CAR_SMART_PODCAST_FOLDER);
+        }
       }, REBUILD_DEBOUNCE_MS);
     };
     // The lists now, the songs once the app has settled. `scheduleDeep` is also
@@ -163,7 +167,7 @@ export function CarAutoSync() {
     const unsubPodcastChanges = queryClient.getQueryCache().subscribe((event) => {
       if (event.type !== 'updated' || event.action.type !== 'invalidate') return;
       const key = event.query.queryKey[0];
-      if (key !== 'podcastChannels' && key !== 'podcastLibrary' && key !== 'podcastFavorites') return;
+      if (key !== 'podcastChannels' && key !== 'podcastLibrary' && key !== 'podcastFavorites' && key !== 'podcastSmartLists') return;
       resetPodcastCarTree(); if (carSeen) rebuild(false);
     });
 
@@ -183,17 +187,19 @@ export function CarAutoSync() {
     };
     let lastPositionPushAt = Number.NEGATIVE_INFINITY, statePushes = 0;
     let lastSeekVersion = playbackUserSeekVersion();
+    let speedPushed = 1;
     const pushState = () => {
       if (cancelled) return;
       const state = usePlayerStore.getState();
       const { isPlaying, positionSec, shuffle, repeat } = state;
       const favorite = favoriteState(currentSong(state));
+      speedPushed = currentPlaybackRate(state);
       setPlaybackState({
         isPlaying,
         positionMs: Math.round(positionSec * 1000),
         shuffle,
         repeatMode: repeat,
-        speed: state.speed,
+        speed: speedPushed,
         isBuffering: state.isBuffering,
         favorite,
         favoriteLabel: favorite == null ? undefined : favoriteLabel(favorite),
@@ -239,6 +245,10 @@ export function CarAutoSync() {
     });
     // The heart follows a song starred anywhere in the app.
     const unsubFavorites = onFavoritesChange(pushState);
+    const unsubSpokenSpeed = usePodcastPreferences.subscribe(() => {
+      const rate = currentPlaybackRate(usePlayerStore.getState());
+      if (rate !== speedPushed) pushState();
+    });
 
     // ── Events from the car ──
     const playSub = onPlay((e) => {
@@ -304,6 +314,7 @@ export function CarAutoSync() {
       unsubRecent();
       unsubPlayer();
       unsubFavorites();
+      unsubSpokenSpeed();
       connectSub?.remove();
       browseSub?.remove();
       unsubPodcastChanges();

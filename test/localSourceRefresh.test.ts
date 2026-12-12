@@ -6,6 +6,7 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { createCoverIndex } from '../src/lib/coverIndex';
 import { songNeedsReread } from '../src/lib/songReread';
+import { sharedAlbumEdition } from '../src/lib/albumEdition';
 
 function harness() {
   const TREE = 'content://provider/tree/primary%3AMusic';
@@ -35,7 +36,7 @@ function harness() {
     '@/lib/perfLog': { bump: () => {} }, '@/store/scanProgress': { useScanProgress: { getState: () => ({ begin() {}, tick() {}, start() {}, startCovers() {}, done() {} }) } },
     './containerTags': { isFlac: () => false, isMp4: () => false }, './id3': { base64ToUint8: () => new Uint8Array(), parseID3: () => ({}) },
     './localDb': Db, './storage': { getItem: async (key: string) => storage.get(key) ?? null, setItem: async (key: string, value: string) => { storage.set(key, value); } },
-    './coverIndex': { createCoverIndex }, './songReread': { songNeedsReread },
+    './coverIndex': { createCoverIndex }, './songReread': { songNeedsReread }, './albumEdition': { sharedAlbumEdition },
   };
   const exports: any = {};
   const code = ts.transpileModule(readFileSync(new URL('../src/lib/localLibrary.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;

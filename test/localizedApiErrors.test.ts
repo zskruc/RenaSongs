@@ -41,6 +41,7 @@ function apiHarness(file: 'subsonic' | 'navidrome') {
     '@/lib/perfLog': { netTally() {}, timed: (_label: string, work: () => unknown) => work() },
     '@/lib/slots': { createSlots },
     '@/lib/absentCovers': { markAbsentCovers() {}, omitsAbsentCovers: () => false },
+    '@/lib/lyricPairing': {},
     '@/lib/lyricWords': {},
     '@/lib/librarySort': librarySort,
     '@/lib/navidromeIds': { canonicalId: (id: string) => id, idWouldChange: () => false },

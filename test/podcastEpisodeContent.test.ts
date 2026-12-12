@@ -5,7 +5,7 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { parseFeed } from '../src/lib/podcastFeed';
 import * as notes from '../src/lib/podcastShowNotes';
-import { normalizePodcastChapters, parsePodcastChapters } from '../src/lib/podcastChapters';
+import { activePodcastChapterStart, chaptersFromShowNotes, normalizePodcastChapters, parsePodcastChapters } from '../src/lib/podcastChapters';
 import { playPodcastEpisodeAt } from '../src/lib/podcastEpisodePlayback';
 
 const fixture = `<rss xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:p="https://podcastindex.org/namespace/1.0"
@@ -57,6 +57,28 @@ test('plain and escaped notes stay bounded, invalid clocks do not seek, and non-
   assert.equal(notes.podcastShowNotes(Array.from({ length: 1000 }, () => 'line').join('\n')).length, 300);
   for (const url of ['javascript:alert(1)', 'file:///a', 'data:text/html,Hi', 'intent://other', 'https://user:password@host.test/']) assert.equal(notes.safePodcastUrl(url), undefined);
   assert.equal(notes.podcastTimestamp('99:99'), undefined); assert.equal(notes.podcastTimestamp(-1), undefined);
+});
+
+test('chapter lists accept decorated, linked, ranged and trailing clocks with titles', () => {
+  const blocks = notes.podcastShowNotes('<ul><li><strong>00:00</strong> 开场</li><li>（<a href="https://example.test/time/2">01:25</a>） - First guest</li>'
+    + '<li>Deep dive (03:30)</li><li>08:00 – 12:00 Topic &amp; recap</li><li>08:00 Duplicate</li><li>07:00 Reversed</li><li>40:00 Out of bounds</li></ul>');
+  const chapters = chaptersFromShowNotes(blocks, 720);
+  assert.deepEqual(chapters, [
+    { startSec: 0, title: '开场', endSec: 85 },
+    { startSec: 85, title: 'First guest', endSec: 210 },
+    { startSec: 210, title: 'Deep dive', endSec: 480 },
+    { startSec: 480, title: 'Topic & recap', endSec: 720 },
+  ]);
+  assert.equal(activePodcastChapterStart(chapters, 84.9), 0);
+  assert.equal(activePodcastChapterStart(chapters, 85), 85);
+  assert.equal(activePodcastChapterStart(chapters, 720), undefined);
+});
+
+test('chapter synthesis ignores prose, timestamps inside URLs and active markup', () => {
+  const blocks = notes.podcastShowNotes('Opening is at 00:15 in this episode.\nhttps://example.test/45:00\n00:30 One real anchor\n01:00–00:45 Reversed range');
+  assert.deepEqual(chaptersFromShowNotes(blocks), []);
+  const lines = notes.podcastShowNotes('<p>00:00 Intro\n15:00 Discussion</p><script>20:00 hidden</script>', undefined, true);
+  assert.deepEqual(chaptersFromShowNotes(lines).map((chapter) => chapter.title), ['Intro', 'Discussion']);
 });
 
 test('Podcasting 2.0 chapter JSON is sorted, bounded and deduplicated, with invalid positions and hidden TOC rows excluded', () => {

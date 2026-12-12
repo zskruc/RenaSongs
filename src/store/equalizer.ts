@@ -36,11 +36,19 @@ interface EqInfo {
 interface NativeAudioEq {
   getInfo: () => EqInfo;
   attach: (sessionId: number) => void;
+  setSpeechEnhancement?: (sessionId: number, on: boolean) => void;
   setEnabled: (on: boolean) => void;
   setBandLevels: (millibels: number[]) => void;
   setBandLevel: (band: number, millibels: number) => void;
   usePreset: (preset: number) => number[];
   getBandLevels: () => number[];
+}
+
+/** A temporary curve on the output that is playing speech. The saved EQ stays intact. */
+export function setSpeechEnhancement(player: EffectPlayer, enabled: boolean): void {
+  if (!native?.setSpeechEnhancement || !useEqualizer.getState().supported) return;
+  const sessionId = enabled ? (player.ensureAudioSessionId?.() ?? player.audioSessionId) : player.audioSessionId;
+  if (sessionId > 0) native.setSpeechEnhancement(sessionId, enabled);
 }
 
 // Optional: in a build without the module (or iOS) there is simply no equalizer.

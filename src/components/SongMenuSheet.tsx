@@ -3,7 +3,7 @@ import { removeSongDownloads } from '@/lib/downloadRemoval';
 /** Shared floating card with actions for a song (⋯ menu). */
 import Icon from '@/components/Icon';
 import { useQueryClient } from '@tanstack/react-query';
-import { useRouter } from 'expo-router';
+import { usePathname, useRouter } from 'expo-router';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Modal,
@@ -40,6 +40,8 @@ import { exportToFolder, shareSongFile } from '@/lib/exportSong';
 import { useSharePicker } from '@/store/sharePicker';
 import { normKey, pickFolder } from '@/lib/localLibrary';
 import { MenuRequestScope } from '@/lib/menuRequest';
+import { type MusicMenuAction } from '@/lib/playerMenuActions';
+import { isAudiobookTrack } from '@/store/albumProgress';
 import { useArtistPicker } from '@/store/artistPicker';
 import { profileScopeId, useAuthStore } from '@/store/auth';
 import { usePlaylistPicker } from '@/store/playlistPicker';
@@ -49,7 +51,9 @@ import { useLyricToolTarget } from '@/store/lyricToolTarget';
 import { useLongAudioTarget } from '@/store/longAudioTarget';
 import { canRememberLongAudio } from '@/lib/longAudio';
 import { useDownloads } from '@/store/downloads';
-import { canSetSleepSongCount, usePlayerStore } from '@/store/player';
+import { canSetSleepSongCount, currentTrackTransitionPair, usePlayerStore } from '@/store/player';
+import { isDislikedSong, usePlaybackAdaptations } from '@/store/playbackAdaptations';
+import { usePlayerMenuPrefs } from '@/store/playerMenuPrefs';
 import { useSongInfo } from '@/store/songInfo';
 import { useSongMenu } from '@/store/songMenu';
 import { showUndoToast, useToast } from '@/store/toast';
@@ -65,6 +69,10 @@ import { getChannel, getPodcastEpisode } from '@/api/podcasts';
 import { openPodcastEpisodeMenu } from './PodcastMenuSheet';
 
 const MenuCardContext = createContext(false);
+
+function isCurrentDetail(path: string, kind: 'album' | 'artist', id: string | undefined): boolean {
+  return !!id && (path === `/${kind}/${id}` || path === `/${kind}/${encodeURIComponent(id)}`);
+}
 
 /** A card scrolls as one surface, including its header and every submenu. */
 function MenuContent({ card, maxHeight, contentKey, children }: {
@@ -198,6 +206,7 @@ function PlaybackModeActions({ canChange }: { canChange: () => boolean }) {
 export function SongMenuSheet() {
   const song = useSongMenu((s) => s.song);
   const session = useSongMenu((s) => s.session);
+  useEffect(() => { void usePlayerMenuPrefs.getState().hydrate(); }, []);
   return song ? song.podcastChannelId ? <PodcastMenuRedirect key={session} song={song} session={session} />
     : <SongMenuContent key={session} song={song} session={session} /> : null;
 }
@@ -264,6 +273,7 @@ function SongMenuContent({ song, session }: { song: Song; session: number }) {
   const insets = useSafeAreaInsets();
   const { height: screenH } = useScreenSize();
   const router = useRouter();
+  const pathname = usePathname();
   const auth = useAuthStore((s) => s.auth);
   const offline = useAuthStore((s) => s.offline);
   const queryClient = useQueryClient();
@@ -277,6 +287,16 @@ function SongMenuContent({ song, session }: { song: Song; session: number }) {
   const showLyrics = useSongMenu((s) => s.showLyrics);
   const startInSleep = useSongMenu((s) => s.sleep);
   const extras = useSongMenu((s) => s.extras);
+  const audiobook = isAudiobookTrack(song);
+  const hidden = usePlayerMenuPrefs((s) => extras.playerMenu ? s.hidden[audiobook ? 'audiobook' : 'music'] : undefined);
+  const visible = (action: MusicMenuAction) => !hidden?.includes(action);
+  const albumTarget = song.albumId || (song.album ? `${normKey(song.album)}|${normKey(song.artist || '')}` : undefined);
+  const artists = artistTargets(song);
+  const artistTarget = artists[0]?.id ?? (song.artist ? normKey(song.artist) : undefined);
+  const showShortcuts = (canGoIntoPlaylist(song) && visible('playlist')) ||
+    visible('playNext') || visible('addToQueue') || visible('favorite');
+  const disliked = usePlaybackAdaptations(() => isDislikedSong(song));
+  const transitionPair = extras.playerMenu && visible('transition') ? currentTrackTransitionPair(song.id) : null;
   const { dismiss: animateDismiss, dismissing, makePan, backdropStyle, sheetStyle, onSheetLayout, motion, onModalShow } = useBottomSheetAnim(
     true,
     closeAfterGesture,
@@ -649,8 +669,8 @@ function SongMenuContent({ song, session }: { song: Song; session: number }) {
                   scrollEventThrottle={16}
                   onScroll={(e) => { if (!isCard) setAtTop(e.nativeEvent.contentOffset.y <= 0); }}
                 >
-                  <View style={styles.shortcuts}>
-                    {canGoIntoPlaylist(song) ? (
+                  {showShortcuts ? <><View style={styles.shortcuts}>
+                    {visible('playlist') && canGoIntoPlaylist(song) ? (
                       <SongShortcut icon="add-circle-outline" label={t('Playlist')} accessibilityLabel={t('Add to a playlist')}
                         onPress={() => {
                           if (!isOpenSession() || !ownsMenuProfile()) return;
@@ -659,21 +679,21 @@ function SongMenuContent({ song, session }: { song: Song; session: number }) {
                           });
                         }} />
                     ) : null}
-                    <SongShortcut icon="play-forward-outline" label={t('Next')} accessibilityLabel={t('Play next')}
+                    {visible('playNext') ? <SongShortcut icon="play-forward-outline" label={t('Next')} accessibilityLabel={t('Play next')}
                       onPress={() => {
                         if (!isOpenSession() || !ownsMenuProfile()) return;
                         playNext(song);
                         toast(t('Playing next'));
                         close();
-                      }} />
-                    <SongShortcut icon="list-outline" label={t('Queue')} accessibilityLabel={t('Add to queue')}
+                      }} /> : null}
+                    {visible('addToQueue') ? <SongShortcut icon="list-outline" label={t('Queue')} accessibilityLabel={t('Add to queue')}
                       onPress={() => {
                         if (!isOpenSession() || !ownsMenuProfile()) return;
                         addToQueue(song);
                         toast(t('Added to queue'));
                         close();
-                      }} />
-                    <SongShortcut icon={favorited ? 'heart' : 'heart-outline'} label={t('Favorite')} selected={favorited}
+                      }} /> : null}
+                    {visible('favorite') ? <SongShortcut icon={favorited ? 'heart' : 'heart-outline'} label={t('Favorite')} selected={favorited}
                       accessibilityLabel={favorited ? t('Remove from favorites') : t('Add to favorites')}
                       onPress={() => {
                         if (!isOpenSession() || !ownsMenuProfile()) return;
@@ -684,47 +704,39 @@ function SongMenuContent({ song, session }: { song: Song; session: number }) {
                           .catch(() => { if (ownsMenuProfile()) resyncFavorites(); });
                         toast(favorited ? t('Removed from favorites') : t('Added to favorites'));
                         close();
-                      }} />
+                      }} /> : null}
                   </View>
-                  <View style={styles.divider} />
-                  {extras.playbackModes ? <PlaybackModeActions canChange={isOpenSession} /> : null}
+                  <View style={styles.divider} /></> : null}
+                  {extras.playbackModes && visible('playbackModes') ? <PlaybackModeActions canChange={isOpenSession} /> : null}
                   {canGoIntoPlaylist(song) && context ? (
                     <Action icon="remove-circle-outline" label={t('Remove from playlist')}
                       keepOpen onPress={removeFromList} />
                   ) : null}
-                  {song.albumId || song.album ? (
+                  {visible('album') && albumTarget && !isCurrentDetail(pathname, 'album', albumTarget) ? (
                     <Action
                       icon="disc-outline"
                       label={t('Go to album')}
-                      onPress={() => {
-                        if (song.albumId) { go(songAlbumHref(song.albumId, song.id)); return; }
-                        if (song.album) {
-                          const key = normKey(song.album) + '|' + normKey(song.artist || '');
-                          go(songAlbumHref(key, song.id));
-                        }
-                      }}
+                      onPress={() => go(songAlbumHref(albumTarget, song.id))}
                     />
                   ) : null}
-                  {song.artistId || song.artist ? (
+                  {visible('artist') && artistTarget && (artists.length > 1 || !isCurrentDetail(pathname, 'artist', artistTarget)) ? (
                     <Action
                       icon="person-outline"
                       label={t('Go to artist')}
                       onPress={() => {
-                        const targets = artistTargets(song);
-                        if (targets.length > 1) {
+                        if (artists.length > 1) {
                           // We close the sheet and, after its exit animation, open the
                           // picker (avoids two visible Modals at once).
                           dismissAction(() => {
-                            openArtistPicker(targets);
+                            openArtistPicker(artists);
                           });
                           return;
                         }
-                        const id = targets[0]?.id ?? (song.artist ? normKey(song.artist) : '');
-                        if (id) go(`/artist/${id}`);
+                        go(`/artist/${artistTarget}`);
                       }}
                     />
                   ) : null}
-                  {downloaded ? (
+                  {visible('download') && downloaded ? (
                     <Action
                       icon="arrow-down-circle-outline"
                       label={t('Remove download')}
@@ -734,7 +746,7 @@ function SongMenuContent({ song, session }: { song: Song; session: number }) {
                         if (isOpenSession()) setConfirmDelete(beginRequest());
                       }}
                     />
-                  ) : !offline && !song.url ? (
+                  ) : visible('download') && !offline && !song.url ? (
                     <Action
                       icon="download-outline"
                       label={t('Download')}
@@ -750,14 +762,14 @@ function SongMenuContent({ song, session }: { song: Song; session: number }) {
                       time, data and a size worth warning about. That one is two
                       steps, Download and then Export, and both say what they
                       are (#57). */}
-                  {downloaded ? (
+                  {visible('export') && downloaded ? (
                     <Action
                       icon="save-outline"
                       label={t('Export')}
                       keepOpen onPress={() => setMode('export')}
                     />
                   ) : null}
-                  {showLyrics ? (
+                  {showLyrics && visible('lyrics') ? (
                     <Action
                       icon="mic-outline"
                       label={t('Lyrics')}
@@ -768,43 +780,43 @@ function SongMenuContent({ song, session }: { song: Song; session: number }) {
                     />
                   ) : null}
                   {canGoIntoPlaylist(song) ? <>
-                    <Action icon="time-outline" label={t('Lyrics tools')} onPress={() => dismissAction(() => {
+                    {visible('lyricsTools') ? <Action icon="time-outline" label={t('Lyrics tools')} onPress={() => dismissAction(() => {
                       useLyricToolTarget.getState().open(song); router.push('/settings/lyrics-tools');
-                    })} />
-                    <Action icon="albums-outline" label={t('Lyric sources')} onPress={() => dismissAction(() => {
+                    })} /> : null}
+                    {visible('lyricSources') ? <Action icon="albums-outline" label={t('Lyric sources')} onPress={() => dismissAction(() => {
                       useLyricToolTarget.getState().open(song); router.push('/settings/lyric-sources');
-                    })} />
-                    <Action icon="create-outline" label={t('Edit and export lyrics')} onPress={() => dismissAction(() => {
+                    })} /> : null}
+                    {visible('lyricEditor') ? <Action icon="create-outline" label={t('Edit and export lyrics')} onPress={() => dismissAction(() => {
                       useLyricToolTarget.getState().open(song); router.push('/lyric-editor');
-                    })} />
-                    <Action icon="search-outline" label={t('Find metadata for this song')} onPress={() => { const current = captureCustomizationOwner(); dismissAction(() => {
+                    })} /> : null}
+                    {visible('findMetadata') ? <Action icon="search-outline" label={t('Find metadata for this song')} onPress={() => { const current = captureCustomizationOwner(); dismissAction(() => {
                       if (!current()) return; openMetadataTarget({ kind: 'song', id: song.id, title: song.title, songs: [song] }); router.push('/metadata');
-                    }); }} />
-                    <Action icon="pencil-outline" label={t('Local song metadata')} onPress={() => dismissAction(() => {
+                    }); }} /> : null}
+                    {visible('localMetadata') ? <Action icon="pencil-outline" label={t('Local song metadata')} onPress={() => dismissAction(() => {
                       useLyricToolTarget.getState().open(song); router.push('/song-metadata');
-                    })} />
-                    <Action icon="link-outline" label={t('Linked shuffle groups')} onPress={() => dismissAction(() => {
+                    })} /> : null}
+                    {visible('shuffleLinks') ? <Action icon="link-outline" label={t('Linked shuffle groups')} onPress={() => dismissAction(() => {
                       router.push({ pathname: '/settings/shuffle-links', params: { id: song.id } });
-                    })} />
-                    <Action icon="image-outline" label={t('Lyric poster')} onPress={() => dismissAction(() => {
+                    })} /> : null}
+                    {visible('lyricPoster') ? <Action icon="image-outline" label={t('Lyric poster')} onPress={() => dismissAction(() => {
                       useLyricToolTarget.getState().open(song); router.push('/lyric-poster');
-                    })} />
+                    })} /> : null}
                   </> : null}
-                  <Action icon="language-outline" label={t('Offline lyric translation')} onPress={() => { const current=captureCustomizationOwner(); dismissAction(() => { if(current()){useLyricToolTarget.getState().open(song); router.push('/lyric-translate');} }); }} />
-                  <Action icon="timer-outline" label={t('Align lyric words')} onPress={() => { const current=captureCustomizationOwner(); dismissAction(() => { if(current()){useLyricToolTarget.getState().open(song); router.push('/lyric-align');} }); }} />
-                  <Action icon="repeat-outline" label={t('A–B repeat')} onPress={() => dismissAction(() => router.push('/playback-range'))} />
-                  {canRememberLongAudio(song) ? <Action icon="bookmark-outline" label={t('Long audio and bookmarks')} onPress={() => dismissAction(() => {
+                  {visible('lyricTranslation') ? <Action icon="language-outline" label={t('Offline lyric translation')} onPress={() => { const current=captureCustomizationOwner(); dismissAction(() => { if(current()){useLyricToolTarget.getState().open(song); router.push('/lyric-translate');} }); }} /> : null}
+                  {visible('wordAlignment') ? <Action icon="timer-outline" label={t('Align lyric words')} onPress={() => { const current=captureCustomizationOwner(); dismissAction(() => { if(current()){useLyricToolTarget.getState().open(song); router.push('/lyric-align');} }); }} /> : null}
+                  {visible('repeatRange') ? <Action icon="repeat-outline" label={t('A–B repeat')} onPress={() => dismissAction(() => router.push('/playback-range'))} /> : null}
+                  {visible('bookmarks') && canRememberLongAudio(song) ? <Action icon="bookmark-outline" label={t('Long audio and bookmarks')} onPress={() => dismissAction(() => {
                     useLongAudioTarget.getState().open(song); router.push('/settings/long-audio');
                   })} /> : null}
-                  <Action icon="list-outline" label={t('Chapters and chapter stop')} onPress={() => dismissAction(() => {
+                  {visible('chapters') ? <Action icon="list-outline" label={t('Chapters and chapter stop')} onPress={() => dismissAction(() => {
                     router.push({ pathname: '/settings/chapters', params: { id: song.id } });
-                  })} />
+                  })} /> : null}
                   {/* The player's buttons that are hidden from its bottom row,
                       so hiding them does not hide what they open (#248). */}
-                  {extras.queue ? (
+                  {extras.queue && visible('queue') ? (
                     <Action icon="layers-outline" label={t('View queue')} onPress={() => go('/queue')} />
                   ) : null}
-                  {extras.devices ? (
+                  {extras.devices && visible('devices') ? (
                     <Action
                       icon="laptop-outline"
                       label={t('Devices')}
@@ -816,7 +828,7 @@ function SongMenuContent({ song, session }: { song: Song; session: number }) {
                       }}
                     />
                   ) : null}
-                  {extras.speed ? (
+                  {extras.speed && visible('speed') ? (
                     <Action
                       icon="speedometer-outline"
                       label={t('Playback speed')}
@@ -830,7 +842,7 @@ function SongMenuContent({ song, session }: { song: Song; session: number }) {
                   ) : null}
                   {/* Online only (similar songs are found by the server) and not for
                       stations (`url`), which have no "similar". */}
-                  {!offline && !song.url ? (
+                  {visible('mix') && !offline && !song.url ? (
                     <Action
                       icon="sparkles-outline"
                       label={t('Start mix')}
@@ -861,13 +873,13 @@ function SongMenuContent({ song, session }: { song: Song; session: number }) {
                   {/* Rate (Subsonic setRating): non-Jellyfin server account and not
                       radio. Offline is recorded and uploaded on reconnect (the local
                       profile has no account, so it doesn't appear there). */}
-                  {!!auth && serverType !== 'jellyfin' && !song.url ? (
+                  {visible('rating') && !!auth && serverType !== 'jellyfin' && !song.url ? (
                     <Action keepOpen icon="star-outline" label={t('Rate')} onPress={() => setMode('rating')} />
                   ) : null}
                   {/* Only with a server that mints share links (`useCanShare`),
                       and never for a station: its `url` is not the server's to
                       share. */}
-                  {canShare && !song.url ? (
+                  {visible('share') && canShare && !song.url ? (
                     <Action
                       icon="share-social-outline"
                       label={t('Share')}
@@ -878,7 +890,24 @@ function SongMenuContent({ song, session }: { song: Song; session: number }) {
                       }}
                     />
                   ) : null}
-                  <Action
+                  {visible('dislike') && !audiobook && !song.url ? (
+                    <Action icon={disliked ? 'thumbs-down' : 'thumbs-down-outline'}
+                      label={t(disliked ? 'Undo dislike' : 'Dislike song')}
+                      onPress={() => dismissAction(() => {
+                        if (!ownsMenuProfile()) return;
+                        void usePlaybackAdaptations.getState().setDisliked(song, !disliked).catch(() => {
+                          if (ownsMenuProfile()) toast(t("Couldn't save changes"));
+                        });
+                      })} />
+                  ) : null}
+                  {transitionPair ? (
+                    <Action icon="git-merge-outline" label={t('Edit transition to next song')}
+                      onPress={() => dismissAction(() => {
+                        const current = currentTrackTransitionPair(song.id);
+                        if (ownsMenuProfile() && current?.to.id === transitionPair.to.id) router.push('/transition-editor');
+                      })} />
+                  ) : null}
+                  {visible('sleep') ? <Action
                     icon="moon-outline"
                     label={
                       sleepEndsAt
@@ -890,8 +919,8 @@ function SongMenuContent({ song, session }: { song: Song; session: number }) {
                             : t('Sleep timer')
                     }
                     keepOpen onPress={() => setMode('sleep')}
-                  />
-                  <Action
+                  /> : null}
+                  {visible('info') ? <Action
                     icon="information-circle-outline"
                     label={t('Song information')}
                     onPress={() => {
@@ -899,7 +928,7 @@ function SongMenuContent({ song, session }: { song: Song; session: number }) {
                         useSongInfo.getState().open(song);
                       });
                     }}
-                  />
+                  /> : null}
                 </MenuList>
               )}
             </View>

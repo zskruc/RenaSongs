@@ -9,6 +9,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, u
 import {
   ActivityIndicator,
   AppState,
+  Platform,
   StyleSheet,
   Text,
   View,
@@ -47,9 +48,11 @@ import { CoverLyrics, LyricsCard } from '@/components/LyricsCard';
 import { MarqueeText } from '@/components/MarqueeText';
 import { OutputSheet } from '@/components/OutputSheet';
 import { SpeedSheet } from '@/components/SpeedSheet';
+import { PlayerAudioSpectrum } from '@/components/PlayerAudioSpectrum';
 import { StarRating } from '@/components/StarRating';
 import { useAnimatedCover } from '@/hooks/useAnimatedCover';
-import { toneOf, useCoverTint } from '@/hooks/useDominantColor';
+import { cachedCoverBrightness, toneOf, useCoverTint } from '@/hooks/useDominantColor';
+import { coverContrastWash } from '@/lib/coverContrast';
 import { useFavoriteIds } from '@/hooks/useFavoriteIds';
 import { useForegroundEffect } from '@/hooks/useForegroundEffect';
 import { useImageAnimation } from '@/hooks/useImageAnimation';
@@ -72,12 +75,14 @@ import { getItem, setItem } from '@/lib/storage';
 import { useArtistPicker } from '@/store/artistPicker';
 import { useAuthStore } from '@/store/auth';
 import { useJukebox } from '@/store/jukebox';
+import { usePodcastPreferences } from '@/store/podcastPreferences';
 import {
   currentSong,
   mixSeedOf,
   playingQueued,
   SOURCE_FAVORITES,
   SOURCE_HISTORY,
+  spokenSettingsKey,
   useLiveInfo,
   usePlayerStore,
 } from '@/store/player';
@@ -298,7 +303,10 @@ function ResonusPlayerScreen() {
   const toggleShuffle = usePlayerStore((s) => s.toggleShuffle);
   const cycleRepeat = usePlayerStore((s) => s.cycleRepeat);
   const rateSong = usePlayerStore((s) => s.rateSong);
-  const speed = usePlayerStore((s) => s.speed);
+  const spokenKey = usePlayerStore((s) => spokenSettingsKey(currentSong(s)));
+  const spokenSpeed = usePodcastPreferences((s) => spokenKey ? s.values[spokenKey]?.speed : undefined);
+  const musicSpeed = usePlayerStore((s) => s.speed);
+  const speed = Math.min(Platform.OS === 'android' && spokenKey ? 3 : 2, spokenSpeed ?? musicSpeed);
   const openMenu = useSongMenu((s) => s.open);
   const openArtistPicker = useArtistPicker((s) => s.open);
   const t = useT();
@@ -1023,6 +1031,7 @@ function ResonusPlayerScreen() {
   const buttonOn = (key: string) => playerButtons.some((b) => b.key === key && b.enabled);
   const menuOptions = () => ({
     presentation: 'card' as const,
+    playerMenu: true,
     showLyrics: canOpenLyrics,
     queue: true,
     devices: !buttonOn('devices') && canDevices && !remoteDevice ? () => setOutputOpen(true) : undefined,
@@ -1084,7 +1093,7 @@ function ResonusPlayerScreen() {
                 would swallow the text. It darkens under the dark appearance
                 and lightens under the light one, since what has to survive it
                 is the page's own text colour either way. */}
-            <View style={styles.coverScrim} />
+            <View style={[styles.coverScrim, { backgroundColor: coverContrastWash(cachedCoverBrightness(backdropSource.shown ?? undefined), lightMode, colors.coverWash) }]} />
           </>
         ) : null}
         {/* Only the lower half, where the controls are: the top is left to
@@ -1263,6 +1272,7 @@ function ResonusPlayerScreen() {
                   );
                 })
               ) : null}
+              <PlayerAudioSpectrum active={decorativeActive && !inlineLyrics} />
             </Animated.View>
           </GestureDetector>
           {/* Lyrics in place of the cover (setting): same frame, on top. */}

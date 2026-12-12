@@ -29,6 +29,7 @@ import { useDisplayAlbum } from '@/hooks/useLocalMetadata';
 import { songsLabel, useT } from '@/i18n';
 import { useAudiobookResume } from '@/hooks/useAudiobookResume';
 import { formatTotalDuration } from '@/lib/format';
+import { normalizeAlbumEdition, sharedAlbumEdition, visibleAlbumEdition } from '@/lib/albumEdition';
 import { profileScopeId, useAuthStore } from '@/store/auth';
 import { groupDownloadState, useDownloads } from '@/store/downloads';
 import { useMediaMenu } from '@/store/mediaMenu';
@@ -282,9 +283,12 @@ export default function AlbumScreen() {
     data.songs.some((s) => s.explicitStatus === 'explicit');
 
   const totalSec = data.songs.reduce((acc, s) => acc + (s.duration ?? 0), 0);
+  const title = displayedAlbum?.name ?? data.album.name;
+  const edition = visibleAlbumEdition(title, normalizeAlbumEdition(data.album.version) ?? sharedAlbumEdition(data.songs));
+  const editionParts = edition ? [edition] : [];
   const yearParts: string[] = [];
   if (data.album.year) yearParts.push(String(data.album.year));
-  const metaParts = [t('Album'), ...yearParts];
+  const metaParts = [t('Album'), ...editionParts, ...yearParts];
   metaParts.push(songsLabel(data.songs.length, lang));
   if (totalSec > 0) metaParts.push(formatTotalDuration(totalSec));
 
@@ -295,15 +299,15 @@ export default function AlbumScreen() {
         playbackSourceHref={playbackSourceHref}
         resumeAction={resumeAction}
         primuseAlbumPresentation={primuse ? { sourceHref: playbackSourceHref,
-          meta: [...yearParts, songsLabel(data.songs.length, lang), ...(totalSec > 0 ? [formatTotalDuration(totalSec)] : [])].join(' · '),
+          meta: [...editionParts, ...yearParts, songsLabel(data.songs.length, lang), ...(totalSec > 0 ? [formatTotalDuration(totalSec)] : [])].join(' · '),
         } : undefined}
         albumArtistPresentation={artistLayout ? { sourceHref: playbackSourceHref } : undefined}
         albumActionLayout={appleMusic && !minidisc && !artistLayout && !primuse ? 'volta' : undefined}
         albumPresentation={minidisc ? {
           palette: albumPalette,
-          meta: [genres[0], ...yearParts].filter(Boolean).join(' · '),
+          meta: [...editionParts, genres[0], ...yearParts].filter(Boolean).join(' · '),
         } : undefined}
-        title={displayedAlbum?.name ?? data.album.name}
+        title={title}
         subtitle={displayedAlbum?.artist ?? data.album.artist}
         description={showDescription ? description : undefined}
         artistId={data.album.artistId}

@@ -13,7 +13,7 @@ import { GlassPressable, GlassScreen as SafeAreaView } from '@/components/glass'
 import Icon from '@/components/Icon';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Dimensions,
@@ -41,19 +41,22 @@ import { AlbumRow } from '@/components/AlbumRow';
 import { AlbumRowsSkeleton } from '@/components/AlbumRowsSkeleton';
 import { Dialog } from '@/components/Dialog';
 import { EmptyState } from '@/components/EmptyState';
+import { LocateCurrentTrackButton } from '@/components/LocateCurrentTrackButton';
 import { Message } from '@/components/Message';
 import { SelectionBar } from '@/components/SelectionBar';
 import { SheetModal } from '@/components/SheetModal';
+import { AnimatedSongResultsList, NO_SONG_LIST_ANCHOR, renderSongResultsScroll, useSongResultsList } from '@/components/SongResultsList';
 import { TrackRow } from '@/components/TrackRow';
 import { useAccent } from '@/hooks/useAccent';
+import { useCurrentTrackIndex } from '@/hooks/useCurrentTrackIndex';
 import { useDownloadMessage } from '@/hooks/useDownloadMessage';
 import { useSelectionMenu } from '@/hooks/useSelectionMenu';
 import { useServerSort } from '@/hooks/useServerSort';
 import { albumsLabel, songsLabel, useT } from '@/i18n';
-import { useAuthStore } from '@/store/auth';
+import { profileScopeId, useAuthStore } from '@/store/auth';
 import { groupDownloadState, useDownloads } from '@/store/downloads';
 import { usePlaylistPicker } from '@/store/playlistPicker';
-import { currentSong, usePlayerStore } from '@/store/player';
+import { usePlayerStore } from '@/store/player';
 import { useSettings } from '@/store/settings';
 import { useToast } from '@/store/toast';
 import {
@@ -104,7 +107,6 @@ export default function GenreScreen() {
   const accent = useAccent();
   const auth = useAuthStore((s) => s.auth);
   const toast = useToast((s) => s.show);
-  const playing = usePlayerStore(currentSong);
   const playQueue = usePlayerStore((s) => s.playQueue);
   const showListArtwork = useSettings((s) => s.showListArtwork);
   const layout = useSettings((s) => s.genreLayout);
@@ -318,8 +320,11 @@ export default function GenreScreen() {
   });
 
   const albums = albumsQuery.data?.pages.flat() ?? [];
-  const songs = songsQuery.data?.pages.flat() ?? [];
+  const songs = useMemo(() => songsQuery.data?.pages.flat() ?? [], [songsQuery.data]);
   const query = tab === 'albums' ? albumsQuery : songsQuery;
+  const currentIndex = useCurrentTrackIndex(songs, href, tab === 'songs' && !query.isLoading && !query.isError);
+  const { list: songList, bindList, rows } = useSongResultsList(songs);
+  const rowScope = JSON.stringify([profileScopeId(), href, sort, dir]);
 
   // How big this genre is, said once at the top. It comes from the same list
   // the genre cards are drawn from, so on the way in from there it is already
@@ -391,6 +396,10 @@ export default function GenreScreen() {
                 menu is opened from a thing that says where you are. */}
             <Icon name={grid ? 'grid-outline' : 'list'} size={22} color={colors.textSecondary} />
           </GlassPressable>
+        ) : currentIndex >= 0 ? (
+          <LocateCurrentTrackButton onPress={() => {
+            void songList.current?.scrollToIndex({ index: currentIndex, viewPosition: 0.5, animated: false });
+          }} />
         ) : null}
       </View>
 
@@ -514,18 +523,24 @@ export default function GenreScreen() {
           onRetry={() => query.refetch()}
         />
       ) : tab === 'songs' ? (
-        <Animated.FlatList
+        <AnimatedSongResultsList
           onScroll={dockScroll}
           scrollEventThrottle={16}
-          {...listPerf}
-          data={songs}
-          keyExtractor={(item, i) => `${item.id}-${i}`}
+          ref={bindList}
+          renderScrollComponent={renderSongResultsScroll}
+          maintainVisibleContentPosition={NO_SONG_LIST_ANCHOR}
+          maxItemsInRecyclePool={32}
+          data={rows}
+          keyExtractor={(item) => item.key}
           contentContainerStyle={[styles.songList, { paddingBottom: bottomPad }]}
           extraData={selectedIds}
-          renderItem={({ item, index }) => (
+          renderItem={({ item: { song: item, index, key } }) => (
             <TrackRow
               song={item}
-              isCurrent={playing?.id === item.id}
+              rowOccurrenceKey={key}
+              displayIndex={index}
+              ownerScope={rowScope}
+              isCurrent={currentIndex === index}
               showArtwork={showListArtwork}
               selecting={selecting}
               selected={!!selectedIds?.has(item.id)}

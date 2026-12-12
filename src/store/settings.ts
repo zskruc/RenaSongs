@@ -838,6 +838,7 @@ interface SettingsState extends Omit<AutoSetters, CustomSetter> {
   showSystemVolume: boolean;
   showOutputDevice: boolean;
   playerArtworkPalette: boolean;
+  playerSpectrum: boolean;
   /** Star rating bar for the current song in the player. */
   showRating: boolean;
   /** Show album and year below title/artist in the player. */
@@ -857,6 +858,7 @@ interface SettingsState extends Omit<AutoSetters, CustomSetter> {
   showPlayedInQueue: boolean;
   /** Show mini album cover in lists (playlists/favorites). */
   showListArtwork: boolean;
+  listDensity: ListDensity;
   /** Show a playlist's or an album's description under its name. */
   showPlaylistDescription: boolean;
   /** Keep the navigation bar on every screen, not only on the tabs. */
@@ -1146,6 +1148,7 @@ interface SettingsState extends Omit<AutoSetters, CustomSetter> {
   backgroundTint: BackgroundTint;
   /** UI font (system font family; `system` = default). */
   appFont: AppFont;
+  appTextScale: AppTextScale;
   /** Loaded custom font family name (the key passed to `Font.loadAsync`). */
   customFontFamily: string | null;
   /** URI the custom font was copied to inside the app's document directory. */
@@ -1190,6 +1193,10 @@ interface SettingsState extends Omit<AutoSetters, CustomSetter> {
 
 export const PAUSE_FADE_OPTIONS = [0, 180, 300, 600] as const;
 type PauseFadeMs = (typeof PAUSE_FADE_OPTIONS)[number];
+
+export const APP_TEXT_SCALES = [0.9, 1, 1.1, 1.2, 1.3] as const;
+export type AppTextScale = (typeof APP_TEXT_SCALES)[number];
+export type ListDensity = 'standard' | 'spacious';
 
 function isPauseFadeMs(value: unknown): value is PauseFadeMs {
   return PAUSE_FADE_OPTIONS.some((option) => option === value);
@@ -1241,11 +1248,13 @@ const DEFAULTS = {
   showSystemVolume: true,
   showOutputDevice: true,
   playerArtworkPalette: false,
+  playerSpectrum: false,
   showRating: false,
   showAlbumInfo: false,
   swapPlayerButtons: false,
   showPlayedInQueue: false,
   showListArtwork: true,
+  listDensity: 'standard' as ListDensity,
   showPlaylistDescription: true,
   alwaysShowTabs: true,
   blurBars: true,
@@ -1389,6 +1398,7 @@ const DEFAULTS = {
   pureBlack: false,
   backgroundTint: 'blue' as BackgroundTint,
   appFont: 'system' as AppFont,
+  appTextScale: 1 as AppTextScale,
   customFontFamily: null as string | null,
   customFontUri: null as string | null,
 };
@@ -1804,6 +1814,8 @@ function applySaved(raw: unknown, set: (partial: Partial<SettingsState>) => void
   if (parsed.appFont && (parsed.appFont in APP_FONT_FAMILY || parsed.appFont === 'custom')) {
     set({ appFont: parsed.appFont });
   }
+  if (APP_TEXT_SCALES.some((scale) => scale === parsed.appTextScale)) set({ appTextScale: parsed.appTextScale });
+  if (parsed.listDensity === 'standard' || parsed.listDensity === 'spacious') set({ listDensity: parsed.listDensity });
   if (parsed.customFontFamily) {
     set({ customFontFamily: parsed.customFontFamily });
   }
@@ -2074,14 +2086,14 @@ export const useSettings = create<SettingsState>((set, get) => ({
 /** Restores the preview's visual options in one per-profile write. */
 export function resetPlayerAppearance(): void {
   const {
-    playerPresentation, playerBackground, playerArtworkPalette, showSystemVolume, showOutputDevice,
+    playerPresentation, playerBackground, playerArtworkPalette, playerSpectrum, showSystemVolume, showOutputDevice,
     showAlbumInfo, showAudioQuality, showRating, marqueeTitles, showArtistCard,
     fitCoverArt, animatedCoverBackground, blurMiniPlayer, miniPlayerButtons, swapPlayerButtons,
     playerButtonsLayout, showPlayedInQueue, lyricsSize, lyricsWeight, lyricsAlign, blurInactiveLyrics,
     lyricsBackground, lyricsCardBackground, showLyricsCard,
   } = DEFAULTS;
   useSettings.setState({
-    playerPresentation, playerBackground, playerArtworkPalette, showSystemVolume, showOutputDevice,
+    playerPresentation, playerBackground, playerArtworkPalette, playerSpectrum, showSystemVolume, showOutputDevice,
     showAlbumInfo, showAudioQuality, showRating, marqueeTitles, showArtistCard,
     fitCoverArt, animatedCoverBackground, blurMiniPlayer, miniPlayerButtons, swapPlayerButtons,
     playerButtonsLayout, showPlayedInQueue, lyricsSize, lyricsWeight, lyricsAlign, blurInactiveLyrics,

@@ -22,6 +22,11 @@ data class BrowseNode(
 object BrowseTreeCache {
   private const val SNAPSHOT_FILE = "carauto_tree.json"
   const val ROOT_ID = "root"
+  const val PODCAST_SMART_LISTS = "podcast:smart-lists"
+  private const val SMART_PODCAST_PAGE_PREFIX = "podcast-smart|"
+
+  fun isLazyPodcastFolder(id: String): Boolean =
+    id.startsWith("podcast-show|") || id.startsWith("podcast-shelf|") || id.startsWith(SMART_PODCAST_PAGE_PREFIX)
 
   @Volatile private var nodes: Map<String, List<BrowseNode>> = emptyMap()
   @Volatile private var loaded: Boolean = false
@@ -57,7 +62,13 @@ object BrowseTreeCache {
     loadFromDiskIfNeeded(context)
     val sameAccount = profile == null || incoming.profile == null || profile == incoming.profile
     val keepWhatWeHave = incoming.partial && sameAccount
-    nodes = if (keepWhatWeHave) nodes + incoming.nodes else incoming.nodes
+    var updated = if (keepWhatWeHave) nodes + incoming.nodes else incoming.nodes
+    val smartLists = incoming.nodes[PODCAST_SMART_LISTS]
+    if (smartLists != null) {
+      val active = smartLists.mapTo(HashSet()) { it.id.substringBeforeLast('|') }
+      updated = updated.filterKeys { !it.startsWith(SMART_PODCAST_PAGE_PREFIX) || it.substringBeforeLast('|') in active }
+    }
+    nodes = updated
     retainArtwork()
     profile = incoming.profile ?: profile.takeIf { sameAccount }
     loaded = true

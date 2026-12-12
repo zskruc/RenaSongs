@@ -1,15 +1,17 @@
 /** Saved local AND rules; catalogue and results are prepared outside scrolling. */
 /* eslint-disable react-hooks/set-state-in-effect -- Source-bound async work must discard stale account/results before it starts. */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Text, View } from 'react-native';
-import Animated from 'react-native-reanimated';
+import { ActivityIndicator, Text, View } from 'react-native';
 import { getStarred } from '@/api/data';
 import type { Song } from '@/api/subsonic';
 import { Dialog } from '@/components/Dialog';
 import { GlassPressable, GlassTextInput } from '@/components/glass';
+import { LocateCurrentTrackButton } from '@/components/LocateCurrentTrackButton';
 import { SelectList, SettingsGroup, SettingsPage, SwitchList, settingsStyles } from '@/components/SettingsUI';
+import { AnimatedSongResultsList, NO_SONG_LIST_ANCHOR, renderSongResultsScroll, useSongResultsList } from '@/components/SongResultsList';
 import { TrackRow } from '@/components/TrackRow';
 import { SmartRuleGroups } from '@/components/SmartRuleGroups';
+import { useCurrentTrackIndex } from '@/hooks/useCurrentTrackIndex';
 import { useLiquidDockScrollHandler } from '@/hooks/useLiquidDock';
 import { useMusicToolsCatalog } from '@/hooks/useMusicToolsCatalog';
 import { useScreenBottomPadding } from '@/hooks/useScreenBottomPadding';
@@ -20,11 +22,11 @@ import { commitRecentlyDeleted, prepareRecentlyDeleted, recentlyDeletedOwner } f
 import { captureLyricOwner } from '@/lib/lyricOwner';
 import { profileScopeId, useAuthStore } from '@/store/auth';
 import { usePlayCounts } from '@/store/playCounts';
-import { currentSong, usePlayerStore } from '@/store/player';
+import { usePlayerStore } from '@/store/player';
 import { useToast } from '@/store/toast';
 import { colors, fontSize, radius, spacing, themed, useTheme } from '@/theme';
 
-const SmartList = Animated.createAnimatedComponent(FlatList<Song>);
+const SMART_PLAYLIST_HREF = '/settings/smart-playlists';
 const blank = (): SmartRule => ({ ...EMPTY_RULE, id: '', name: '' });
 
 export default function SmartPlaylistsPage() {
@@ -38,7 +40,6 @@ function SmartPlaylistsBody() {
   const catalog = useMusicToolsCatalog();
   const t = useT(), dockScroll = useLiquidDockScrollHandler(), bottom = useScreenBottomPadding();
   const toast = useToast((state) => state.show);
-  const playing = usePlayerStore(currentSong);
   const counts = usePlayCounts((state) => state.counts);
   const [saved, setSaved] = useState<{ profile: string; rules: SmartRule[] }>({ profile: '', rules: [] });
   const [favorite, setFavorite] = useState<{ profile: string; ids: Set<string> }>({ profile: '', ids: new Set() });
@@ -88,6 +89,9 @@ function SmartPlaylistsBody() {
   const rules = saved.profile === profile ? saved.rules : [];
   const songs = result?.profile === profile && catalog.catalog && result.catalog === catalog.catalog
     && result.draft === draft && result.favorite === favorite && result.counts === counts ? result.songs : [];
+  const currentIndex = useCurrentTrackIndex(songs, SMART_PLAYLIST_HREF, !catalog.loading && !analyzing);
+  const { list: listRef, bindList, rows } = useSongResultsList(songs);
+  const rowScope = JSON.stringify([profile, draft.id]);
   const change = <K extends keyof SmartRule>(key: K, value: SmartRule[K]) => setDraft((current) => ({ ...current, [key]: value }));
   const current = () => alive.current && owns() && profileScopeId() === profile && useAuthStore.getState().auth === auth;
   const latest = useRef({ songs, name: draft.name, current });
@@ -120,9 +124,14 @@ function SmartPlaylistsBody() {
     } catch { if (current()) toast(t('Could not save smart playlist')); }
     finally { if (alive.current) setBusy(false); }
   }
-  return <SettingsPage title={t('Smart playlists')}>
-    <SmartList data={songs} keyExtractor={(song) => song.id} onScroll={dockScroll} scrollEventThrottle={16}
-      keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" initialNumToRender={8} maxToRenderPerBatch={6} windowSize={5}
+  return <SettingsPage title={t('Smart playlists')} headerAction={currentIndex >= 0 ? (
+    <LocateCurrentTrackButton onPress={() => {
+      void listRef.current?.scrollToIndex({ index: currentIndex, viewPosition: 0.5, animated: false });
+    }} />
+  ) : null}>
+    <AnimatedSongResultsList ref={bindList} data={rows} keyExtractor={(row) => row.key} onScroll={dockScroll} scrollEventThrottle={16}
+      renderScrollComponent={renderSongResultsScroll} maintainVisibleContentPosition={NO_SONG_LIST_ANCHOR} maxItemsInRecyclePool={32}
+      keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
       contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingBottom: bottom }}
       ListHeaderComponent={<>
         <Text style={settingsStyles.sectionDescription}>{t('Basic filters use AND. Advanced groups support AND and OR. Rules are saved only for this profile and do not alter server playlists.')}</Text>
@@ -163,12 +172,20 @@ function SmartPlaylistsBody() {
         <Text style={styles.muted}>{catalog.catalog?.offline ? t('Offline rules use the music available in this profile.') : t('Missing year or added-date tags cannot match those filters.')}</Text>
         <Text style={settingsStyles.sectionTitle}>{t('Matching songs: {n}', { n: songs.length })}</Text>
         <View style={styles.actions}>
-          <GlassPressable buttonMaterial={false} style={styles.button} disabled={!songs.length || analyzing} onPress={() => { void usePlayerStore.getState().playQueue(songs, 0, draft.name || 'smart-playlist', '/settings/smart-playlists'); }}><Text style={styles.action}>{t('Play')}</Text></GlassPressable>
+          <GlassPressable buttonMaterial={false} style={styles.button} disabled={!songs.length || analyzing} onPress={() => { void usePlayerStore.getState().playQueue(songs, 0, draft.name || 'smart-playlist', SMART_PLAYLIST_HREF); }}><Text style={styles.action}>{t('Play')}</Text></GlassPressable>
           <GlassPressable buttonMaterial={false} style={styles.button} disabled={!songs.length || analyzing} onPress={() => { usePlayerStore.getState().queueMany(songs, 'end'); toast(t('Added to queue')); }}><Text style={styles.action}>{t('Add to queue')}</Text></GlassPressable>
         </View>
       </>}
       ListEmptyComponent={!catalog.loading && !analyzing ? <Text style={styles.empty}>{t('No songs match these rules')}</Text> : null}
-      renderItem={({ item }) => <TrackRow song={item} isCurrent={playing?.id === item.id} onPress={() => { const value = latest.current; if (!value.current()) return; const index = value.songs.findIndex((song) => song.id === item.id); if (index >= 0) void usePlayerStore.getState().playQueue(value.songs, index, value.name || 'smart-playlist', '/settings/smart-playlists'); }} />} />
+      renderItem={({ item: { song, index, key } }) => (
+        <TrackRow song={song} isCurrent={currentIndex === index} rowOccurrenceKey={key} displayIndex={index} ownerScope={rowScope}
+          onPress={() => {
+            const value = latest.current;
+            if (!value.current()) return;
+            const at = value.songs === songs ? index : value.songs.findIndex((item) => item.id === song.id);
+            if (at >= 0) void usePlayerStore.getState().playQueue(value.songs, at, value.name || 'smart-playlist', SMART_PLAYLIST_HREF);
+          }} />
+      )} />
     <Dialog visible={remove} title={t('Delete rule')} message={draft.name} destructive confirmLabel={t('Delete')} onCancel={() => setRemove(false)} onConfirm={() => { void erase(); }} />
   </SettingsPage>;
 }

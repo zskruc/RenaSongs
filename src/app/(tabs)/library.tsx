@@ -215,6 +215,7 @@ function withPins<T>(items: T[], key: (x: T) => string, pins: Record<string, num
 }
 
 function FavoritesEntry({ grid }: { grid?: boolean }) {
+  const spacious = useSettings((s) => s.listDensity === 'spacious');
   const canFetch = useAuthStore((s) => !!s.auth || s.offline);
   const t = useT();
   const lang = useSettings((s) => s.language);
@@ -239,8 +240,8 @@ function FavoritesEntry({ grid }: { grid?: boolean }) {
 
   return (
     <Link href="/favorites" asChild>
-      <Pressable style={styles.row}>
-        <FavoritesArt size={56} />
+      <Pressable style={[styles.row, spacious && styles.spaciousRow]}>
+        <FavoritesArt size={spacious ? 64 : 56} />
         <View style={styles.rowInfo}>
           <Text style={styles.rowTitle}>{t('Favorites')}</Text>
           <Text style={[styles.rowSub, styles.rowSubGap]}>{songsLabel(count, lang)}</Text>
@@ -272,6 +273,7 @@ function PlaylistsTab({
   const completePlaylists = useDownloadedPlaylists();
   const hideUnavailable = useSettings((s) => s.hideUnavailableOffline);
   const grid = useSettings((s) => s.libraryLayout) === 'grid';
+  const spacious = useSettings((s) => s.listDensity === 'spacious');
   const bottomPad = useScreenBottomPadding();
   // Rows stop growing at a reading measure and centre themselves (#131).
   const listPad = useListPadding(spacing.lg);
@@ -359,10 +361,10 @@ function PlaylistsTab({
         ) : (
           <Link href={`/playlist/${item.id}`} asChild>
             <Pressable
-              style={[styles.row, item.availableOffline === false && { opacity: 0.4 }]}
+              style={[styles.row, spacious && styles.spaciousRow, item.availableOffline === false && { opacity: 0.4 }]}
               onLongPress={() => { haptic('light'); openMenu({ kind: 'playlist', playlist: item }); }}
             >
-              <Cover uri={coverArtUrl(item.coverArt ?? item.id, COVER.thumb)} size={56} />
+              <Cover uri={coverArtUrl(item.coverArt ?? item.id, COVER.thumb)} size={spacious ? 64 : 56} />
               <View style={styles.rowInfo}>
                 <Text style={styles.rowTitle} numberOfLines={1}>
                   {item.name}
@@ -608,6 +610,7 @@ interface LibItem {
  * its name, because in one list a record and a playlist are the same square.
  */
 function AllTab({ query, onNew, favoritesOnly = false }: { query: string; onNew?: () => void; favoritesOnly?: boolean }) {
+  const spacious = useSettings((s) => s.listDensity === 'spacious');
   const dockScroll = useLiquidDockScrollHandler();
   const canFetch = useAuthStore((s) => !!s.auth || s.offline);
   const t = useT();
@@ -768,10 +771,10 @@ function AllTab({ query, onNew, favoritesOnly = false }: { query: string; onNew?
           />
         ) : (
           <LibraryItemLink href={item.href} episode={item.episode} channel={item.channel} unavailable={manualOffline && !episodeFiles[item.id]}>
-            <Pressable style={[styles.row, (item.playlist?.availableOffline === false || (!!item.album && unavailable(item.album))) && { opacity: 0.4 }]} onLongPress={() => onLongPress(item)}>
+            <Pressable style={[styles.row, spacious && styles.spaciousRow, (item.playlist?.availableOffline === false || (!!item.album && unavailable(item.album))) && { opacity: 0.4 }]} onLongPress={() => onLongPress(item)}>
               <Cover
                 uri={item.channel ? podcastCover(item.channel) : coverArtUrl(item.coverArt ?? item.id, COVER.thumb)}
-                size={56}
+                size={spacious ? 64 : 56}
                 rounded={item.kind === 'artist'}
               />
               <View style={styles.rowInfo}>
@@ -1383,6 +1386,7 @@ const styles = themed((colors) => ({
   cardSub: { color: colors.textSecondary, fontSize: fontSize.xs, lineHeight: lineHeight.xs },
   cardSubLine: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  spaciousRow: { paddingVertical: 4 },
   rowInfo: { flex: 1 },
   rowTitle: { color: colors.text, fontSize: fontSize.md, fontWeight: '500' },
   rowSub: { color: colors.textSecondary, fontSize: fontSize.xs },

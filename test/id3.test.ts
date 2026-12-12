@@ -107,6 +107,15 @@ describe('parseID3, ID3v2 text', () => {
       'zero is a record nobody rated, not a clean one',
     );
   });
+
+  it('reads an explicit album version independently of a track version', () => {
+    const tags = parseID3(v23([
+      ['TXXX', textBody('MUSICBRAINZ ALBUM COMMENT\0Reissue')],
+      ['TXXX', textBody('version\0Radio Edit')],
+      ['TXXX', textBody('AlbumVersion\0Deluxe Edition')],
+    ]));
+    assert.equal(tags.albumVersion, 'Deluxe Edition');
+  });
 });
 
 describe('parseID3, the cover', () => {

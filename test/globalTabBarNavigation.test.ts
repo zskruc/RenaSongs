@@ -222,6 +222,17 @@ function harness({ amPlus = true, compact = false, uiCompact = compact, progress
 }
 
 describe('selected lens opacity across player handoff', () => {
+  it('removes the native navigation surface on queue and restores the retained player underlay on pop', () => {
+    for (const amPlus of [false, true]) {
+      const h = harness({ amPlus });
+      const covered = { shown: false, reveal: true, returning: false };
+      assert.ok(h.handoff(['player'], covered));
+      assert.equal(h.handoff(['queue'], { ...covered, reveal: false }), null);
+      assert.ok(h.handoff(['player'], covered));
+      assert.ok(h.handoff(['(tabs)', 'index'], { shown: true, reveal: false, returning: true }));
+    }
+  });
+
   it('retains the painted Home or child-page opacity without a new fade or press pulse on reveal and return', () => {
     for (const amPlus of [false, true]) for (const origin of [['(tabs)', 'index'], ['artist', '[id]']]) {
       const h = harness({ amPlus, progress: 0 });

@@ -8,6 +8,7 @@
 import Constants from 'expo-constants';
 
 import { COVER, songCoverUrl, songListSorts } from '@/api/data';
+import { frameDiagnosticsReport } from '@/lib/frameDiagnostics';
 import { coverSourceOf, mirrorCoverState } from '@/lib/mirrorCovers';
 import { repairStatus } from '@/lib/navidromeRepair';
 import { formatMs, perfEnabled, perfEvents, perfReport, perfTime } from '@/lib/perfLog';
@@ -146,5 +147,6 @@ export function fullReport(screensOpen?: number): string {
     '',
     // Said rather than left out, so whoever reads it knows to ask for it.
     perfEnabled() ? perfReport() : 'Measuring is off (Settings › About › Measure performance).',
+    ...frameDiagnosticsReport(),
   ].join('\n');
 }

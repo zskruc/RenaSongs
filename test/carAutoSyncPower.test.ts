@@ -24,6 +24,7 @@ async function harness(available = true) {
     cycleRepeat: () => set({ repeat: get().repeat === 'off' ? 'all' : get().repeat === 'all' ? 'one' : 'off' }),
   }));
   const lastPlayed = createStore(() => ({})), app = { currentState: 'active' };
+  const spoken = createStore(() => ({ rate: undefined as number | undefined }));
   const subscribe = (name: string) => (run: (event?: any) => void) => { callbacks[name] = run; return { remove: () => { delete callbacks[name]; } }; };
   const imports: Record<string, unknown> = {
     react: React, 'react-native': { AppState: app },
@@ -35,11 +36,12 @@ async function harness(available = true) {
     '@/lib/carAutoTree': { buildBrowseTree: async () => ({ nodes: {} }), buildLatestRecent: async () => null, handleBrowsePlay: async () => {} },
     '@/lib/perfLog': { bump() {} }, '@/lib/storage': { getItem: async () => null, setItem: async () => {} },
     '@/store/auth': { useAuthStore: auth }, '@/store/lastPlayed': { useLastPlayed: lastPlayed },
+    '@/store/podcastPreferences': { usePodcastPreferences: spoken },
     '@/lib/remoteFavorite': { favoriteLabel: () => 'Favorite', favoriteState: () => favorite,
       onFavoritesChange: (run: () => void) => { favorites.add(run); return () => { favorites.delete(run); }; },
       toggleFavorite: async () => { favorite = !favorite; favorites.forEach((run) => run()); } },
     '@/store/player': { usePlayerStore: player, currentSong: (state: any) => state.queue[state.index] ?? null,
-      playbackUserSeekVersion: () => seekVersion },
+      playbackUserSeekVersion: () => seekVersion, currentPlaybackRate: (state: any) => spoken.getState().rate ?? state.speed },
   };
   const exports: Record<string, any> = {};
   runInNewContext(ts.transpileModule(readFileSync(new URL('../src/components/CarAutoSync.tsx', import.meta.url), 'utf8'), {
@@ -52,7 +54,7 @@ async function harness(available = true) {
   });
   let mounted!: TestRenderer.ReactTestRenderer;
   await act(async () => { mounted = TestRenderer.create(React.createElement(exports.CarAutoSync)); });
-  return { player, app, pushed, metadata, queues, callbacks, timers, intervals: () => intervalCalls,
+  return { player, spoken, app, pushed, metadata, queues, callbacks, timers, intervals: () => intervalCalls,
     update: (time: number, patch: object) => { now = time; player.setState(patch); },
     favorite: () => { favorite = !favorite; favorites.forEach((run) => run()); },
     beginUserSeek: () => { seekVersion++; },

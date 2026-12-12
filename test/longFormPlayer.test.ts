@@ -10,6 +10,8 @@ import { AudiobookProgressTracker } from '../src/lib/audiobookTracking';
 import { isAudiobookSong } from '../src/lib/audiobook';
 import type { Song } from '../src/api/subsonic';
 import { DEFAULT_PODCAST_PLAYBACK, podcastStartPosition, podcastOutroReached } from '../src/lib/podcastPlaybackPolicy';
+import { spokenPlaybackKey } from '../src/lib/spokenPlayback';
+import { songContentKind } from '../src/lib/contentKind';
 
 // Run production source installation and long-form adapters. Native audio,
 // database IO and app-state delivery are explicit controlled boundaries.
@@ -53,6 +55,7 @@ function harness(eqReady: Promise<void> = Promise.resolve()) {
     isAudiobookTrack: isAudiobookSong, podcastProgressVersion: () => version,
     ownsPodcastProgress: (_song: Song, owner: string, epoch: number) => scope === owner && version === epoch,
     readPodcastResume: () => resumes,
+    spokenSettingsKey: (song: Song) => spokenPlaybackKey(song, songContentKind(song)),
     usePodcastPreferences: { getState: () => ({ load: async () => {} }) },
     getPodcastPreferences: () => podcastPreferences, podcastStartPosition, podcastOutroReached, podcastOutroLoad: -1,
     writePodcastProgress: async (song: Song, position: number, _duration: number, owner: string, epoch: number, force = false) => {

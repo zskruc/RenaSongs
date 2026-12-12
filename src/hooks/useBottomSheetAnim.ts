@@ -8,6 +8,7 @@ import { cancelAnimation, useAnimatedStyle, useSharedValue, withSpring, withTimi
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { isMenuMorphAvailable } from '../../modules/liquid-glass';
+import { recordMenuFramePhase } from '@/lib/frameDiagnostics';
 import { MenuMorphSession, type MenuMorphController, type MenuMorphEvent } from '@/lib/menuMorph';
 import { takeMenuOrigin, type MenuOriginRect } from '@/lib/menuOrigin';
 import { SHEET_IN, SHEET_OUT, motion } from '@/theme/motion';
@@ -34,16 +35,18 @@ export function useBottomSheetAnim(open: boolean, onClose?: () => void, presenta
   const complete = useCallback((id: number, expanded: boolean) => {
     if (id !== session.id) return;
     if (session.complete(id, expanded)) {
+      if (native) recordMenuFramePhase(id, expanded ? 'open settled' : 'close rebound and source handoff settled');
       progress.value = expanded ? 1 : 0;
       dismissing.value = false;
     }
-  }, [session, progress, dismissing]);
+  }, [session, progress, dismissing, native]);
 
   useLayoutEffect(() => {
     cancelAnimation(progress);
     dismissing.value = false;
     if (open) {
       const id = session.begin();
+      if (native) recordMenuFramePhase(id, 'open requested');
       // The native host already waits for attachment, pre-draw, a visible
       // window and measured children. Authorize that first valid draw in this
       // same transaction instead of making it await a JS onShow/layout reply.
@@ -66,6 +69,7 @@ export function useBottomSheetAnim(open: boolean, onClose?: () => void, presenta
     const callback = typeof after === 'function' ? after as () => void : closeRef.current;
     if (!session.close(callback)) return;
     const id = session.id;
+    if (native) recordMenuFramePhase(id, 'close requested');
     dismissing.value = true;
     // Keep the same geometry/exact source tag and presentation identity for
     // native close retargeting. A menu-row touch must not become its new source.
@@ -85,6 +89,7 @@ export function useBottomSheetAnim(open: boolean, onClose?: () => void, presenta
   const onMotionStart = useCallback((event: MenuMorphEvent) => {
     const { sessionId: id, open: expanded } = event.nativeEvent;
     if (id !== session.id || expanded !== stateRef.current.open) return;
+    recordMenuFramePhase(id, expanded ? 'open native motion started' : 'close native motion started');
     progress.value = withTiming(expanded ? 1 : 0, { ...(expanded ? SHEET_IN : SHEET_OUT), duration: expanded ? 220 : 180 });
   }, [session, progress]);
   const onMotionComplete = useCallback((event: MenuMorphEvent) => {

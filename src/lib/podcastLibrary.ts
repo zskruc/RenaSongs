@@ -46,3 +46,28 @@ export async function readPodcastLibrary(filter: Db.PodcastLibraryFilter, offset
   const rows = await Db.listLibraryEpisodes(hashKey(profile), filter, PODCAST_LIBRARY_PAGE_SIZE, offset, search, constraints);
   check(); return rows;
 }
+
+export async function readPodcastSmartLists(profile: string, signal?: AbortSignal): Promise<Db.PodcastSmartList[]> {
+  const check = ownership(profile, signal); check();
+  const lists = await Db.listPodcastSmartLists(hashKey(profile));
+  check(); return lists;
+}
+
+export async function readPodcastSmartListEpisodes(rule: Db.PodcastSmartList, offline: boolean,
+  profile: string, signal?: AbortSignal): Promise<Db.PodcastLibraryEpisode[]> {
+  const check = ownership(profile, signal); check();
+  const episodes = await Db.listPodcastSmartListEpisodes(hashKey(profile), rule, offline);
+  check(); return episodes;
+}
+
+export async function writePodcastSmartList(profile: string, draft: Db.PodcastSmartListDraft, id?: number): Promise<Db.PodcastSmartList> {
+  const check = ownership(profile); check();
+  const saved = await Db.savePodcastSmartList(hashKey(profile), draft, () => { check(); return true; }, id);
+  check(); return saved;
+}
+
+export async function removePodcastSmartList(profile: string, id: number): Promise<void> {
+  const check = ownership(profile); check();
+  await Db.deletePodcastSmartList(hashKey(profile), id, () => { check(); return true; });
+  check();
+}

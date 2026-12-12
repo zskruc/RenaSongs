@@ -19,6 +19,7 @@ function toolbar(file: string, downloaded: boolean, favorites = false) {
   runInNewContext(ts.transpileModule(`exports.result = (${node.getText(ast)});`, {
     fileName: 'toolbar.tsx', compilerOptions: { jsx: ts.JsxEmit.React, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText, { exports, React, BrowseToolbar: 'BrowseToolbar', downloaded, favorites,
+    SONGS_HREF: '/browse/songs', locate: null,
     SORTS: [{ key: 'recent', label: 'Recent' }], SORT_LABEL: { recent: 'Recent' }, sorts: ['recent'],
     sort: 'recent', setSort: () => {}, setSelectedIds: () => {}, t: (key: string) => key });
   return exports.result.props;

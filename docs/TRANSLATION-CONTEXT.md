@@ -5,7 +5,7 @@
      `src/i18n/context.jsonc`, and where a string shows up is read off the
      code, so both are fixed at the source and this page follows. -->
 
-Every string the app can show, under the screen it shows up on. 2227 of them.
+Every string the app can show, under the screen it shows up on. 2303 of them.
 The second column is only filled in where the English is ambiguous on its own
 If one tripped you up and the column is empty, that is worth telling us, and
 the answer goes into `src/i18n/context.jsonc` where the next translator of the
@@ -72,19 +72,23 @@ you are actually typing into, which is easier than reading it here.
 | `BPM` | A property of the audio: beats per minute |
 | `Channels` | A property of the audio: mono, stereo |
 | `Chapters and chapter stop` |  |
+| `Check timing` |  |
 | `Clean` | A value of `Content`: the edited version, with the explicit language taken out. Not "tidy" and not "free of noise" |
 | `Comment` | The file's comment tag, where people keep notes about a recording |
 | `Content` | Label of the parental advisory row: whether the recording is explicit. Not the song's lyrics, not what it is about |
 | `Couldn't create the link` | The server would not make a share link |
 | `Couldn't find anything to mix with this song` | Toast: the server had nothing similar to carry on with |
+| `Couldn't save changes` |  |
 | `Couldn't save the file` | Toast: writing to the chosen folder failed |
 | `Couldn't send the file` | Toast: handing it to another app failed |
 | `Current lyrics` |  |
 | `Devices` | The audio output devices to cast to |
 | `Disc {n}` | Heading over the songs of one disc of a multi-disc album. `{n}` is its number |
+| `Display {hz} Hz · Drawn {fps} fps` |  |
 | `Don't remind me` | Its other button: never show this again |
 | `Duration` | Label of a field in the song information sheet: how long the song is |
 | `Edit and export lyrics` |  |
+| `Edit transition to next song` |  |
 | `Explicit` | A value of `Content`: the recording carries a parental advisory (strong language). Also read out for the E badge next to a title |
 | `Export “{name}”?` | Confirms getting the files of an album or playlist out of the app |
 | `Export as M3U` |  |
@@ -95,6 +99,7 @@ you are actually typing into, which is easier than reading it here.
 | `Go to artist` | Leave this sheet and open the artist |
 | `hours` |  |
 | `Last 30 days` |  |
+| `Late {count} · Max {ms} ms` |  |
 | `Library updated` | Toast after the phone finished going through its own files |
 | `Linked shuffle groups` |  |
 | `Listening time` |  |
@@ -113,11 +118,13 @@ you are actually typing into, which is easier than reading it here.
 | `Open settings` | Its confirm button: goes to Android's own settings, not the app's |
 | `Pick a date…` | Opens the calendar to choose the day the link stops working |
 | `Pin to top` | Keep this at the top of its list, above everything else. `Unpin` undoes it |
+| `Play all episodes` |  |
 | `Play count` |  |
 | `Playback stopped` | The mini player when there is nothing playing any more |
 | `Playlist` | A list saved on the server. Not the queue |
 | `Playlist exported` |  |
 | `Plays` | How many times the song has been played |
+| `Podcast smart lists` |  |
 | `Rate` | Verb: give it stars. Used for a song and for an artist. Not "bitrate" |
 | `Rating` | The stars given to the song. Not a bitrate, not a review |
 | `Recents` | Library section and its sort order: recently opened items |
@@ -144,6 +151,7 @@ you are actually typing into, which is easier than reading it here.
 | `Start mix` | Start an auto-generated radio mix from this song |
 | `Subscribed podcasts` |  |
 | `The link expires in` | Heading over the choices below. They are spans from the moment the link is made, not times of day |
+| `These lyrics may be for a longer version` |  |
 | `This download is a {n} kbps copy, not the original file.` | Shown before exporting: the file on the phone was transcoded when it was downloaded. `{n}` is a bitrate |
 | `This song carries no information.` | Empty state: the file and the server had nothing to say |
 | `Track` | The track number on its album. Not the song itself |
@@ -244,7 +252,6 @@ you are actually typing into, which is easier than reading it here.
 | String | What it is |
 | --- | --- |
 | `Albums tagged as audiobooks, spoken word or audio drama appear here.` |  |
-| `Audiobooks` | Shelf heading: a book read aloud by one narrator, no music |
 | `No audiobooks yet` |  |
 
 ## Browse › Albums
@@ -287,6 +294,7 @@ you are actually typing into, which is easier than reading it here.
 | `Date added` |  |
 | `Export {songs}?` | The same title for a selection instead of a whole album. `{songs}` already reads as a count ("12 songs"), so it comes out like "Export 12 songs?" |
 | `Find a song` | The search box's placeholder on that screen |
+| `Locate current song` |  |
 | `No songs yet` | Empty state when the library has no songs |
 | `Nothing played yet` | Empty state: this phone has not played anything yet |
 | `Nothing to change` | Answer to favouriting a selection that already is one, or unfavouriting one that isn't |
@@ -324,7 +332,6 @@ you are actually typing into, which is easier than reading it here.
 | `Couldn't load playlists.` | Error on the screen, with a Retry button |
 | `Explore` | The tab holding everything the server has: all albums, artists, songs, genres, stations and folders |
 | `Find a playlist` | The search box's placeholder on that screen |
-| `Music` | The name given to the server's folder when it does not have one of its own, browsing by folder |
 | `No playlists yet` | Empty state heading |
 | `Only downloaded` |  |
 | `Only favorites` |  |
@@ -358,6 +365,7 @@ you are actually typing into, which is easier than reading it here.
 | `{size} copied into the folder you pick.` | The line under that one. Those go loose into the chosen folder, since a handful of songs has no name to give a folder of their own |
 | `Export {songs}?` | The same title for a selection instead of a whole album. `{songs}` already reads as a count ("12 songs"), so it comes out like "Export 12 songs?" |
 | `Genre` | Label of a field in the song information sheet |
+| `Locate current song` |  |
 | `No albums in this genre` | Empty state heading |
 | `No songs in this genre` | Empty state heading |
 | `Nothing to change` | Answer to favouriting a selection that already is one, or unfavouriting one that isn't |
@@ -389,7 +397,6 @@ you are actually typing into, which is easier than reading it here.
 
 | String | What it is |
 | --- | --- |
-| `{time} left` |  |
 | `A mix of favorites and discoveries` |  |
 | `another device` |  |
 | `Artist radios` |  |
@@ -512,7 +519,6 @@ you are actually typing into, which is easier than reading it here.
 | `Metadata centre` |  |
 | `No matching local podcast files. Set their content type to Podcast in local metadata editing.` |  |
 | `Oldest added first` |  |
-| `Played` |  |
 | `Recently added` | A sort order, and a section: newest first (in Favorites, last favorited first) |
 | `Refresh library` |  |
 | `Title` | One of the values of “Sort by” |
@@ -915,7 +921,6 @@ you are actually typing into, which is easier than reading it here.
 | `Media classification` |  |
 | `Metadata changes undone` |  |
 | `Metadata saved inside this app` |  |
-| `Music` | The name given to the server's folder when it does not have one of its own, browsing by folder |
 | `No matching candidates found` |  |
 | `Only selected fields are saved locally. Audio files and server metadata are not written.` |  |
 | `Podcast` |  |
@@ -1027,9 +1032,11 @@ you are actually typing into, which is easier than reading it here.
 | `Currently playing on` | Heading above the output the music is coming out of right now, at the top of the output sheet |
 | `Devices` | The audio output devices to cast to |
 | `Downloaded audio` |  |
+| `Enhance speech` |  |
 | `Explicit` | A value of `Content`: the recording carries a parental advisory (strong language). Also read out for the E badge next to a title |
 | `Forward {n} seconds` | Read out by the screen reader for the seek button. `{n}` is how many seconds it is set to |
 | `Headphones` |  |
+| `Keep original chapter and transcript timestamps.` |  |
 | `Local audio` |  |
 | `Media volume` |  |
 | `No devices found` |  |
@@ -1037,6 +1044,7 @@ you are actually typing into, which is easier than reading it here.
 | `Now playing` | Heading on the queue screen over the song sounding right now. The player's own label is `NOW PLAYING`, a different string |
 | `NOW PLAYING` | Small label above the cover, in the same place and style as `PLAYING FROM`, when there is nothing to name |
 | `Output` |  |
+| `Playback settings are saved for this show or audiobook.` |  |
 | `Playback stopped` | The mini player when there is nothing playing any more |
 | `PLAYING FROM` | Small label above the cover, followed by the name of the album, playlist or mix it is playing from, or by `Queue` while the song is one that was added to the queue by hand. Written in capitals by the design, so it can be capitals in your language too, or not, whichever reads right |
 | `Quality & playback` |  |
@@ -1048,6 +1056,7 @@ you are actually typing into, which is easier than reading it here.
 | `Searching for devices…` | In the output sheet: looking for speakers and TVs to cast to |
 | `Select` |  |
 | `Server speakers (Jukebox)` | Playing out of the speakers attached to the server itself, rather than the phone. Subsonic calls this jukebox mode |
+| `Shorten silent pauses` |  |
 | `Show cover` | Lyrics screen: the button that goes back to the cover art |
 | `Show remaining time` |  |
 | `Show total time` |  |
@@ -1114,8 +1123,6 @@ you are actually typing into, which is easier than reading it here.
 | --- | --- |
 | `{episodes} will be saved to this device ({duration}).` |  |
 | `{episodes} will be saved to this device.` |  |
-| `{time} left` |  |
-| `All episodes` |  |
 | `All episodes are already downloaded.` |  |
 | `All seasons` |  |
 | `Bonus` |  |
@@ -1125,15 +1132,11 @@ you are actually typing into, which is easier than reading it here.
 | `Download episodes` |  |
 | `Duration excludes episodes with unknown length.` |  |
 | `First episodes` |  |
-| `In progress` |  |
 | `New` |  |
-| `Newest first` |  |
 | `No episodes` |  |
 | `No episodes match this filter.` |  |
-| `Oldest first` |  |
 | `Only part of this feed is available offline.` |  |
 | `Other episodes` |  |
-| `Played` |  |
 | `Season {n}` |  |
 | `Subscribed` |  |
 | `The rest of this feed could not be loaded. The available episodes can still be played.` |  |
@@ -1188,6 +1191,7 @@ you are actually typing into, which is easier than reading it here.
 | String | What it is |
 | --- | --- |
 | `Chapters` |  |
+| `Chapters from show notes` |  |
 | `Could not load chapters. Try again.` |  |
 | `Could not load this episode.` |  |
 | `Could not open this link.` |  |
@@ -1212,6 +1216,46 @@ you are actually typing into, which is easier than reading it here.
 | `No favorite podcasts` |  |
 | `Podcast` |  |
 
+## Podcast smart lists
+
+| String | What it is |
+| --- | --- |
+| `All episodes` | One of the values of “Listening status” |
+| `All subscribed shows` | One of the values of “Shows” |
+| `Bonus` |  |
+| `Choose up to {n} shows.` |  |
+| `Couldn't delete this smart list.` |  |
+| `Couldn't load your podcasts.` |  |
+| `Couldn't load your smart lists.` |  |
+| `Couldn't save this smart list.` |  |
+| `Delete “{name}”?` | Dialog title. `{name}` is the playlist or station |
+| `Delete smart list` |  |
+| `Edit smart list` |  |
+| `Episode limit` |  |
+| `Find a podcast` |  |
+| `In progress` | One of the values of “Listening status” |
+| `Listening status` |  |
+| `Maximum duration (minutes)` |  |
+| `Name` | The Name field when editing a playlist or a station |
+| `New` |  |
+| `New smart list` |  |
+| `Newest first` | One of the values of “Sort by” |
+| `No episodes match this filter.` |  |
+| `No limit` |  |
+| `No smart lists yet` |  |
+| `Oldest first` |  |
+| `Play all episodes` |  |
+| `Podcast smart lists` |  |
+| `Select at least one show.` |  |
+| `Selected shows` |  |
+| `Shortest first` | One of the values of “Sort by” |
+| `Shows` |  |
+| `Trailer` |  |
+| `Unplayed` |  |
+| `Unsubscribed show` |  |
+| `Untitled episode` |  |
+| `You can create up to {n} smart lists.` |  |
+
 ## Podcasts
 
 | String | What it is |
@@ -1220,7 +1264,6 @@ you are actually typing into, which is easier than reading it here.
 | `{n} podcast feeds could not be read.` |  |
 | `{n} subscriptions exported. {skipped} private or invalid addresses were excluded.` |  |
 | `{n} unique subscriptions. {duplicates} duplicates and {invalid} invalid addresses skipped.` |  |
-| `{time} left` |  |
 | `Bonus` |  |
 | `Choose OPML file` |  |
 | `Could not export podcast subscriptions.` |  |
@@ -1247,12 +1290,11 @@ you are actually typing into, which is easier than reading it here.
 | `No podcasts` |  |
 | `No subscriptions with exportable feed addresses.` |  |
 | `Organise folders and tags` |  |
-| `Played` |  |
 | `Podcast subscriptions` |  |
 | `Retry failed subscriptions` |  |
 | `Search for a podcast` |  |
 | `Search for a show, or paste the address of a feed below.` |  |
-| `Shows` |  |
+| `Smart lists` |  |
 | `Stop import` |  |
 | `Subscribe` |  |
 | `Tap + to subscribe to a show.` |  |
@@ -1448,7 +1490,6 @@ you are actually typing into, which is easier than reading it here.
 | --- | --- |
 | `Audiobook progress could not be saved. Existing positions are retained.` |  |
 | `Audiobook progress deleted` |  |
-| `Audiobooks` | Shelf heading: a book read aloud by one narrator, no music |
 | `Browse audiobooks` |  |
 | `Continue can rewind through earlier chapters. Chapters of unknown length are not skipped.` | The line under “Rewind on resume”, explaining it |
 | `Delete audiobook progress` |  |
@@ -1517,6 +1558,7 @@ you are actually typing into, which is easier than reading it here.
 | `Centered` | One of the values of “Lyrics alignment” |
 | `Cover color` | The colour taken from the cover art |
 | `Customize player` |  |
+| `Customize player menu` |  |
 | `Devices` | The audio output devices to cast to |
 | `Disable online search` | A value of `Lyrics source`: only ever use the ones that came with the file |
 | `Elements` | Which player elements to show |
@@ -1527,6 +1569,7 @@ you are actually typing into, which is easier than reading it here.
 | `Keep paused when skipping` |  |
 | `Left` | One of the values of “Lyrics alignment” |
 | `Light font weight` | One of the values of “Lyrics weight” |
+| `Live audio spectrum` |  |
 | `Lyrics alignment` |  |
 | `Lyrics background` | What is drawn behind the lyrics screen, the full screen one |
 | `Lyrics card background` | What is drawn behind the small lyrics card that peeks under the player. Not the same thing as `Lyrics background` |
@@ -1566,6 +1609,7 @@ you are actually typing into, which is easier than reading it here.
 | `Semi-bold font weight` | One of the values of “Lyrics weight” |
 | `Show album & year` |  |
 | `Show artist card` |  |
+| `Show frequency bars on the cover while the player is visible.` | The line under “Live audio spectrum”, explaining it |
 | `Show lyrics card` |  |
 | `Show lyrics on the cover` | A value of `On cover tap`: the lyrics take the cover's place, without leaving the player |
 | `Show output device name` |  |
@@ -1591,6 +1635,7 @@ you are actually typing into, which is easier than reading it here.
 | `Background playback uses an adaptive update interval. Only gaps longer than the expected interval are recorded.` | The explanation under `While minimized` on Diagnostics. Native playback status updates use an interval adapted to app state and playback features. Only gaps exceeding the currently expected status-update interval are reported; this is not a fixed 500 ms pulse and a status-update gap does not itself prove that audible playback stopped. |
 | `Counted` | Section header on the Diagnostics screen: things that happened and how many times |
 | `Diagnostics` | The screen's title, and the row in About that opens it |
+| `Drag the overlay to move it. Drawn frames are measured for the focused Android window and can be low while idle.` |  |
 | `Everything asked of the server, most often first. The music itself is not here: the player opens that connection and this never sees it.` | The line under that header, saying what the list covers and what it leaves out |
 | `Interface freezes` |  |
 | `Kept even with measuring off, the last 30.` |  |
@@ -1603,6 +1648,7 @@ you are actually typing into, which is easier than reading it here.
 | `Recent problems` |  |
 | `Requests` | Section header on the Diagnostics screen: how many times each server endpoint was asked, and how big the answers were |
 | `Share report` | Button: hands the numbers over as plain text, to paste into an issue |
+| `Show frame rate overlay` |  |
 | `Start over` | Button: clears the measurements and starts counting again. Not "start playback" |
 | `State` | Section header on the Diagnostics screen: what the app is doing at this moment, as opposed to the timings above it |
 | `Time spent` |  |
@@ -1755,13 +1801,16 @@ you are actually typing into, which is easier than reading it here.
 | String | What it is |
 | --- | --- |
 | `Active` |  |
+| `Adjusts app text on top of your device text size.` | The line under “Text size”, explaining it |
 | `Couldn't load the font` |  |
 | `default` | Lower case on purpose: it goes in brackets after the system font label, `System font (default)` |
+| `Default` | Sorting pill: what you get when nothing is sorted, which is the order the server keeps its songs in. Not alphabetical, and not Resonus deciding. On a playlist it is the order the list came in, which is the one you made by dragging the songs if it is an ordinary playlist and the one its rules produced if it is a smart one — hence a word that is true of both rather than "custom" or "pre-defined" |
 | `Load a .ttf or .otf file` |  |
 | `Loaded` |  |
 | `Make sure the file is a valid .ttf or .otf font.` |  |
 | `Remove custom font` |  |
 | `System font` | Font picker option that uses the device's default typeface and text weight settings |
+| `Text size` |  |
 
 ## Settings › Glass
 
@@ -1982,6 +2031,7 @@ you are actually typing into, which is easier than reading it here.
 | `Keep at least one folder` | Refusing to remove the last folder of a local profile, which would leave it with no music |
 | `Keep at least one library on` | Toast: at least one of the server's libraries has to stay ticked |
 | `Last checked` |  |
+| `Last scan` |  |
 | `Libraries` | Section header over the server's libraries, when it has more than one |
 | `Library updated` | Toast after the phone finished going through its own files |
 | `Local music` | Music stored on the phone itself |
@@ -2023,7 +2073,6 @@ you are actually typing into, which is easier than reading it here.
 | `All recorded listening` |  |
 | `All time` |  |
 | `All-time most played` |  |
-| `Audiobooks` | Shelf heading: a book read aloud by one narrator, no music |
 | `Average per active day` |  |
 | `By listening time` | One of the values of “Ranking order” |
 | `By play count` |  |
@@ -2050,7 +2099,6 @@ you are actually typing into, which is easier than reading it here.
 | `Loading listening report` |  |
 | `Longest listening streak` |  |
 | `Minutes` |  |
-| `Music` | The name given to the server's folder when it does not have one of its own, browsing by folder |
 | `Music, podcasts and audiobooks are recorded separately from this version. Earlier totals are preserved without guessing their content type.` |  |
 | `Next month` |  |
 | `No items available for this ranking` |  |
@@ -2406,16 +2454,18 @@ you are actually typing into, which is easier than reading it here.
 | --- | --- |
 | `Add address` | The button. `Add server address` is the title of what it opens |
 | `Add server address` | Title of the dialog for adding another address for this account |
-| `Add the address you use from outside next to the one you use at home, so the server works wherever you are.` | The line under “Automatic URL switching”, explaining it |
+| `Add the address you use from outside next to the one you use at home, so the server works wherever you are.` |  |
 | `Address added` | Toast |
 | `Address updated` | Toast |
 | `Automatic URL switching` | Try the addresses and use whichever answers, so leaving the house needs nothing done by hand |
 | `Back online` | The toast shown when the server answers again and the app comes out of offline mode |
+| `Checking…` |  |
 | `Couldn't reach this address with your account.` | Validation message: nothing answered there, or the account was refused |
-| `Current server address` | The one being used right now, of those |
 | `Edit server address` | Title of the same dialog when changing one |
+| `In use` |  |
 | `Local` | An address on the same network (LAN). Nothing to do with the local profile |
 | `Network` |  |
+| `Not responding` |  |
 | `Remote` | An address reachable from outside the home network |
 | `Server addresses` | Section header: a profile can have several addresses for the same account, one at home and one from outside |
 | `This address is already in the list.` | Validation message: that one is already there |
@@ -2554,6 +2604,7 @@ you are actually typing into, which is easier than reading it here.
 | `Play similar songs when the queue ends. Mixes always do.` | The line under “Autoplay”, explaining it |
 | `Playback` |  |
 | `Playback & sound` |  |
+| `Playback assists` |  |
 | `Playing the file costs no data. Choose otherwise if your downloads are smaller copies. Offline, the file is always used.` |  |
 | `Pre-amp` | A gain in decibels applied on top of normalization, for when everything ends up too quiet |
 | `Preload upcoming tracks` |  |
@@ -2571,6 +2622,22 @@ you are actually typing into, which is easier than reading it here.
 | `Warn about battery optimization` |  |
 | `Your server must support it.` |  |
 
+## Settings › Playback assists
+
+| String | What it is |
+| --- | --- |
+| `Couldn’t save playback preferences` |  |
+| `Disliked songs` |  |
+| `Fill missing artwork during playback` |  |
+| `Load playback preferences` |  |
+| `Look up an exact album match and save its cover in this app.` |  |
+| `No disliked songs` |  |
+| `Playback assists` |  |
+| `Show a shortcut to lyric timing tools when the timestamps extend well past the track.` |  |
+| `Skipped in automatic playback. You can still play these songs directly.` | The line under “Suggest checking lyric timing”, explaining it |
+| `Suggest checking lyric timing` |  |
+| `Undo dislike` |  |
+
 ## Settings › Player
 
 | String | What it is |
@@ -2586,11 +2653,13 @@ you are actually typing into, which is easier than reading it here.
 | `Buttons next to play` |  |
 | `Cover color` | The colour taken from the cover art |
 | `Customize player` |  |
+| `Customize player menu` |  |
 | `Elements` | Which player elements to show |
 | `Fit cover art` | Show the whole cover even if it is not square, instead of cropping it to fill |
 | `Floating popup glass` |  |
 | `Go to album` | Leave this sheet and open the album the song is on |
 | `Keep paused when skipping` |  |
+| `Live audio spectrum` |  |
 | `Mini player` |  |
 | `Mini player blur` |  |
 | `No` | A setting value meaning none or zero, not the answer to a question: no crossfade, no seek buttons |
@@ -2616,6 +2685,7 @@ you are actually typing into, which is easier than reading it here.
 | `Scroll long titles` | A title too long to fit slides sideways, over and over, instead of being cut off |
 | `Show album & year` |  |
 | `Show artist card` |  |
+| `Show frequency bars on the cover while the player is visible.` | The line under “Live audio spectrum”, explaining it |
 | `Show lyrics on the cover` | A value of `On cover tap`: the lyrics take the cover's place, without leaving the player |
 | `Show output device name` |  |
 | `Show previous tracks` | Whether the queue keeps the songs already played, dimmed, above the current one |
@@ -2635,6 +2705,16 @@ you are actually typing into, which is easier than reading it here.
 | `Bottom row` |  |
 | `Grouped in the middle` | One of the values of “Arrangement” |
 | `Spread across the width` | One of the values of “Arrangement” |
+
+## Settings › Player menu
+
+| String | What it is |
+| --- | --- |
+| `Couldn't save changes` |  |
+| `Customize player menu` |  |
+| `Dislike song` |  |
+| `Media type` |  |
+| `Shuffle and repeat` |  |
 
 ## Settings › Playlist exchange
 
@@ -2820,6 +2900,8 @@ you are actually typing into, which is easier than reading it here.
 | `Favor rarely played songs` |  |
 | `Listening counts combine this profile’s local history with the counts provided by your music server. Artist weighting uses the songs being shuffled.` |  |
 | `Shuffle preferences` |  |
+| `Smart shuffle` |  |
+| `Smart shuffle spreads out songs from the same artist or album and gives less priority to recently played or skipped songs.` |  |
 
 ## Settings › Shuffle links
 
@@ -2898,6 +2980,7 @@ you are actually typing into, which is easier than reading it here.
 | `Last 365 days` |  |
 | `Last 7 days` |  |
 | `Last 90 days` |  |
+| `Locate current song` |  |
 | `Matches` |  |
 | `Matching songs: {n}` |  |
 | `Minimum rating` |  |
@@ -2933,6 +3016,8 @@ you are actually typing into, which is easier than reading it here.
 | String | What it is |
 | --- | --- |
 | `Album and artist details` |  |
+| `Default` | Sorting pill: what you get when nothing is sorted, which is the order the server keeps its songs in. Not alphabetical, and not Resonus deciding. On a playlist it is the order the list came in, which is the one you made by dragging the songs if it is an ordinary playlist and the one its rules produced if it is a smart one — hence a word that is true of both rather than "custom" or "pre-defined" |
+| `List density` |  |
 | `Show artist photo` | Whether the artist's photo shows at the top of their screen |
 | `Show artwork` | Whether song rows carry the album's little picture |
 | `Show description` | A setting: whether playlist and album descriptions are drawn under their names on their screens |
@@ -2943,6 +3028,7 @@ you are actually typing into, which is easier than reading it here.
 | `Show song duration` | Whether a song row says how long the song is |
 | `Song information` | The menu action and the sheet's title: what is known about the track |
 | `Song lists` | The setting for how song lists look |
+| `Spacious` |  |
 
 ## Settings › Theme
 
@@ -3030,6 +3116,26 @@ you are actually typing into, which is easier than reading it here.
 | `These display corrections stay on this device. Song IDs, audio files, server tags and download identities stay unchanged.` |  |
 | `Use whole non-negative numbers for year, track and disc.` |  |
 
+## Transition editor
+
+| String | What it is |
+| --- | --- |
+| `Couldn’t save playback preferences` |  |
+| `Crossfade` | One song fading into the next |
+| `Fade duration` |  |
+| `Jump to four seconds before the transition in the current queue.` |  |
+| `Play two local or downloaded songs to edit their transition` |  |
+| `Preview transition` |  |
+| `Remove transition` |  |
+| `Save transition` |  |
+| `Song pair` |  |
+| `Start fading out at` |  |
+| `Start the next song at` |  |
+| `This transition is unavailable in the current queue` |  |
+| `Track transition` |  |
+| `Transition removed` |  |
+| `Transition saved` |  |
+
 ## Widget listening
 
 | String | What it is |
@@ -3058,6 +3164,7 @@ you are actually typing into, which is easier than reading it here.
 | `{songs} need about {size}, but only {free} is free. The download may stop partway.` | The same line when the phone is nearly full |
 | `{songs} will be saved to this device (about {size}).` | The same line when the size is known. `{size}` is like "340 MB" |
 | `{songs} will be saved to this device.` | The line under that title. `{songs}` is already worded and inflected, "12 songs" |
+| `{time} left` |  |
 | `A CUE import or cleanup is in progress. Try again when it finishes.` |  |
 | `A metadata task is already running` |  |
 | `A metadata task is already starting` |  |
@@ -3073,6 +3180,7 @@ you are actually typing into, which is easier than reading it here.
 | `Albums` | A heading over a list of them, never a count |
 | `All` |  |
 | `All episodes marked as played.` |  |
+| `All songs in this shuffle are disliked` |  |
 | `Alphabetical` | Sort option: the order of a list |
 | `Artist` | In search results, the little word under a result saying what kind of thing it is |
 | `Artists` | A heading over a list of them, never a count |
@@ -3080,6 +3188,7 @@ you are actually typing into, which is easier than reading it here.
 | `Ascending` | Sort option: the order of a list |
 | `Audio quality, equalizer and playback behavior` |  |
 | `Audio, artwork, catalog and automatic cleanup` |  |
+| `Audiobooks` | Shelf heading: a book read aloud by one narrator, no music |
 | `Audiobooks & chapters` |  |
 | `Back` | Screen reader label for the back arrow. A direction, not a verb |
 | `Back up your personal data, move music and recover changes in one place.` |  |
@@ -3113,6 +3222,7 @@ you are actually typing into, which is easier than reading it here.
 | `Couldn't load podcast settings.` |  |
 | `Couldn't load songs.` | Error on the screen, with a Retry button |
 | `Couldn't play the song` | Toast: the app could not start it at all |
+| `Couldn't save playback settings.` |  |
 | `Couldn't save podcast settings.` |  |
 | `Cover art` | Three places, one word: a section header in Settings › Player, a line of the storage bar in Settings › Downloads, and what the screen reader calls the picture in the song information sheet |
 | `Create` | The confirm button of the new-playlist dialog. A verb |
@@ -3121,7 +3231,6 @@ you are actually typing into, which is easier than reading it here.
 | `CUE audio is being cleared. Try again when clearing finishes.` |  |
 | `Custom minutes` |  |
 | `Custom song count` |  |
-| `Default` | Sorting pill: what you get when nothing is sorted, which is the order the server keeps its songs in. Not alphabetical, and not Resonus deciding. On a playlist it is the order the list came in, which is the one you made by dragging the songs if it is an ordinary playlist and the one its rules produced if it is a smart one — hence a word that is true of both rather than "custom" or "pre-defined" |
 | `Delete` | The confirm button of a delete dialog, for a playlist or a radio station |
 | `Delete downloaded episodes` |  |
 | `Delete downloads` | Menu action: delete the downloaded files of everything here |
@@ -3196,6 +3305,7 @@ you are actually typing into, which is easier than reading it here.
 | `Monospace` | A typeface whose characters all have the same width, in Settings › Font |
 | `More` | A "see more" action, and the third button of the selection bar, the one that opens the rest of what it can do |
 | `More options` | Read out by the screen reader for the three-dot button, which is ⋮ on a song row and in the player and ⋯ in a screen's header |
+| `Music` | The name given to the server's folder when it does not have one of its own, browsing by folder |
 | `Network error ({status})` |  |
 | `New playlist` | Row at the top of the playlist picker, and the button on an empty library: make one |
 | `New releases` | Home shelf and album sort: albums by the year they came out, newest first. Not "Recently added", which is when the server got hold of them |
@@ -3223,6 +3333,7 @@ you are actually typing into, which is easier than reading it here.
 | `Play next` | Action: put this song right after the one playing, without clearing the rest |
 | `Play the next episode when this one ends.` |  |
 | `Playback speed` |  |
+| `Played` |  |
 | `Player controls, mini player and lyric display` |  |
 | `Playing next` | The toast that says `Play next` worked. Not the same string, and not a heading |
 | `Playlist changed. Reopen it and try again.` |  |
@@ -3230,7 +3341,7 @@ you are actually typing into, which is easier than reading it here.
 | `Playlists` | A section on Home and in the library, and a folder in the car |
 | `Playlists, favorites, ratings and personal data` |  |
 | `Podcast settings` |  |
-| `Podcasts` |  |
+| `Podcasts` | One of the values of “Media type” |
 | `Podcasts & long audio` |  |
 | `Podcasts, audiobooks, bookmarks and chapters` |  |
 | `Previous` | Player control: the previous track (accessibility label) |

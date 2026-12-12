@@ -137,6 +137,7 @@ export async function closeMirrorFor(profile: string): Promise<void> {
   // Whatever was held parsed for it goes with the handle: the files are about
   // to, and answering out of memory afterwards would be answering for a
   // library that is no longer there.
+  cacheRevision++;
   for (const key of [...parsed.keys()]) if (key.startsWith(`${profile}|`)) parsed.delete(key);
   if (idsCache?.profile === profile) idsCache = null;
   const handle = open.get(profile);
@@ -296,13 +297,18 @@ async function putEntry(
   id: string,
   value: unknown,
   songs?: Song[],
-): Promise<void> {
+): Promise<boolean> {
   const s = summarize(kind, value, songs);
-  await db.runAsync(
-    `INSERT OR REPLACE INTO entries (kind, id, data, changed, starred, song_ids)
-     VALUES (?, ?, ?, ?, ?, ?)`,
+  const entry = await db.runAsync(
+    `INSERT INTO entries (kind, id, data, changed, starred, song_ids)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(kind, id) DO UPDATE SET data = excluded.data, changed = excluded.changed,
+       starred = excluded.starred, song_ids = excluded.song_ids
+     WHERE entries.data IS NOT excluded.data OR entries.changed IS NOT excluded.changed
+       OR entries.starred IS NOT excluded.starred OR entries.song_ids IS NOT excluded.song_ids`,
     [kind, id, JSON.stringify(value), s.changed, s.starred, s.songIds],
   );
+  if (entry.changes === 0) return false;
   // Every song that goes past leaves its metadata behind, which is what makes
   // resolving one by id a lookup instead of a walk through every tracklist.
   //
@@ -318,8 +324,10 @@ async function putEntry(
     for (const s of part) {
       params.push(s.id, JSON.stringify(s));
     }
-    await db.runAsync(`INSERT OR REPLACE INTO songs (id, data) VALUES ${rows}`, params);
+    await db.runAsync(`INSERT INTO songs (id, data) VALUES ${rows}
+      ON CONFLICT(id) DO UPDATE SET data = excluded.data WHERE songs.data IS NOT excluded.data`, params);
   }
+  return true;
 }
 
 export async function saveEntry(
@@ -335,12 +343,11 @@ export async function saveEntry(
   // timing the wait as well turned five albums arriving together into one that
   // took seven hundred milliseconds, which was the queue and not the work. What
   // this measures is the transaction.
-  forgetEntry(profile, kind, id);
-  await serialized(() =>
-    timed(`mirror ${kind}`, () =>
-      db.withTransactionAsync(() => putEntry(db, kind, id, value, songs)),
-    ),
-  );
+  await serialized(() => timed(`mirror ${kind}`, async () => {
+    let changed = false;
+    await db.withTransactionAsync(async () => { changed = await putEntry(db, kind, id, value, songs); });
+    if (changed) forgetEntry(profile, kind, id);
+  }));
 }
 
 export async function dropEntry(
@@ -350,10 +357,10 @@ export async function dropEntry(
   id: string,
 ): Promise<void> {
   const db = await mirrorDb(dir, profile);
-  forgetEntry(profile, kind, id);
-  await serialized(() =>
-    db.runAsync('DELETE FROM entries WHERE kind = ? AND id = ?', [kind, id]),
-  );
+  await serialized(async () => {
+    const result = await db.runAsync('DELETE FROM entries WHERE kind = ? AND id = ?', [kind, id]);
+    if (result.changes > 0) forgetEntry(profile, kind, id);
+  });
 }
 
 /**
@@ -491,6 +498,7 @@ export async function dropCovers(dir: string, profile: string): Promise<void> {
  * back a short array per playlist.
  */
 let idsCache: { profile: string; map: Map<string, string[]> } | null = null;
+let cacheRevision = 0;
 
 export async function playlistSongIds(
   dir: string,
@@ -501,6 +509,7 @@ export async function playlistSongIds(
   // fifty playlists and thousands of songs in them it was measured at nearly
   // three seconds, and Home and the Library ask for it on every refresh.
   if (idsCache?.profile === profile) return idsCache.map;
+  const revision = cacheRevision;
   const db = await mirrorDb(dir, profile);
   const rows = await timed('mirror read ids', () =>
     db.getAllAsync<{ id: string; ids: string | null }>(
@@ -518,7 +527,7 @@ export async function playlistSongIds(
       out.set(r.id, []);
     }
   }
-  idsCache = { profile, map: out };
+  if (revision === cacheRevision) idsCache = { profile, map: out };
   return out;
 }
 
@@ -542,6 +551,7 @@ function entryKey(profile: string, kind: Kind, id: string): string {
 
 /** Drops what a write has just made wrong. */
 function forgetEntry(profile: string, kind: Kind, id: string): void {
+  cacheRevision++;
   parsed.delete(entryKey(profile, kind, id));
   // A tracklist that changed changes the ids drawn from all of them.
   if (kind === 'playlist' || kind === 'playlists') idsCache = null;
@@ -555,6 +565,7 @@ async function getEntry<T>(
 ): Promise<T | undefined> {
   const key = entryKey(profile, kind, id);
   if (LISTS.includes(kind) && parsed.has(key)) return parsed.get(key) as T;
+  const revision = cacheRevision;
   const db = await mirrorDb(dir, profile);
   // Timed like the writes: reading one is a row and a `JSON.parse` of whatever
   // is in it, and a playlist of a thousand songs is not a small one.
@@ -565,7 +576,7 @@ async function getEntry<T>(
     ]),
   );
   const value = row ? (JSON.parse(row.data) as T) : undefined;
-  if (LISTS.includes(kind) && value !== undefined) parsed.set(key, value);
+  if (LISTS.includes(kind) && value !== undefined && revision === cacheRevision) parsed.set(key, value);
   return value;
 }
 
@@ -725,29 +736,6 @@ export async function albumIds(dir: string, profile: string): Promise<Set<string
 
 /** Which of these playlists are already stored, and with which `changed`, so
  *  the prefetch can ask only for what moved. */
-/**
- * What is already stored for this entry, as the two things worth comparing
- * before writing it again: the version the server gave it, and the ids of the
- * songs in it.
- *
- * Writing a playlist means inserting every one of its songs, and a playlist of
- * a thousand songs was measured at a second and a half of that. Opening one
- * did it every time, whether or not anything about it had changed.
- */
-export async function entrySummary(
-  dir: string,
-  profile: string,
-  kind: Kind,
-  id: string,
-): Promise<{ changed: string | null; songIds: string | null } | undefined> {
-  const db = await mirrorDb(dir, profile);
-  const row = await db.getFirstAsync<{ changed: string | null; song_ids: string | null }>(
-    'SELECT changed, song_ids FROM entries WHERE kind = ? AND id = ?',
-    [kind, id],
-  );
-  return row ? { changed: row.changed, songIds: row.song_ids } : undefined;
-}
-
 export async function playlistVersions(
   dir: string,
   profile: string,

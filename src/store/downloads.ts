@@ -2,15 +2,13 @@
  * Offline downloads (server → device).
  *
  * Files go to the app's private storage
- * (`documentDirectory/downloads/<server hash>/`) and alongside them a JSON
- * catalog is saved with metadata already known from the server (title, artist,
- * album, ids, cover) — without re-scanning ID3 tags. The local profile merges
- * this catalog with the scan of the chosen source (`localQueries.ensureCatalog`).
- * Since MediaStore and SAF don't see the private directory, the merge never
- * produces duplicates.
+ * (`documentDirectory/downloads/<server hash>/`) together with metadata
+ * already known from the server (title, artist, album, ids, cover). The server
+ * account can use its catalog offline. Local profiles read their selected
+ * device or folder source independently.
  *
  * Ids are kept as-is from the server (song and album), which enables the ↓ badge
- * on any profile and, in the future, deferred scrobbling or re-download at
+ * on their own profile and, in the future, deferred scrobbling or re-download at
  * another quality. The artist id is normalized to the local key (`normKey(name)`)
  * so artists merge with those from scanning.
  */
@@ -1386,6 +1384,10 @@ export const useDownloads = create<DownloadsState>((set, get) => {
     },
   });
   useAuthStore.subscribe((state, previous) => {
+    if ((state.auth ? serverDir(state.auth) : null) !== (previous.auth ? serverDir(previous.auth) : null)) {
+      hydrateRun++;
+      set({ files: {}, dlBitRates: {}, hydrated: false });
+    }
     if (state.auth !== previous.auth) removalEpoch++;
     if (state.auth !== previous.auth || state.offline !== previous.offline) {
       protectionEpoch++; void releaseProtection();
@@ -1709,56 +1711,26 @@ export const useDownloads = create<DownloadsState>((set, get) => {
     syncExternal: () => queue.sync(),
 
     hydrate: async () => {
-      // Which run this is. Restoring the session re-runs this while the first
-      // one is still going, and that first one, having no account yet, reads
-      // every profile and so finishes last: it used to land on top of the
-      // right answer and leave the store holding every account's downloads at
-      // once. A later run always wins.
       const run = ++hydrateRun;
-      const files: Record<string, string> = {};
-      const dlBitRates: Record<string, number> = {};
-      // The active profile's catalog, or every one of them while there isn't
-      // one yet (this runs before the session is restored, and runs again once
-      // it is). Reading them all was three files and thirty three seconds on an
-      // install that had been signed in more than once, for songs belonging to
-      // accounts that aren't playing (#50).
       const active = activeServerDir();
-      const dirs = active ? [active] : await serverDirs().catch(() => []);
-      for (const dir of dirs) {
-        try {
-          // Two columns out of the database, not every song parsed out of a file.
-          // Timed because offline this is on the way in: nothing is drawn until
-          // the app knows whether there is anything downloaded, and on a library
-          // of fifteen thousand that wait is the whole of the first screen.
-          Object.assign(files, await timed('downloads hydrate', () => Db.downloadedFiles(dir)));
-        } catch {
-          // A catalog that cannot be read leaves this profile without
-          // downloads, not the app without an answer: `hydrated` is what the
-          // queue waits on before restoring itself.
-        }
+      if (!active) {
+        set({ files: {}, dlBitRates: {}, hydrated: true });
+        return;
       }
-      if (run !== hydrateRun) return;
+      const owns = () => run === hydrateRun && activeServerDir() === active;
+      // Only the active server account can publish a download map. Two
+      // columns let the offline queue restore without opening the full catalog.
+      const files = await timed('downloads hydrate', () => Db.downloadedFiles(active)).catch(() => ({}));
+      if (!owns()) return;
       set({ files, hydrated: true });
       // Not on the way in: it may fetch pictures, though only ever once.
-      if (active) setTimeout(() => void sweepTrackCovers(), 20_000);
+      setTimeout(() => { if (owns()) void sweepTrackCovers(); }, 20_000);
       // The bitrates come after, on their own: nothing on the way in reads
       // them, and digging them out of the rows' JSON is the expensive half of
       // what this used to ask for (see `downloadedBitRates`).
-      void (async () => {
-        for (const dir of dirs) {
-          try {
-            Object.assign(
-              dlBitRates,
-              await timed('downloads bitrates', () => Db.downloadedBitRates(dir)),
-            );
-          } catch {
-            // Same as above: a badge without its number, not an app without
-            // its downloads.
-          }
-        }
-        if (run !== hydrateRun) return;
-        set({ dlBitRates });
-      })();
+      void timed('downloads bitrates', () => Db.downloadedBitRates(active)).then((dlBitRates) => {
+        if (owns()) set({ dlBitRates });
+      }).catch(() => {});
     },
 
     downloadAlbum: async (album, songs) => {
@@ -1844,6 +1816,7 @@ export const useDownloads = create<DownloadsState>((set, get) => {
       // Count unique catalog entries, not the requested size. Capturing the
       // directory now prevents a queued delete from choosing a later account.
       const active = activeServerDir();
+      if (!auth || !active) return 0;
       const known = get().files;
       songIds = [...new Set(songIds)].filter((id) => !!known[id]);
       if (!songIds.length) return 0;
@@ -1873,44 +1846,39 @@ export const useDownloads = create<DownloadsState>((set, get) => {
       // one at the end, once the songs are actually gone, is the real one.
       resetCatalogCache();
       await locked(async () => {
-        // The signed in profile's, or all of them if there isn't one: opening
-        // another account's database has a cost and nothing to find.
         if (auth !== useAuthStore.getState().auth || epoch !== removalEpoch) throw new Error('Download owner changed');
-        const dirs = active ? [active] : await serverDirs();
-        if (auth !== useAuthStore.getState().auth || epoch !== removalEpoch) throw new Error('Download owner changed');
-        for (const dir of dirs) {
-          // The rows go first and tell us what they pointed at, so the files
-          // are deleted knowing the catalog no longer claims to have them.
-          const gone = await Db.removeFromCatalog(dir, songIds);
-          for (const s of gone.songs) {
-            removedEntries.add(s.id);
-            if (!s.localUri) continue;
-            await FileSystem.deleteAsync(s.localUri, { idempotent: true }).catch(() => {});
-            // Also the cached lyrics alongside the file, if any.
-            const lrc = siblingLrcUri(s.localUri);
-            if (lrc) await FileSystem.deleteAsync(lrc, { idempotent: true }).catch(() => {});
-          }
-          // Albums left with nothing: their cover goes too.
-          for (const a of gone.albums) {
-            if (a.coverUri) await FileSystem.deleteAsync(a.coverUri, { idempotent: true }).catch(() => {});
-            for (const [id, uri] of Object.entries(a.trackCovers ?? {})) {
-              forgetCover(id);
-              await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
-            }
-          }
-          // And artists left without a single record, picture and all.
-          for (const a of await Db.dropEmptyArtists(dir)) {
-            if (a.coverUri) await FileSystem.deleteAsync(a.coverUri, { idempotent: true }).catch(() => {});
+        // The rows go first and tell us what they pointed at, so the files
+        // are deleted knowing the catalog no longer claims to have them.
+        const gone = await Db.removeFromCatalog(active, songIds);
+        for (const s of gone.songs) {
+          removedEntries.add(s.id);
+          if (!s.localUri) continue;
+          await FileSystem.deleteAsync(s.localUri, { idempotent: true }).catch(() => {});
+          // Also the cached lyrics alongside the file, if any.
+          const lrc = siblingLrcUri(s.localUri);
+          if (lrc) await FileSystem.deleteAsync(lrc, { idempotent: true }).catch(() => {});
+        }
+        // Albums left with nothing: their cover goes too.
+        for (const a of gone.albums) {
+          if (a.coverUri) await FileSystem.deleteAsync(a.coverUri, { idempotent: true }).catch(() => {});
+          for (const [id, uri] of Object.entries(a.trackCovers ?? {})) {
+            if (epoch === removalEpoch) forgetCover(id);
+            await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
           }
         }
+        // And artists left without a single record, picture and all.
+        for (const a of await Db.dropEmptyArtists(active)) {
+          if (a.coverUri) await FileSystem.deleteAsync(a.coverUri, { idempotent: true }).catch(() => {});
+        }
       });
-      invalidate();
+      if (epoch === removalEpoch) invalidate();
       // Catalog count: filesystem deletion is idempotent, so already missing
       // audio still removes one obsolete offline record, never extra bytes.
       return removedEntries.size;
     },
 
     forgetIfMissing: async (songId) => {
+      const epoch = removalEpoch;
       const uri = get().files[songId];
       if (!uri) return false;
       try {
@@ -1919,6 +1887,7 @@ export const useDownloads = create<DownloadsState>((set, get) => {
       } catch {
         return false;
       }
+      if (epoch !== removalEpoch || get().files[songId] !== uri) return false;
       await get().deleteSongs([songId]);
       return true;
     },

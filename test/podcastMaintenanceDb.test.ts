@@ -1,6 +1,7 @@
 /** Actual isolated SQLite tests for durable retention, never the phone's database. */
 import assert from 'node:assert/strict';
 import * as homeShelfLimits from '../src/lib/homeShelfLimits';
+import * as podcastMedia from '../src/lib/podcastMedia';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
@@ -35,14 +36,14 @@ function harness(legacy = false) {
     'expo-file-system/legacy': { documentDirectory: 'file:///sandbox/', makeDirectoryAsync: async () => {}, deleteAsync: async () => {},
       getInfoAsync: async (uri: string) => ({ exists: handles.has(uri.replace(/^file:\/\//, '').replace(/podcasts\.db$/, '')), isDirectory: false }),
     },
-    '@/lib/localLibrary': { hashKey: (value: string) => value }, './homeShelfLimits': homeShelfLimits, './podcastMedia': {}, '@/api/netGate': {},
+    '@/lib/localLibrary': { hashKey: (value: string) => value }, './homeShelfLimits': homeShelfLimits, './podcastMedia': podcastMedia, '@/api/netGate': {},
     'expo-sqlite': { openDatabaseAsync: async (_name: string, _options: unknown, path: string) => {
       const db = raw(path.split('/').filter(Boolean).at(-1));
       return { execAsync: async (sql: string) => db.exec(sql),
         runAsync: async (sql: string, ...values: unknown[]) => {
           const result = db.prepare(sql).run(...args(values));
           if (gate?.matches(sql)) { const work = gate.run; gate = undefined; await work(); }
-          return result;
+          return { changes: result.changes, lastInsertRowId: Number(result.lastInsertRowid) };
         },
         getFirstAsync: async (sql: string, ...values: unknown[]) => db.prepare(sql).get(...args(values)),
         getAllAsync: async (sql: string, ...values: unknown[]) => db.prepare(sql).all(...args(values)),
@@ -69,6 +70,77 @@ const channel = (id = 'show') => ({ id, title: id, feedUrl: `https://feed.test/$
 const episode = (id = 'show/one', channelId = 'show') => ({ id, channelId, title: id,
   url: `https://audio.test/${id}.mp3`, duration: 300, descriptionHtml: '<p>' + 'episode notes '.repeat(200) + '</p>',
   chapters: [{ startSec: 30, title: 'Offline chapter' }], transcripts: [{ url: 'https://text.test/transcript.vtt', type: 'text/vtt' }] });
+
+test('smart-list rules persist per profile, validate bounds, and roll back ownership changes', async () => {
+  const h = harness(true);
+  const draft = { name: '  Commute  ', channelIds: ['show', 'extra', 'show'], status: 'unplayed',
+    maxDurationSec: 1800, order: 'newest', limit: 20 };
+  try {
+    const saved = await h.Db.savePodcastSmartList('A', draft, () => true);
+    assert.equal(saved.name, 'Commute');
+    assert.deepEqual(plain(saved.channelIds), ['extra', 'show']);
+    assert.deepEqual(plain(await h.Db.listPodcastSmartLists('A')), [plain(saved)]);
+    assert.deepEqual(plain(await h.Db.listPodcastSmartLists('B')), []);
+    assert.equal((await h.Db.addedIds('A')).has('show'), false, 'adding the table does not change the existing subscription state');
+    const legacyProgress: { positionSec: number } | undefined = await h.Db.getEpisodeProgress('A', 'show/old');
+    assert.equal(legacyProgress?.positionSec, 300);
+
+    const changed = await h.Db.savePodcastSmartList('A', { ...draft, name: 'Read later', channelIds: null }, () => true, saved.id);
+    assert.equal(changed.id, saved.id);
+    assert.deepEqual(plain(await h.Db.listPodcastSmartLists('A')), [plain(changed)]);
+    for (const invalid of [{ channelIds: [] }, { limit: 101 }, { maxDurationSec: 59 }, { name: ' ' }, { order: 'constructor' }]) {
+      await assert.rejects(h.Db.savePodcastSmartList('A', { ...draft, ...invalid }, () => true), /Invalid podcast smart list/);
+    }
+    let current = true;
+    h.gate((sql) => sql.startsWith('DELETE FROM podcast_smart_lists'), async () => { current = false; });
+    await assert.rejects(h.Db.deletePodcastSmartList('A', saved.id, () => current), /scope changed/);
+    assert.deepEqual(plain(await h.Db.listPodcastSmartLists('A')), [plain(changed)]);
+    await h.Db.deletePodcastSmartList('A', saved.id, () => true);
+    await assert.rejects(h.Db.savePodcastSmartList('A', draft, () => true, saved.id), /could not be saved/);
+    assert.deepEqual(plain(await h.Db.listPodcastSmartLists('A')), []);
+  } finally { h.close(); }
+});
+
+test('smart lists filter and order inside SQLite before limiting hydrated, playable results', async () => {
+  const h = harness();
+  const draft = { name: 'Short commute', channelIds: ['show'], status: 'unplayed', maxDurationSec: 120, order: 'oldest', limit: 2 };
+  try {
+    await h.Db.saveFeedSnapshot('A', channel(), [
+      { ...episode('played'), publishedAt: 5 },
+      { ...episode('long'), publishedAt: 10 },
+      { ...episode('short-old'), duration: 60, publishedAt: 50 },
+      { ...episode('partial'), publishedAt: 80 },
+      { ...episode('unknown'), duration: undefined, publishedAt: 100 },
+      { ...episode('missing'), duration: 60, publishedAt: 40, url: undefined },
+      { ...episode('download'), duration: 90, publishedAt: 70, url: undefined },
+    ]);
+    await h.Db.saveFeedSnapshot('A', channel('other'), [{ ...episode('outside', 'other'), duration: 55, publishedAt: 200 }]);
+    await h.Db.saveFeedSnapshot('A', channel('preview'), [{ ...episode('preview', 'preview'), duration: 30, publishedAt: 300 }]);
+    await h.Db.addChannel('A', 'show');
+    await h.Db.addChannel('A', 'other');
+    await h.Db.saveEpisodeProgress('A', { id: 'partial', channelId: 'show', positionSec: 15, durationSec: 75 });
+    await h.Db.markManyPlayed('A', [{ id: 'played', channelId: 'show', durationSec: 75 }], () => true);
+    await h.Db.saveDownload('A', episode('download'), 'file:///download.mp3', 20);
+    const read = (changes = {}, offline = false) => h.Db.listPodcastSmartListEpisodes('A', { ...draft, ...changes }, offline);
+    const ids = (result: unknown) => plain(result).map((row: { episode: { id: string } }) => row.episode.id);
+    assert.deepEqual(ids(await read()), ['short-old', 'download']);
+    assert.deepEqual(ids(await h.Db.listPodcastSmartListEpisodes('A', draft, false, { offset: 1, limit: 20 })), ['download'],
+      'Android Auto pagination keeps the rule limit and ordering in SQLite');
+    assert.deepEqual(ids(await h.Db.listPodcastSmartListEpisodes('A', draft, false, { offset: 2, limit: 20 })), []);
+    const partial = (await read({ status: 'progress' }))[0];
+    assert.equal(partial.episode.id, 'partial');
+    assert.equal(partial.durationSec, 75, 'actual playback duration overrides the feed');
+    assert.equal(partial.episode.descriptionHtml, undefined);
+    assert.deepEqual(ids(await read({ status: 'played' })), ['played']);
+    assert.deepEqual(ids(await read({ order: 'shortest', limit: 5, maxDurationSec: null, channelIds: null })),
+      ['outside', 'short-old', 'partial', 'download', 'long']);
+    assert.deepEqual(ids(await read({ order: 'newest', limit: 7, maxDurationSec: null })),
+      ['unknown', 'partial', 'download', 'short-old', 'long']);
+    assert.deepEqual(ids(await read({}, true)), ['download']);
+    await h.Db.removeChannel('A', 'show');
+    assert.deepEqual(ids(await read()), [], 'selected shows do not expand to all subscriptions after unsubscribe');
+  } finally { h.close(); }
+});
 
 test('legacy listening evidence looks up exact episode IDs with only profile-local records', async () => {
   const h = harness();

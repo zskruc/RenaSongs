@@ -26,6 +26,7 @@ import { SyncedLyricsView } from '@/components/LyricsCard';
 import { MarqueeText } from '@/components/MarqueeText';
 import { OutputSheet } from '@/components/OutputSheet';
 import { PlayerAudioQualitySheet } from '@/components/PlayerAudioQualitySheet';
+import { PlayerAudioSpectrum } from '@/components/PlayerAudioSpectrum';
 import { PlayerSystemVolume } from '@/components/PlayerSystemVolume';
 import { SeekBar } from '@/components/SeekBar';
 import { SpeedSheet } from '@/components/SpeedSheet';
@@ -223,7 +224,7 @@ export function AmllPlayerScreen() {
     if (!song || !interactive) return;
     openMenu(song, undefined, {
       lyrics: () => { setLyricsMounted(true); setShowLyrics(true); },
-      playbackModes: true, presentation: 'card', showLyrics: !song.url, queue: true,
+      playbackModes: true, playerMenu: true, presentation: 'card', showLyrics: !song.url, queue: true,
       devices: () => setOutputOpen(true), speed: canSpeed ? () => openSpeed.current() : undefined,
     });
   }, [song, interactive, openMenu, canSpeed]);
@@ -335,6 +336,7 @@ export function AmllPlayerScreen() {
                     <Cover uri={cover} size={layout.largeCover.size} transition={0}
                       contentFit={fitCover ? 'contain' : 'cover'} autoplay={decorativeActive && playing} preferStatic={false}
                       style={{ width: '100%', height: '100%', borderRadius: 0 }} />
+                    <PlayerAudioSpectrum active={decorativeActive && !showLyrics} />
                   </Pressable>
                 </Animated.View>
                 {!horizontal ? (

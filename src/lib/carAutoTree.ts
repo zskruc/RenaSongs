@@ -372,13 +372,15 @@ export async function buildBrowseTree(deep = true): Promise<CarTree> {
     ),
   ];
 
-  // Marked for what it is: the lists, and none of the songs inside them. The
-  // native side lays it over the tree it already has rather than taking it for
-  // the whole library.
-  const podcasts = await buildPodcastCarBase();
-  if (!current()) throw new Error('Car profile changed');
-  Object.assign(tree, podcasts.nodes);
-  if (!deep) return { nodes: tree, partial: true, profile };
+  // Read the local folders at publication time, after any long music prefetch,
+  // so that a late full tree cannot replace a recently edited podcast list.
+  const finish = async (): Promise<CarTree> => {
+    if (!current()) throw new Error('Car profile changed');
+    const podcasts = await buildPodcastCarBase();
+    if (!current()) throw new Error('Car profile changed');
+    return { nodes: { ...tree, ...podcasts.nodes }, profile, ...(!deep ? { partial: true } : {}) };
+  };
+  if (!deep) return finish();
 
   // The songs of each playlist, so they can be browsed and not only played
   // whole. Capped like everything else here: a car that is never plugged in
@@ -407,8 +409,7 @@ export async function buildBrowseTree(deep = true): Promise<CarTree> {
     fillArtist(tree, id, current),
   );
 
-  if (!current()) throw new Error('Car profile changed');
-  return { nodes: tree, profile };
+  return finish();
 }
 
 // ── The songs inside one collection ──────────────────────────────────────────

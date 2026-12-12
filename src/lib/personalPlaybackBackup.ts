@@ -4,6 +4,7 @@ import type { Song, SubsonicAuth } from '@/api/subsonic';
 import { exportPlayHistory, importPlayHistory, clearPlayHistoryProfile, type HistoryEntry } from '@/store/playHistory';
 import { exportLocalPlayCounts, importLocalPlayCounts, clearLocalPlayCountsProfile } from '@/store/playCounts';
 import { exportShufflePreference, importShufflePreference, clearShufflePreferenceProfile } from '@/store/shufflePreferences';
+import { clearPlaybackAdaptationsProfile } from '@/store/playbackAdaptations';
 import { MAX_LOCAL_PLAY_COUNTS, cleanPlayCounts } from './profilePlayCounts';
 import { SHUFFLE_MODES, type ShuffleMode } from './weightedShuffle';
 import { personalOwner } from '@/store/playlistRecovery';
@@ -42,5 +43,5 @@ export async function restorePersonalPlaybackBackup(value: unknown, owner = pers
   await importShufflePreference(backup.shuffleMode, owner.current); owner.check();
 }
 export async function clearPersonalPlaybackProfile(profile: string, auth?: SubsonicAuth): Promise<void> {
-  await Promise.all([clearPlayHistoryProfile(profile, auth), clearLocalPlayCountsProfile(profile), clearShufflePreferenceProfile(profile)]);
+  await Promise.all([clearPlayHistoryProfile(profile, auth), clearLocalPlayCountsProfile(profile), clearShufflePreferenceProfile(profile), clearPlaybackAdaptationsProfile(profile)]);
 }

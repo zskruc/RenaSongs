@@ -23,13 +23,23 @@ import { clearLocalCatalog, folderSetKey } from '@/lib/localLibrary';
 import { deleteProfileData } from '@/lib/profileData';
 import { setOfflineMode } from '@/api/netGate';
 import { clearProfileCache, queryClient } from '@/lib/query';
-import { deleteItem, getItem, setItem } from '@/lib/storage';
+import { deleteItem, getItem, setItem, setItemStrict } from '@/lib/storage';
 
 const ACTIVE_KEY = 'resonus.auth';
 const PROFILES_KEY = 'resonus.profiles';
 const OFFLINE_KEY = 'resonus.offline';
 const OFFLINE_AUTO_KEY = 'resonus.offlineAuto';
 const OFFLINE_SOURCE_KEY = 'resonus.offlineSource';
+
+let rehydrating: Promise<void> | undefined;
+let writingSession: Promise<unknown> = Promise.resolve();
+let sessionIntent = 0;
+
+function writeSession<T>(work: () => Promise<T>): Promise<T> {
+  const write = writingSession.catch(() => {}).then(work);
+  writingSession = write;
+  return write;
+}
 
 /** Where offline mode gets its music from. Several folders, since one profile
  *  can have its music spread over more than one (#158). */
@@ -119,16 +129,20 @@ function offlineLabel(source: OfflineSource): string {
 async function persistActive(
   get: () => AuthState,
   set: (partial: Partial<AuthState>) => void,
+  owner: SubsonicAuth,
   auth: SubsonicAuth,
   patch: (p: ServerProfile) => ServerProfile,
-): Promise<void> {
-  const asProfile: ServerProfile = { ...auth, _type: 'server' };
-  const profiles = get().profiles.map((p) =>
-    p._type === 'server' && same(p, asProfile) ? patch(p) : p,
-  );
-  await setItem(ACTIVE_KEY, JSON.stringify(auth));
-  await setItem(PROFILES_KEY, JSON.stringify(profiles));
-  set({ auth, profiles });
+): Promise<boolean> {
+  return writeSession(async () => {
+    if (get().auth !== owner) return false;
+    const profiles = get().profiles.map((p) =>
+      p._type === 'server' && sameAccount(owner, p) ? patch(p) : p,
+    );
+    await setItem(ACTIVE_KEY, JSON.stringify(auth));
+    await setItem(PROFILES_KEY, JSON.stringify(profiles));
+    set({ auth, profiles });
+    return true;
+  });
 }
 
 interface AuthState {
@@ -218,54 +232,49 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   offlineSource: null,
   hydrating: true,
 
-  hydrate: async () => {
-    try {
-      // Timed because it is the first thing the app waits for and nothing is
-      // drawn until it answers: five reads out of SecureStore, which is the
-      // Android KeyStore decrypting one value at a time.
-      const [rawAuth, rawProfiles, rawOffline, rawAuto, rawSource] = await timed(
-        'boot session',
-        () =>
-          Promise.all([
-            getItem(ACTIVE_KEY),
-            getItem(PROFILES_KEY),
-            getItem(OFFLINE_KEY),
-            getItem(OFFLINE_AUTO_KEY),
-            getItem(OFFLINE_SOURCE_KEY),
-          ]),
-      );
-      const profiles: Profile[] = rawProfiles
-        ? (JSON.parse(rawProfiles) as any[]).map((p: any): Profile => {
-            if (p._type === 'offline') {
-              // A profile whose source cannot be read keeps its place in the
-              // list, reading the phone, rather than disappearing from it.
-              return { ...p, source: migrateSource(p.source) ?? { mode: 'device' } } as OfflineProfile;
-            }
-            // Server profiles (with or without `_type`): ensure `urls`.
-            return { ...withUrls(p), _type: 'server' } as ServerProfile;
-          })
-        : [];
-      const activeAuth = rawAuth ? (JSON.parse(rawAuth) as SubsonicAuth) : null;
-      set({
-        auth: activeAuth ? withUrls(activeAuth) : null,
-        profiles,
-        offline: rawOffline === '1',
-        autoOffline: rawAuto === '1',
-        offlineSource: rawSource ? migrateSource(JSON.parse(rawSource)) : null,
-      });
-    } catch {
-      // If something fails, login will be required again.
-    } finally {
-      // Whatever the mode turned out to be, this is where it stops being
-      // unknown. The gate starts closed (see `api/netGate`), so saying so is
-      // what opens it, and a subscription would not: it only fires on a change,
-      // and reading back "online" from disk is not one.
-      setOfflineMode(get().offline, get().autoOffline);
-      set({ hydrating: false });
-    }
+  hydrate: () => {
+    if (!get().hydrating) return Promise.resolve();
+    if (rehydrating) return rehydrating;
+    rehydrating = writeSession(async () => {
+      try {
+        const [rawAuth, rawProfiles, rawOffline, rawAuto, rawSource] = await timed('boot session', () => Promise.all([
+          getItem(ACTIVE_KEY), getItem(PROFILES_KEY), getItem(OFFLINE_KEY), getItem(OFFLINE_AUTO_KEY), getItem(OFFLINE_SOURCE_KEY),
+        ]));
+        const profiles: Profile[] = rawProfiles
+          ? (JSON.parse(rawProfiles) as Profile[]).map((profile) => profile._type === 'offline'
+              ? { ...profile, source: migrateSource(profile.source) ?? { mode: 'device' } }
+              : { ...withUrls(profile), _type: 'server' })
+          : [];
+        const offlineSource = rawSource ? migrateSource(JSON.parse(rawSource)) : null;
+        const mostRecent = profiles[0];
+        // Older builds wrote a complete local selection but left the previous
+        // server session in ACTIVE_KEY. Server-offline keeps its server profile
+        // at the head instead, even when a local source is saved on the device.
+        const staleServerSession = !!rawAuth && rawOffline === '1' && rawAuto !== '1'
+          && !!offlineSource && mostRecent?._type === 'offline' && sameSource(mostRecent.source, offlineSource);
+        const activeAuth = rawAuth && !staleServerSession ? (JSON.parse(rawAuth) as SubsonicAuth) : null;
+        if (staleServerSession) await deleteItem(ACTIVE_KEY);
+        set({
+          auth: activeAuth ? withUrls(activeAuth) : null,
+          profiles,
+          offline: rawOffline === '1',
+          autoOffline: activeAuth !== null && rawOffline === '1' && rawAuto === '1',
+          offlineSource: activeAuth ? null : offlineSource,
+        });
+      } catch {
+        // If something fails, login will be required again.
+      } finally {
+        // The request gate starts closed, including when the read restores the
+        // default online state and the subscription has no change to observe.
+        setOfflineMode(get().offline, get().autoOffline);
+        set({ hydrating: false });
+      }
+    });
+    return rehydrating;
   },
 
   login: async (serverUrl, username, password, serverType, plainAuth, withApiKey) => {
+    const intent = ++sessionIntent;
     const base = await makeAuth(serverUrl, username, password, serverType, plainAuth, withApiKey);
     const auth: ServerProfile = {
       ...base,
@@ -287,19 +296,20 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
     await ping(auth);
     // The just-used profile goes first (last-used ordering).
-    const profiles = [auth, ...get().profiles.filter((p) => !same(p, auth))];
-    await setItem(ACTIVE_KEY, JSON.stringify(auth));
-    await setItem(PROFILES_KEY, JSON.stringify(profiles));
-    await deleteItem(OFFLINE_KEY);
-    await deleteItem(OFFLINE_AUTO_KEY);
-    // Emptied in the same breath as the session changes, with nothing awaited
-    // in between. What is cached was answered by whoever was signed in before,
-    // and the query keys do not carry the account: leave the two apart and the
-    // screens render the previous profile's playlists and albums under the new
-    // one until the clearing gets its turn, which used to be a whole outbox
-    // flush later.
-    clearProfileCache();
-    set({ auth, profiles, offline: false, autoOffline: false });
+    const signedIn = await writeSession(async () => {
+      if (intent !== sessionIntent) return false;
+      const profiles = [auth, ...get().profiles.filter((p) => !same(p, auth))];
+      await setItemStrict(ACTIVE_KEY, JSON.stringify(auth));
+      await setItemStrict(PROFILES_KEY, JSON.stringify(profiles));
+      await deleteItem(OFFLINE_KEY);
+      await deleteItem(OFFLINE_AUTO_KEY);
+      await deleteItem(OFFLINE_SOURCE_KEY);
+      // Clear answers from the old profile in the same turn as publishing the new one.
+      clearProfileCache();
+      set({ auth, profiles, offline: false, autoOffline: false, offlineSource: null });
+      return true;
+    });
+    if (!signedIn || get().auth !== auth) return;
     // Uploads to the server whatever was pending in this profile's outbox
     // (e.g. changes made offline before signing out). Best-effort.
     try {
@@ -311,53 +321,60 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   switchProfile: async (profile) => {
+    const intent = ++sessionIntent;
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     await require('./player').usePlayerStore.getState().reset(true);
     // The recents are not wiped on the way out any more: they are the leaving
     // profile's and they are filed under its own key, so it finds them again
     // when it comes back (see `store/lastPlayed`).
-    // Moves the chosen profile to the front (last-used ordering).
-    const reordered = [profile, ...get().profiles.filter((p) => !same(p, profile))];
+    const reordered = () => [profile, ...get().profiles.filter((p) => !same(p, profile))];
     if (profile._type === 'offline') {
-      await setItem(OFFLINE_KEY, '1');
-      await deleteItem(OFFLINE_AUTO_KEY);
-      await setItem(OFFLINE_SOURCE_KEY, JSON.stringify(profile.source));
-      await setItem(PROFILES_KEY, JSON.stringify(reordered));
-      clearProfileCache();
-      set({
-        auth: null,
-        offline: true,
-        autoOffline: false,
-        offlineSource: profile.source,
-        profiles: reordered,
+      await writeSession(async () => {
+        if (intent !== sessionIntent) return;
+        const profiles = reordered();
+        await setItemStrict(OFFLINE_SOURCE_KEY, JSON.stringify(profile.source));
+        await deleteItem(OFFLINE_AUTO_KEY);
+        await setItemStrict(OFFLINE_KEY, '1');
+        await setItemStrict(PROFILES_KEY, JSON.stringify(profiles));
+        // The saved server profiles stay in PROFILES_KEY so switching back
+        // reopens their own downloads, credentials and playback preferences.
+        await deleteItem(ACTIVE_KEY);
+        clearLocalCatalog();
+        clearProfileCache();
+        set({ auth: null, offline: true, autoOffline: false, offlineSource: profile.source, profiles });
       });
       return 'offline';
     }
+    let automatic = false;
     try {
       await ping(profile);
     } catch (e) {
+      if (intent !== sessionIntent) return get().offline ? 'offline' : 'online';
       // No network (not an account rejection): instead of leaving them locked
       // out, enter that account's offline mode —keeping `auth`— to play
       // downloads. `autoOffline` makes it auto-reconnect when the network returns.
-      if (e instanceof SubsonicRequestError && e.network) {
-        await setItem(ACTIVE_KEY, JSON.stringify(profile));
-        await setItem(PROFILES_KEY, JSON.stringify(reordered));
-        await setItem(OFFLINE_KEY, '1');
-        await setItem(OFFLINE_AUTO_KEY, '1');
-        clearProfileCache();
-        set({ auth: profile, profiles: reordered, offline: true, autoOffline: true });
-        return 'offline';
-      }
-      throw e;
+      if (!(e instanceof SubsonicRequestError && e.network)) throw e;
+      automatic = true;
     }
-    await setItem(ACTIVE_KEY, JSON.stringify(profile));
-    await setItem(PROFILES_KEY, JSON.stringify(reordered));
-    await deleteItem(OFFLINE_KEY);
-    await deleteItem(OFFLINE_AUTO_KEY);
-    // Together and with nothing awaited between them, for the reason `login`
-    // gives: what is cached belongs to the profile being left.
-    clearProfileCache();
-    set({ auth: profile, profiles: reordered, offline: false, autoOffline: false });
+    const switched = await writeSession(async () => {
+      if (intent !== sessionIntent) return false;
+      const profiles = reordered();
+      await setItemStrict(ACTIVE_KEY, JSON.stringify(profile));
+      await setItemStrict(PROFILES_KEY, JSON.stringify(profiles));
+      await deleteItem(OFFLINE_SOURCE_KEY);
+      if (automatic) {
+        await setItemStrict(OFFLINE_KEY, '1');
+        await setItemStrict(OFFLINE_AUTO_KEY, '1');
+      } else {
+        await deleteItem(OFFLINE_KEY);
+        await deleteItem(OFFLINE_AUTO_KEY);
+      }
+      clearProfileCache();
+      set({ auth: profile, profiles, offline: automatic, autoOffline: automatic, offlineSource: null });
+      return true;
+    });
+    if (!switched || get().auth !== profile) return get().offline ? 'offline' : 'online';
+    if (automatic) return 'offline';
     // Uploads to the server whatever was pending in this profile's outbox.
     try {
       // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -388,7 +405,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const urls = current.urls ?? [current.serverUrl];
     if (!urls.includes(url)) return; // not a candidate URL for this profile
     const auth: SubsonicAuth = { ...current, serverUrl: url };
-    await persistActive(get, set, auth, (p) => ({ ...p, serverUrl: url }));
+    if (!await persistActive(get, set, current, auth, (p) => ({ ...p, serverUrl: url }))) return;
     // Refreshes the library against the new URL. It's the same account, so we
     // don't clear the cache like when switching profiles (that would flicker); we
     // just mark everything stale so visible data is re-fetched from the active
@@ -415,8 +432,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // We do NOT touch `autoUrl`: automatic switching is turned on manually by
     // the user if they want it (adding a URL should not activate anything).
     const auth: SubsonicAuth = { ...current, urls: next };
-    await persistActive(get, set, auth, (p) => ({ ...p, urls: next }));
-    return 'ok';
+    const saved = await persistActive(get, set, current, auth, (p) => ({ ...p, urls: next }));
+    return saved ? 'ok' : 'unreachable';
   },
 
   editServerUrl: async (url, next) => {
@@ -439,7 +456,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // already had.
     const scopeUrl = primaryUrl(current);
     const auth: SubsonicAuth = { ...current, urls: nextUrls, serverUrl, scopeUrl };
-    await persistActive(get, set, auth, (p) => ({ ...p, urls: nextUrls, serverUrl, scopeUrl }));
+    if (!await persistActive(get, set, current, auth, (p) => ({ ...p, urls: nextUrls, serverUrl, scopeUrl }))) return 'unreachable';
     if (wasActive) {
       void queryClient.invalidateQueries();
       // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -460,7 +477,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // or not the address it came from is still in the list.
     const scopeUrl = primaryUrl(current);
     const auth: SubsonicAuth = { ...current, urls, serverUrl, scopeUrl };
-    await persistActive(get, set, auth, (p) => ({ ...p, urls, serverUrl, scopeUrl }));
+    if (!await persistActive(get, set, current, auth, (p) => ({ ...p, urls, serverUrl, scopeUrl }))) return;
     if (wasActive) {
       void queryClient.invalidateQueries();
       // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -472,25 +489,26 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const current = get().auth;
     if (!current) return;
     const auth: SubsonicAuth = { ...current, autoUrl: value };
-    await persistActive(get, set, auth, (p) => ({ ...p, autoUrl: value }));
+    await persistActive(get, set, current, auth, (p) => ({ ...p, autoUrl: value }));
   },
 
   saveNativePassword: async (password) => {
     const current = get().auth;
     if (!current) return;
     const auth: ServerProfile = { ...current, ndPassword: password, _type: 'server' };
-    const profiles = get().profiles.map((p) =>
-      same(p, auth) ? auth : p,
-    );
-    await setItem(ACTIVE_KEY, JSON.stringify(auth));
-    await setItem(PROFILES_KEY, JSON.stringify(profiles));
-    set({ auth, profiles });
+    await persistActive(get, set, current, auth, () => auth);
   },
 
   enterOffline: async () => {
-    await setItem(OFFLINE_KEY, '1');
-    queryClient.clear();
-    set({ offline: true });
+    const intent = ++sessionIntent;
+    await writeSession(async () => {
+      if (get().auth || intent !== sessionIntent) return;
+      await setItemStrict(OFFLINE_KEY, '1');
+      await deleteItem(OFFLINE_AUTO_KEY);
+      await deleteItem(ACTIVE_KEY);
+      clearProfileCache();
+      set({ offline: true, autoOffline: false });
+    });
   },
 
   goOffline: async (auto) => {
@@ -505,7 +523,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // Sends to server (scrobble, now-playing) are gated by `offline` in the
     // player. Clearing the cache makes views recalculate against the local
     // catalog.
-    if (get().offline) return;
+    const owner = get().auth;
+    if (!owner || get().offline) return;
     // Before clearing cache: the two lists as last seen, and everything still
     // queued, written down. Waited for, unlike before: what browsing writes is
     // queued now, and going offline is exactly the moment none of it may still
@@ -516,15 +535,19 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     } catch {
       // Does not block the offline transition.
     }
-    await setItem(OFFLINE_KEY, '1');
-    if (auto) await setItem(OFFLINE_AUTO_KEY, '1');
-    else await deleteItem(OFFLINE_AUTO_KEY);
+    const changed = await writeSession(async () => {
+      if (get().auth !== owner || get().offline) return false;
+      await setItemStrict(OFFLINE_KEY, '1');
+      if (auto) await setItemStrict(OFFLINE_AUTO_KEY, '1');
+      else await deleteItem(OFFLINE_AUTO_KEY);
+      set({ offline: true, autoOffline: auto });
+      return true;
+    });
     // Flip first so the refetch already reads offline mode, then invalidate
     // (not `clear()`): views recalculate against the mirror, but inactive
     // cache is preserved so navigating back to a screen is instant. Clearing
     // all cache forced a massive simultaneous refetch on every transition.
-    set({ offline: true, autoOffline: auto });
-    void queryClient.invalidateQueries();
+    if (changed) void queryClient.invalidateQueries();
   },
 
   goOnline: async () => {
@@ -533,15 +556,20 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // touched; views recalculate against the server when cache is cleared.
     const current = get().auth;
     if (!get().offline || !current) return;
-    await deleteItem(OFFLINE_KEY);
-    await deleteItem(OFFLINE_AUTO_KEY);
     // See goOffline: selective invalidation instead of `clear()`, to avoid
     // discarding all cache and refetching everything at once on reconnect.
     // The mode changes BEFORE the outbox is flushed: offline mode now refuses
     // requests under the API layer (see `api/netGate`), and what the flush is
     // for is precisely to make them. Coming back online is already decided by
     // the time we are here, so nothing is lost by saying so first.
-    set({ offline: false, autoOffline: false });
+    const changed = await writeSession(async () => {
+      if (get().auth !== current || !get().offline) return false;
+      await deleteItem(OFFLINE_KEY);
+      await deleteItem(OFFLINE_AUTO_KEY);
+      set({ offline: false, autoOffline: false });
+      return true;
+    });
+    if (!changed) return;
     // Best-effort; failed items are kept for the next reconnection.
     try {
       // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -552,7 +580,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     void queryClient.invalidateQueries();
   },
 
-  setOfflineSource: async (source) => {
+  setOfflineSource: (source) => writeSession(async () => {
+    if (get().auth) return;
     if (source) {
       await setItem(OFFLINE_SOURCE_KEY, JSON.stringify(source));
       const name = offlineLabel(source);
@@ -597,10 +626,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       queryClient.removeQueries({ queryKey: ['starred'] });
       set({ offlineSource: source });
     }
-  },
+  }),
 
-  setOfflineFolders: async (uris) => {
-    if (uris.length === 0) return;
+  setOfflineFolders: (uris) => writeSession(async () => {
+    if (uris.length === 0 || get().auth) return;
     const prev = get().offlineSource;
     const source: OfflineSource = { mode: 'folder', uris };
     await setItem(OFFLINE_SOURCE_KEY, JSON.stringify(source));
@@ -624,18 +653,22 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     queryClient.removeQueries({ queryKey: ['localSongs'] });
     set({ offlineSource: source, profiles });
     void queryClient.invalidateQueries();
-  },
+  }),
 
   logout: async () => {
+    const intent = ++sessionIntent;
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     await require('./player').usePlayerStore.getState().reset(true);
-    await deleteItem(ACTIVE_KEY);
-    await deleteItem(OFFLINE_KEY);
-    await deleteItem(OFFLINE_AUTO_KEY);
-    await deleteItem(OFFLINE_SOURCE_KEY);
-    clearLocalCatalog();
-    clearProfileCache();
-    set({ auth: null, offline: false, autoOffline: false, offlineSource: null });
+    await writeSession(async () => {
+      if (intent !== sessionIntent) return;
+      await deleteItem(ACTIVE_KEY);
+      await deleteItem(OFFLINE_KEY);
+      await deleteItem(OFFLINE_AUTO_KEY);
+      await deleteItem(OFFLINE_SOURCE_KEY);
+      clearLocalCatalog();
+      clearProfileCache();
+      set({ auth: null, offline: false, autoOffline: false, offlineSource: null });
+    });
   },
 }));
 

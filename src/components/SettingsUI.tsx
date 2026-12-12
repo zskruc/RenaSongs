@@ -62,13 +62,13 @@ export function SettingsSafeArea({ children }: { children: React.ReactNode }) {
 
 /** Header with back arrow and centered title. `back={false}` for a screen that
  *  is a tab, with nowhere to go back to. */
-export function ScreenHeader({ title, back = true }: { title: string; back?: boolean }) {
+export function ScreenHeader({ title, back = true, action }: { title: string; back?: boolean; action?: ReactNode }) {
   useTheme();
   return (
     <View style={settingsStyles.header}>
       {back ? <BackChevron size={28} /> : <View style={{ width: 28 }} />}
       <Text accessibilityRole="header" style={settingsStyles.headerTitle}>{title}</Text>
-      <View style={{ width: 28 }} />
+      <View style={{ width: 28, alignItems: 'center' }}>{action}</View>
     </View>
   );
 }
@@ -82,10 +82,10 @@ export function ScreenHeader({ title, back = true }: { title: string; back?: boo
  * you have to look twice at to pair up (#131). The header is left across the
  * full width, where the way back belongs.
  */
-export function SettingsPage({ title, children }: { title: string; children: React.ReactNode }) {
+export function SettingsPage({ title, children, headerAction }: { title: string; children: ReactNode; headerAction?: ReactNode }) {
   return (
     <SettingsSafeArea>
-      <ScreenHeader title={title} />
+      <ScreenHeader title={title} action={headerAction} />
       <View style={settingsStyles.pane}>{children}</View>
     </SettingsSafeArea>
   );

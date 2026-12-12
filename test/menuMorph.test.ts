@@ -49,6 +49,7 @@ function harness(native = true, origin = [10, 20, 44, 44, 22, 77]) {
     },
     'react-native-worklets': { scheduleOnRN: (call: (...args: any[]) => void, ...args: any[]) => call(...args) },
     '../../modules/liquid-glass': { isMenuMorphAvailable: native },
+    '@/lib/frameDiagnostics': { recordMenuFramePhase() {} },
     '@/lib/menuMorph': { MenuMorphSession },
     '@/lib/menuOrigin': { takeMenuOrigin: () => { consumed++; return origin; } },
     '@/theme/motion': { SHEET_IN: { duration: 240 }, SHEET_OUT: { duration: 160 }, motion: { reduceMotion: { essential: 0 } } },

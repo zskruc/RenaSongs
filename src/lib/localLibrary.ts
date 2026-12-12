@@ -37,6 +37,7 @@ import * as Db from './localDb';
 import { getItem, setItem } from './storage';
 import { createCoverIndex } from './coverIndex';
 import { songNeedsReread } from './songReread';
+import { sharedAlbumEdition } from './albumEdition';
 
 const AUDIO_EXT = /\.(mp3|flac|m4a|aac|ogg|opus|wav|wma|alac|aif|aiff)$/i;
 
@@ -45,6 +46,7 @@ const AUDIO_EXT = /\.(mp3|flac|m4a|aac|ogg|opus|wav|wma|alac|aif|aiff)$/i;
 export interface LocalAlbum {
   id: string;
   name: string;
+  version?: string;
   artist?: string;
   /**
    * The embedded cover, which only passes through here during the scan (and
@@ -445,6 +447,7 @@ function groupByAlbum(songs: Song[]): LocalAlbum[] {
     return {
       id: key,
       name: pickBestName(v.songs.map((s) => s.album || UNKNOWN_ALBUM)),
+      version: sharedAlbumEdition(v.songs),
       artist: artist !== UNKNOWN_ARTIST ? artist : undefined,
       coverBase64: v.coverBase64,
       coverMime: v.coverMime,
@@ -624,6 +627,8 @@ function applyTags(base: Record<string, unknown>, fallbackTitle: string, tags: I
   // the way Navidrome does it; failing that, the track artist (TPE1).
   base.artist = tags?.albumArtist || tags?.artist;
   base.album = tags?.album;
+  if (tags?.albumVersion) base.albumVersion = tags.albumVersion;
+  if (tags) base.albumEditionScanned = true;
   base.track = tags?.track;
   if (tags?.coverBase64) {
     base.coverBase64 = tags.coverBase64;
@@ -729,6 +734,14 @@ interface Previous {
   force?: boolean;
 }
 
+async function fillKnownAlbumEdition(known: Song, uri: string): Promise<Song> {
+  if (known.albumEditionScanned) return { ...known };
+  const tags = await readTags(uri, TEXT_TAG_BYTES).catch(() => null);
+  return tags
+    ? { ...known, albumVersion: tags.albumVersion, albumEditionScanned: true }
+    : { ...known };
+}
+
 /**
  * Reads the tags of the device's music and catalogues it. With `listed`, the
  * files are the ones a check already found; with `previous`, a file that has
@@ -749,8 +762,9 @@ async function scanDevice(listed?: DeviceFile[], previous?: Previous, current = 
       checkScan(current);
       const known = previous?.songs.get(raw.id);
       if (known && known.addedAt === raw.mtime) {
+        const song = previous?.force ? await fillKnownAlbumEdition(known, raw.uri) : { ...known };
         bump();
-        return { ...known };
+        return song;
       }
       let tags = null;
       try {
@@ -1045,7 +1059,7 @@ async function scanFolder(
       }
       let song: Song;
       if (known) {
-        song = { ...known };
+        song = previous?.force ? await fillKnownAlbumEdition(known, raw.uri) : { ...known };
       } else {
         let tags = null;
         let mtime = 0;

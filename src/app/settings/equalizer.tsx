@@ -105,6 +105,7 @@ export default function EqualizerSettings() {
                 }),
               ]}
               value={preset}
+              disabled={!enabled}
               onChange={(v) => {
                 setPreset(v);
                 if (v >= 0) applyPreset(v);
@@ -125,6 +126,7 @@ export default function EqualizerSettings() {
               // 1 dB steps: the range comes in millibels.
               step={100}
               formatValue={formatGain}
+              disabled={!enabled}
               onChange={(v) => {
                 setPreset(-1);
                 setBandLevel(band.index, v);
@@ -136,6 +138,7 @@ export default function EqualizerSettings() {
         <SettingRow
           icon="arrow-undo-outline"
           label={t('Reset bands')}
+          disabled={!enabled}
           onPress={() => {
             setPreset(-1);
             reset();

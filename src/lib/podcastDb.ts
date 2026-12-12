@@ -89,6 +89,15 @@ CREATE TABLE IF NOT EXISTS podcast_maintenance (
   last_started_at INTEGER,
   last_completed_at INTEGER
 );
+CREATE TABLE IF NOT EXISTS podcast_smart_lists (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  channel_ids TEXT NOT NULL,
+  episode_status TEXT NOT NULL,
+  max_duration_sec INTEGER,
+  episode_order TEXT NOT NULL,
+  episode_limit INTEGER NOT NULL
+);
 `;
 
 const ROOT = `${FileSystem.documentDirectory}podcasts/`;
@@ -717,6 +726,129 @@ export interface PodcastLibraryEpisode extends RecentEpisode {
   durationSec: number;
   downloaded: boolean;
   updatedAt: number;
+}
+
+export type PodcastSmartListStatus = 'all' | 'unplayed' | 'progress' | 'played';
+export type PodcastSmartListOrder = 'newest' | 'oldest' | 'shortest';
+export interface PodcastSmartListDraft {
+  name: string;
+  /** null follows every subscription, even shows added after the list was saved. */
+  channelIds: string[] | null;
+  status: PodcastSmartListStatus;
+  maxDurationSec: number | null;
+  order: PodcastSmartListOrder;
+  limit: number;
+}
+export interface PodcastSmartList extends PodcastSmartListDraft {
+  id: number;
+}
+
+export const PODCAST_SMART_LIST_LIMITS = { lists: 50, name: 80, shows: 200, minutes: 1440, episodes: 100 } as const;
+const SMART_LIST_STATUS: Record<PodcastSmartListStatus, string> = {
+  all: '1', unplayed: 'NOT played', progress: 'position_sec >= 5 AND NOT played', played: 'played',
+};
+const SMART_LIST_ORDER: Record<PodcastSmartListOrder, string> = {
+  newest: 'l.published_at DESC, l.id ASC',
+  oldest: 'l.published_at IS NULL, l.published_at ASC, l.id ASC',
+  shortest: 'l.duration_sec <= 0, l.duration_sec ASC, l.published_at DESC, l.id ASC',
+};
+
+function validateSmartList(draft: PodcastSmartListDraft): PodcastSmartListDraft {
+  const name = draft.name.trim();
+  const bounds = PODCAST_SMART_LIST_LIMITS;
+  const { channelIds, maxDurationSec, limit, status, order } = draft;
+  if (!name || name.length > bounds.name || !Object.hasOwn(SMART_LIST_STATUS, status)
+    || !Object.hasOwn(SMART_LIST_ORDER, order) || !Number.isInteger(limit) || limit < 1 || limit > bounds.episodes
+    || maxDurationSec !== null && (!Number.isInteger(maxDurationSec) || maxDurationSec % 60 !== 0
+      || maxDurationSec < 60 || maxDurationSec > bounds.minutes * 60)
+    || channelIds !== null && (!Array.isArray(channelIds) || channelIds.length < 1 || channelIds.length > bounds.shows
+      || channelIds.some((id) => typeof id !== 'string' || !id.trim() || id.length > 256))) {
+    throw new Error('Invalid podcast smart list');
+  }
+  return { name, status, order, limit, maxDurationSec, channelIds: channelIds && [...new Set(channelIds)].sort() };
+}
+
+export async function listPodcastSmartLists(scope: string): Promise<PodcastSmartList[]> {
+  const db = await podcastDb(scope);
+  return serialized(async () => {
+    const rows = await db.getAllAsync<{
+      id: number; name: string; channelIds: string; status: PodcastSmartListStatus;
+      maxDurationSec: number | null; order: PodcastSmartListOrder; limit: number;
+    }>(`SELECT id, name, channel_ids AS channelIds, episode_status AS status, max_duration_sec AS maxDurationSec,
+      episode_order AS "order", episode_limit AS "limit" FROM podcast_smart_lists ORDER BY id LIMIT ?`, [PODCAST_SMART_LIST_LIMITS.lists]);
+    return rows.map((row) => ({ ...row, channelIds: JSON.parse(row.channelIds) as string[] | null }));
+  });
+}
+
+export async function savePodcastSmartList(scope: string, draft: PodcastSmartListDraft,
+  current: () => boolean, id?: number): Promise<PodcastSmartList> {
+  const value = validateSmartList(draft);
+  const params = [value.name, JSON.stringify(value.channelIds), value.status, value.maxDurationSec, value.order, value.limit];
+  const db = await podcastDb(scope);
+  return serialized(async () => {
+    let savedId = id ?? 0;
+    await db.withTransactionAsync(async () => {
+      if (!current()) throw new Error('Podcast scope changed');
+      const result = id === undefined ? await db.runAsync(`INSERT INTO podcast_smart_lists
+        (name, channel_ids, episode_status, max_duration_sec, episode_order, episode_limit)
+        SELECT ?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM podcast_smart_lists) < ?`, [...params, PODCAST_SMART_LIST_LIMITS.lists])
+        : await db.runAsync(`UPDATE podcast_smart_lists SET name=?, channel_ids=?, episode_status=?,
+          max_duration_sec=?, episode_order=?, episode_limit=? WHERE id=?`, [...params, id]);
+      if (!current()) throw new Error('Podcast scope changed');
+      if (!result.changes) throw new Error('Podcast smart list could not be saved');
+      savedId = id ?? result.lastInsertRowId;
+    });
+    return { ...value, id: savedId };
+  });
+}
+
+export async function deletePodcastSmartList(scope: string, id: number, current: () => boolean): Promise<void> {
+  const db = await podcastDb(scope);
+  await serialized(() => db.withTransactionAsync(async () => {
+    if (!current()) throw new Error('Podcast scope changed');
+    await db.runAsync('DELETE FROM podcast_smart_lists WHERE id=?', [id]);
+    if (!current()) throw new Error('Podcast scope changed');
+  }));
+}
+
+/** SQLite filters, sorts and limits candidate IDs before reading full episode rows. */
+export async function listPodcastSmartListEpisodes(scope: string, draft: PodcastSmartListDraft, offline: boolean,
+  page?: { offset: number; limit: number }): Promise<PodcastLibraryEpisode[]> {
+  const value = validateSmartList(draft);
+  const { channelIds, status, order, maxDurationSec, limit } = value;
+  const offset = page?.offset ?? 0;
+  const count = Math.min(page?.limit ?? limit, limit - offset);
+  if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(count) || count < 1) return [];
+  const db = await podcastDb(scope);
+  const shows = channelIds ? 'AND a.channel_id IN (SELECT value FROM json_each(?))' : '';
+  return serialized(async () => {
+    const rows = await db.getAllAsync<{ episode: string; channel: string; position_sec: number; duration_sec: number; downloaded: number; updated_at: number }>(
+      `WITH candidates AS (
+        SELECT e.id, e.channel_id, e.published_at, COALESCE(p.position_sec, 0) AS position_sec,
+          CASE WHEN p.duration_sec > 0 THEN p.duration_sec
+            WHEN json_type(e.data, '$.duration') IN ('integer','real') THEN MAX(json_extract(e.data, '$.duration'), 0)
+            ELSE 0 END AS duration_sec,
+          COALESCE(p.updated_at, 0) AS updated_at, (d.file IS NOT NULL AND d.file <> '') AS downloaded
+        FROM podcast_added a JOIN podcast_episodes e ON e.channel_id = a.channel_id
+        LEFT JOIN podcast_progress p ON p.episode_id = e.id AND p.channel_id = e.channel_id
+        LEFT JOIN podcast_downloads d ON d.episode_id = e.id AND d.channel_id = e.channel_id
+        WHERE ((d.file IS NOT NULL AND d.file <> '') OR (? = 0 AND e.url IS NOT NULL AND e.url <> '')) ${shows}
+      ), listening AS (
+        SELECT *, (duration_sec > 0 AND position_sec >= MAX(duration_sec * .9, duration_sec - 30)) AS played FROM candidates
+      ), matching AS MATERIALIZED (
+        SELECT * FROM listening l WHERE ${SMART_LIST_STATUS[status]}
+          AND (? IS NULL OR (duration_sec > 0 AND duration_sec <= ?))
+        ORDER BY ${SMART_LIST_ORDER[order]} LIMIT ? OFFSET ?
+      ) SELECT json_set(json_remove(e.data, '$.descriptionHtml', '$.chapters', '$.transcripts', '$.description'),
+          '$.description', substr(COALESCE(json_extract(e.data, '$.description'), ''), 1, 512)) AS episode,
+        c.data AS channel, l.position_sec, l.duration_sec, l.downloaded, l.updated_at
+      FROM matching l JOIN podcast_episodes e ON e.id = l.id JOIN podcast_channels c ON c.id = l.channel_id
+      ORDER BY ${SMART_LIST_ORDER[order]}`,
+      [offline ? 1 : 0, ...(channelIds ? [JSON.stringify(channelIds)] : []), maxDurationSec, maxDurationSec, count, offset],
+    );
+    return rows.map((row) => ({ episode: JSON.parse(row.episode) as PodcastEpisode, channel: JSON.parse(row.channel) as PodcastChannel,
+      positionSec: row.position_sec, durationSec: row.duration_sec, downloaded: !!row.downloaded, updatedAt: row.updated_at }));
+  });
 }
 
 /** Home's queue: two new releases and up to two unfinished older episodes per favorite. */

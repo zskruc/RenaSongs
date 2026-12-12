@@ -24,14 +24,15 @@ function load(file: string, imports: Record<string, unknown>) {
     assert.ok(Object.hasOwn(imports, name), name); return imports[name];
   } }); return exports;
 }
-function harness() {
+function harness(generated = false) {
   const auth = createStore<any>(() => ({ auth: { username: 'A' }, offline: false, autoOffline: false }));
   const authModule = { useAuthStore: auth, profileScopeId: () => auth.getState().auth.username };
   const owner = load('../src/lib/lyricOwner.ts', { '@/store/auth': authModule });
   const query = new Query.QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
   const episode = { id: 'feed/episode', channelId: 'feed', title: 'An episode', url: 'https://audio.test/episode.mp3', duration: 3600,
-    descriptionHtml: '<h2>Topics</h2><p>00:30 Introduction and <a href="https://publisher.test/info">details</a></p>',
-    chaptersUrl: 'https://publisher.test/chapters.json', chapters: [{ startSec: 0, title: 'Embedded start' }] };
+    descriptionHtml: generated ? '<p>00:00 Introduction<br>01:15 Testing chapters</p>'
+      : '<h2>Topics</h2><p>00:30 Introduction and <a href="https://publisher.test/info">details</a></p>',
+    chaptersUrl: 'https://publisher.test/chapters.json', chapters: generated ? [] : [{ startSec: 0, title: 'Embedded start' }] };
   const channel = { id: 'feed', title: 'A show', feedUrl: 'https://publisher.test/rss', imageUrl: 'https://publisher.test/cover.jpg' };
   query.setQueryData(['podcastEpisodeDetail', 'A', episode.id, channel.id], { episode, channel });
   const source = ts.createSourceFile('podcasts.ts', readFileSync(new URL('../src/api/podcasts.ts', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true);
@@ -42,10 +43,10 @@ function harness() {
   runInNewContext(ts.transpileModule(adapterSource, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, { exports: adapter });
   let seekVersion = 0, focused = true;
   const queued: any[] = [], seeks: number[] = [], links: string[] = [], errors: string[] = [];
-  const player = createStore<any>(() => ({ queue: [], index: 0, isPlaying: false, isBuffering: false,
+  const player = createStore<any>(() => ({ queue: [], index: 0, positionSec: 0, isPlaying: false, isBuffering: false,
     playQueue: async (queue: any[], index: number, title: string, origin: string) => {
       queued.push({ queue, title, origin }); player.setState({ queue, index, isPlaying: true }); return true;
-    }, seekTo: (seconds: number) => { seekVersion++; seeks.push(seconds); }, toggle: () => player.setState({ isPlaying: !player.getState().isPlaying }),
+    }, seekTo: (seconds: number) => { seekVersion++; seeks.push(seconds); player.setState({ positionSec: seconds }); }, toggle: () => player.setState({ isPlaying: !player.getState().isPlaying }),
   }));
   const dockEvents: unknown[] = [];
   // On native Reanimated the returned value is a processed event object, not
@@ -116,6 +117,22 @@ test('the actual episode screen renders safe notes, keeps chapters opt-in, and t
     assert.equal(h.requests.length, 1); assert.match(JSON.stringify(root.toJSON()), /Remote topic/);
     await act(async () => { button(root, 'Remote topic').props.onPress(); }); assert.deepEqual(h.seeks, [30, 90]);
     assert.equal(h.queued.length, 1, 'same accepted episode seeks directly without reloading its audio'); assert.deepEqual(h.errors, []);
+  } finally { await act(async () => root?.unmount()); h.query.clear(); }
+});
+
+test('episode details show generated chapters, highlight playback and replace the fallback with official chapters', async () => {
+  const h = harness(true); let root!: ReactTestRenderer;
+  try {
+    await act(async () => { root = create(h.tree()); });
+    await act(async () => { button(root, 'Chapters').props.onPress(); });
+    assert.equal(h.requests.length, 0);
+    assert.match(JSON.stringify(root.toJSON()), /Chapters from show notes/);
+    await act(async () => { button(root, 'Testing chapters').props.onPress(); });
+    assert.deepEqual(h.seeks, [75]);
+    assert.equal(button(root, 'Testing chapters').props.accessibilityState.selected, true);
+    await act(async () => { button(root, 'Load chapters').props.onPress(); await turn(); await turn(); });
+    assert.match(JSON.stringify(root.toJSON()), /Remote topic/);
+    assert.doesNotMatch(JSON.stringify(root.toJSON()), /Chapters from show notes|Testing chapters/);
   } finally { await act(async () => root?.unmount()); h.query.clear(); }
 });
 

@@ -37,12 +37,12 @@ export function resetUpnpRemoteSyncState(): void {
   inFlightSync = null;
 }
 
-export async function loadUpnpRemoteTrack(state: UpnpRemoteState, autoplay: boolean): Promise<boolean> {
-  if (!isUpnpConnected()) return false;
+export async function loadUpnpRemoteTrack(state: UpnpRemoteState, autoplay: boolean, current = () => true): Promise<boolean> {
+  if (!isUpnpConnected() || !current()) return false;
   // Wait our turn rather than take the in-flight result: that one loaded or
   // synced something else, and the renderer would stay on it.
   while (inFlightSync) await inFlightSync.catch(() => false);
-  if (!isUpnpConnected()) return false;
+  if (!isUpnpConnected() || !current()) return false;
   const playMode = playModeForState(state);
   const run = (async () => {
     const ok = await upnpLoad(state.queue, state.index, autoplay, state.positionSec, playMode);

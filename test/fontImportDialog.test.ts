@@ -14,7 +14,7 @@ function harness() {
   let picked: Record<string, unknown> = { canceled: false, assets: [{ uri: 'file:///picked.ttf', name: 'picked.ttf' }] };
   let failure: 'picker' | 'import' | null = 'import';
   let imports = 0;
-  const settings = { appFont: 'system', customFontFamily: null, customFontUri: null,
+  const settings = { appFont: 'system', appTextScale: 1, customFontFamily: null, customFontUri: null,
     setCustomFont: (...args: unknown[]) => saved.push(['custom', ...args]),
     setAppFont: (...args: unknown[]) => saved.push(['selected', ...args]),
   };
@@ -38,7 +38,7 @@ function harness() {
       if (failure === 'import') throw new Error('Invalid font');
       return { family: 'ImportedFont', file: 'file:///saved.ttf' };
     }, removeCustomFontFiles() {} },
-    '@/store/settings': { APP_FONT_LABELS: { system: 'System font', custom: 'Custom font' },
+    '@/store/settings': { APP_TEXT_SCALES: [0.9, 1, 1.1, 1.2, 1.3], APP_FONT_LABELS: { system: 'System font', custom: 'Custom font' },
       useSettings: (select: (value: unknown) => unknown) => select(settings) },
     '@/theme': { useTheme() {} },
   };

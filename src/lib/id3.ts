@@ -14,6 +14,8 @@
  * meant rather than stopping, and a tag that was already well formed takes byte
  * for byte the same path it always did.
  */
+import { albumEditionFromTags, isAlbumEditionTag } from './albumEdition';
+
 function synchsafeToInt(b: Uint8Array, offset: number): number {
   return (
     ((b[offset] & 0x7f) << 21) |
@@ -261,6 +263,7 @@ export interface ID3Tags {
   /** Album artist (TPE2); more reliable for grouping than the track artist. */
   albumArtist?: string;
   album?: string;
+  albumVersion?: string;
   track?: number;
   year?: number;
   coverMime?: string;
@@ -285,6 +288,7 @@ export interface ID3Tags {
 
 function parseID3v2(input: Uint8Array): ID3Tags {
   const tags: ID3Tags = {};
+  let editionTags: Map<string, string> | undefined;
   let buffer = input;
   if (buffer.length < 10) return tags;
   if (buffer[0] !== 0x49 || buffer[1] !== 0x44 || buffer[2] !== 0x33) return tags;
@@ -380,12 +384,13 @@ function parseID3v2(input: Uint8Array): ID3Tags {
         break;
       }
       case 'TXXX': {
-        // The only one worth reading here. iTunes writes a number: 1 explicit,
-        // 2 clean, 0 (or nothing at all) for a record nobody rated.
         const pair = decodeUserText(data);
         if (pair?.name === 'ITUNESADVISORY') {
           if (pair.value === '1') tags.explicitStatus = 'explicit';
           else if (pair.value === '2') tags.explicitStatus = 'clean';
+        } else if (pair && isAlbumEditionTag(pair.name)) {
+          editionTags ??= new Map();
+          if (!editionTags.has(pair.name)) editionTags.set(pair.name, pair.value);
         }
         break;
       }
@@ -433,6 +438,7 @@ function parseID3v2(input: Uint8Array): ID3Tags {
     }
   }
 
+  if (editionTags) tags.albumVersion = albumEditionFromTags(editionTags);
   return tags;
 }
 

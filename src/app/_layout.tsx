@@ -62,7 +62,7 @@ import { usePodcastAutoRefresh } from '@/hooks/usePodcastAutoRefresh';
 import { useLocalAutoRefresh } from '@/hooks/useLocalAutoRefresh';
 import { useAutoDownloads } from '@/store/autoDownloads';
 import { checkAutoUrlNow, initAutoUrl } from '@/store/autoUrl';
-import { anyDownloads, useDownloads } from '@/store/downloads';
+import { useDownloads } from '@/store/downloads';
 import { useEqualizer } from '@/store/equalizer';
 import { useGlassTuning } from '@/store/glassTuning';
 import { useLastPlayed } from '@/store/lastPlayed';
@@ -75,6 +75,8 @@ import { usePlayCounts } from '@/store/playCounts';
 import { initAudiobookProgressTracking, initRemoteIntegration, usePlayerStore } from '@/store/player';
 import { usePodcastDownloads } from '@/store/podcastDownloads';
 import { usePlayHistory } from '@/store/playHistory';
+import { initializePlaybackAdaptations } from '@/store/playbackAdaptations';
+import { PlaybackMetadataAssists } from '@/components/PlaybackMetadataAssists';
 import { useRecentSearches } from '@/store/recentSearches';
 import { APP_FONT_FAMILY, useSettings } from '@/store/settings';
 import { useSongCache } from '@/store/songCache';
@@ -167,6 +169,7 @@ export default function RootLayout() {
   // The selected font is applied on every render (and after hydrating settings):
   // so everything that gets repainted picks up the current family.
   const appFont = useSettings((s) => s.appFont);
+  const appTextScale = useSettings((s) => s.appTextScale);
   const customFontFamily = useSettings((s) => s.customFontFamily);
   const customFontUri = useSettings((s) => s.customFontUri);
   // The custom family that has actually finished loading. Keyed by name, not a
@@ -190,10 +193,10 @@ export default function RootLayout() {
       ? customFontFamily
       : undefined
     : APP_FONT_FAMILY[appFont];
-  setAppFont(effectiveFontFamily);
+  setAppFont(effectiveFontFamily, appTextScale);
   useLayoutEffect(() => {
     publishAppFont();
-  }, [effectiveFontFamily]);
+  }, [effectiveFontFamily, appTextScale]);
   // The appearance. Everything mounted beside the Stack below (mini player, tab
   // bar, sheets, toast) repaints from here; the screens inside subscribe on
   // their own, because a stack keeps them mounted and out of this render.
@@ -215,11 +218,9 @@ export default function RootLayout() {
   const hydrating = useAuthStore((s) => s.hydrating);
   const settingsLoaded = useSettings((s) => s.loadedOnce);
   const hydrate = useAuthStore((s) => s.hydrate);
-  // With downloads, the local profile works without having chosen a music source.
-  const hasDownloads = useDownloads(anyDownloads);
   const downloadsHydrated = useDownloads((s) => s.hydrated);
   const podcastDownloadsHydrated = usePodcastDownloads((s) => s.hydrated);
-  const ready = !!auth || (offline && (!!offlineSource || hasDownloads));
+  const ready = !!auth || (offline && !!offlineSource);
   // Active profile identified to reload recent searches when switching.
   // Depends on the profile's own name, not the active URL: when switching
   // networks that URL changes but we stay on the same profile, so it must not
@@ -258,6 +259,7 @@ export default function RootLayout() {
     initRemoteIntegration();
     initAudiobookProgressTracking();
     initShufflePreferences();
+    initializePlaybackAdaptations();
     initListeningTools();
     // The widget, the Quick Settings tile and the launcher shortcuts.
     initHomeWidget();
@@ -285,9 +287,7 @@ export default function RootLayout() {
       void usePins.getState().hydrate();
       void useAutoDownloads.getState().hydrate();
     });
-    // After the session is restored, never before: the downloads store reads
-    // the account's own catalog, and with no account yet it falls back to
-    // reading every one of them, which is both slow and wrong (#50).
+    // Restore the session first so downloads hydrate from the correct account.
     // The song cache first: offline, what the restored queue can play is read
     // from both, and the queue waits on the downloads alone.
     const downloadsReady = authReady.then(async () => {
@@ -432,6 +432,7 @@ export default function RootLayout() {
                 <Stack.Screen name="album-years/[year]" />
                 <Stack.Screen name="recommendations" />
                 <Stack.Screen name="podcast-discover" />
+                <Stack.Screen name="podcast-smart-lists" />
                 <Stack.Screen name="browse/folder/[id]" />
                 <Stack.Screen name="genres" />
                 <Stack.Screen name="genre/[name]" />
@@ -463,7 +464,10 @@ export default function RootLayout() {
                 <Stack.Screen name="settings/duplicates" />
                 <Stack.Screen name="settings/playlist-exchange" />
                 <Stack.Screen name="settings/playback" />
+                <Stack.Screen name="settings/playback-assists" />
+                <Stack.Screen name="transition-editor" />
                 <Stack.Screen name="settings/player" />
+                <Stack.Screen name="settings/player-menu" />
                 <Stack.Screen name="settings/customize-player" />
                 <Stack.Screen name="settings/lyrics-tools" />
                 <Stack.Screen name="settings/lyric-sources" />
@@ -517,7 +521,7 @@ export default function RootLayout() {
                 <Stack.Screen name="settings/theme" />
                 <Stack.Screen name="settings/about" />
               </Stack.Protected>
-              <Stack.Protected guard={offline && !offlineSource && !hasDownloads}>
+              <Stack.Protected guard={offline && !auth && !offlineSource}>
                 <Stack.Screen name="offline" />
               </Stack.Protected>
               <Stack.Protected guard={!auth && !offline}>
@@ -581,6 +585,7 @@ export default function RootLayout() {
                 independently of the visible screens. */}
             <FrameMeter />
             {auth || offline ? <PlaybackColorWarmup /> : null}
+            {auth || offline ? <PlaybackMetadataAssists /> : null}
             {auth || offline ? <ListeningStatsTracker /> : null}
             {auth || offline ? <LongAudioTracker /> : null}
             <WidgetExtrasBridge />

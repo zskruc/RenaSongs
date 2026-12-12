@@ -125,19 +125,23 @@ export default function LibrarySettings() {
   }
 
   const { data: scan, refetch: refetchScan } = useQuery({
-    queryKey: ['scanStatus'],
+    queryKey: ['scanStatus', profileKey, auth?.serverUrl],
     queryFn: () => getScanStatus(auth!),
-    enabled: !!auth,
+    enabled: !!auth && !offline,
     // While the server is scanning, the count refreshes itself.
     refetchInterval: (query) => (query.state.data?.scanning ? 2000 : false),
   });
+  const lastScan = typeof scan?.lastScan === 'string' ? Date.parse(scan.lastScan) : NaN;
 
   async function scanNow() {
-    if (!auth) return;
+    if (!auth || offline) return;
     try {
       await startScan(auth);
       toast(t('Scan started'));
-      setTimeout(() => refetchScan(), 1500);
+      if (useAuthStore.getState().auth !== auth || useAuthStore.getState().offline) return;
+      setTimeout(() => {
+        if (useAuthStore.getState().auth === auth && !useAuthStore.getState().offline) void refetchScan();
+      }, 1500);
     } catch {
       toast(t("Couldn't start the scan"));
     }
@@ -205,7 +209,8 @@ export default function LibrarySettings() {
               label={t('Scan status')}
               value={scan?.scanning ? t('Scanning…') : t('{n} items', { n: scan?.count ?? 0 })}
             />
-            <SettingRow icon="refresh" label={t('Scan now')} onPress={scanNow} />
+            {Number.isFinite(lastScan) && lastScan > 0 ? <Field label={t('Last scan')} value={formatDateTime(lastScan, language)} /> : null}
+            <SettingRow icon="refresh" label={t('Scan now')} onPress={scanNow} disabled={offline} />
             </SettingsGroup>
 
             {folders.length >= 2 ? (

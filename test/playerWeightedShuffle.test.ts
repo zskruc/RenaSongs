@@ -23,7 +23,7 @@ visit(ast);
 const code = ts.transpileModule(`${deal}\nexports.deal=dealPlayerSongs;exports.play=${actions.playQueue};exports.toggle=${actions.toggleShuffle};`, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
 }).outputText;
-function harness(mode: ShuffleMode) {
+function harness(mode: ShuffleMode, disliked = new Set<string>()) {
   const state: any = { queue: [], index: 0, shuffle: false, originalQueue: null, source: null, sourceHref: null, queuedCount: 0 };
   const policies: ShuffleMode[] = [], local = { one: 100 };
   const noop = () => {};
@@ -36,7 +36,8 @@ function harness(mode: ShuffleMode) {
     usePlayerStore: { getState: () => state }, useAuthStore: { getState: () => ({ auth, offline: false }) },
     getShuffleMode: () => mode, ownedPlayCounts: () => local, isAudiobookTrack: (song: Song | null) => song?.genre === 'audiobook',
     rememberListeningState: noop, currentListeningSource: () => undefined, sessionSpace, currentSong: (value: any) => value.queue[value.index] ?? null, shuffleLinkedGroups,
-    dealt, shuffleOn, unshuffleQueue,
+    dealt, shuffleOn, unshuffleQueue, isDislikedSong: (song: Song) => disliked.has(song.id),
+    useToast: { getState: () => ({ show: noop }) }, tg: (value: string) => value,
     weightedShuffle: (songs: Song[], policy: ShuffleMode, counts: object) => { assert.equal(counts, local); policies.push(policy); return weightedShuffle(songs, policy, counts, () => .5); },
     remoteKind: () => null, contextKey: () => null, forgetHistoryOf: noop, pushHistory: noop, attachAppState: noop,
     cancelPlaybackRecovery: noop, autoplayFetchedFor: null, autoplayRound: null, artistFill: null,
@@ -69,4 +70,14 @@ test('ordinary random mode and live/book queues retain their existing uniform pa
   for (const fields of [{ podcastChannelId: 'pod' }, { url: 'https://station' }, { genre: 'audiobook' }]) {
     const h = harness('rareSongs'); h.api.deal([{ ...songs[0], ...fields }, songs[1]]); assert.deepEqual(h.policies, []);
   }
+});
+test('list shuffle skips a disliked choice while an explicit song tap still starts it', async () => {
+  const h = harness('rareSongs', new Set(['two']));
+  assert.equal(await h.api.play(songs, 0, undefined, undefined, { shuffled: true }), true);
+  assert.equal(h.state.queue[h.state.index].id, 'one');
+  assert.equal(await h.api.play(songs, 1), true);
+  assert.equal(h.state.queue[h.state.index].id, 'two');
+  const all = harness('rareSongs', new Set(['one', 'two']));
+  assert.equal(await all.api.play(songs, 0, undefined, undefined, { shuffled: true }), false);
+  assert.equal(all.state.queue.length, 0);
 });

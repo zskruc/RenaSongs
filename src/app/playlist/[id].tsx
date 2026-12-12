@@ -4,10 +4,9 @@ import { removeSongDownloads } from '@/lib/downloadRemoval';
 import { GlassPressable } from '@/components/glass';
 import Icon from '@/components/Icon';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
+import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Pressable, StyleSheet, Text, View } from 'react-native';
-import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { NavigationBar } from 'expo-navigation-bar';
 import { useShallow } from 'zustand/react/shallow';
@@ -25,7 +24,6 @@ import {
   canEditPlaylist,
   COVER,
 } from '@/api/data';
-import { streamUrl } from '@/api/backend';
 import { type Song } from '@/api/subsonic';
 import { CoverViewer } from '@/components/CoverViewer';
 import { Cover } from '@/components/Cover';
@@ -49,6 +47,10 @@ import { usePlaylistCover } from '@/hooks/usePlaylistCover';
 import { useSongSort } from '@/hooks/useSongSort';
 import { songsLabel, useT } from '@/i18n';
 import { formatTotalDuration } from '@/lib/format';
+import { currentContentClassifier } from '@/lib/currentContentKind';
+import { captureLyricOwner } from '@/lib/lyricOwner';
+import { musicAffinity } from '@/lib/musicAffinity';
+import { dealt } from '@/lib/queue';
 import { createPlaylistOrderWriter, playlistOrderRows } from '@/lib/playlistReorder';
 import { observeRecoveryPlaylist, personalOwner, readRecoveryPlaylist, usePlaylistRecovery } from '@/store/playlistRecovery';
 import { pendingPlaylistRows, type RecoveryPlaylist } from '@/lib/personalBackupModels';
@@ -58,21 +60,18 @@ import { profileScopeId, useAuthStore } from '@/store/auth';
 import { useAutoDownloads } from '@/store/autoDownloads';
 import { groupDownloadState, useDownloads } from '@/store/downloads';
 import { usePins } from '@/store/pins';
+import { isDislikedSong, usePlaybackAdaptations } from '@/store/playbackAdaptations';
 import { currentSong, usePlayerStore } from '@/store/player';
 import { useSettings } from '@/store/settings';
 import { showUndoToast, useToast } from '@/store/toast';
 import { colors, fontSize, spacing, themed, useTheme, tracking } from '@/theme';
 
 const SEED_COUNT = 5;
-const SIMILAR_PER_SEED = 3;
+const SIMILAR_PER_SEED = 6;
 const SUGGESTION_MAX = 5;
 const SEEDS_AT_ONCE = 2;
 type PlaylistDetail = Awaited<ReturnType<typeof getPlaylist>>;
 type OrderWriter = ReturnType<typeof createPlaylistOrderWriter>;
-
-/** Stops the preview playing on whichever playlist screen started it, so a
- *  second screen never plays over the first. */
-let activePreview: { player: AudioPlayer; stop: () => void } | null = null;
 
 /**
  * Two seeds at a time, and only until there are enough.
@@ -88,9 +87,11 @@ async function fetchSuggestions(
   existingIds: Set<string>,
   stale: () => boolean,
 ): Promise<Song[]> {
-  if (songs.length === 0) return [];
-  const shuffled = songs.slice().sort(() => Math.random() - 0.5);
-  const seeds = shuffled.slice(0, SEED_COUNT);
+  const classify = currentContentClassifier();
+  const music = songs.filter((song) => classify(song) === 'music' && !song.url && !isDislikedSong(song));
+  if (!music.length) return [];
+  const fits = musicAffinity(music);
+  const seeds = dealt(music).slice(0, SEED_COUNT);
   const seen = new Set<string>();
   const out: Song[] = [];
   for (let i = 0; i < seeds.length; i += SEEDS_AT_ONCE) {
@@ -100,8 +101,10 @@ async function fetchSuggestions(
         .slice(i, i + SEEDS_AT_ONCE)
         .map((seed) => getSimilarSongs(seed.id, SIMILAR_PER_SEED).catch(() => [] as Song[])),
     );
+    if (stale()) return out;
     for (const song of lists.flat()) {
-      if (!seen.has(song.id) && !existingIds.has(song.id)) {
+      if (!song.url && !song.unavailable && classify(song) === 'music' && !isDislikedSong(song)
+        && !seen.has(song.id) && !existingIds.has(song.id) && fits(song)) {
         seen.add(song.id);
         out.push(song);
         if (out.length >= SUGGESTION_MAX) return out;
@@ -115,12 +118,10 @@ function SuggestedTracks({
   songs,
   playlistId,
   playlistName,
-  onAdded,
 }: {
   songs: Song[];
   playlistId: string;
   playlistName: string;
-  onAdded: () => void;
 }) {
   useTheme();
   const pagePalette = useArtistPagePalette();
@@ -130,11 +131,11 @@ function SuggestedTracks({
   const queryClient = useQueryClient();
   const toast = useToast();
   const auth = useAuthStore((s) => s.auth);
+  const focused = useIsFocused();
+  const owns = useMemo(() => auth ? captureLyricOwner() : () => false, [auth]);
+  const currentId = usePlayerStore((s) => currentSong(s)?.id);
+  usePlaybackAdaptations((s) => s.disliked);
   const [suggestions, setSuggestions] = useState<Song[]>([]);
-  const [previewing, setPreviewing] = useState<string | null>(null);
-  const previewPlayer = useRef<AudioPlayer | null>(null);
-  const previewTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const wasPlayingRef = useRef(false);
   const existingIds = useMemo(() => new Set(songs.map((s) => s.id)), [songs]);
   // Read by `refresh` without being a dependency: adding a suggestion refetches
   // the playlist, and that must not throw away and redraw the other suggestions.
@@ -144,33 +145,19 @@ function SuggestedTracks({
   existingRef.current = existingIds;
   // Only the latest request may land; an older one finishing late is dropped.
   const requestRef = useRef(0);
-  const unmountedRef = useRef(false);
-
-  /** Puts the music back the way the preview found it. Sets, never toggles:
-   *  if the listener pressed play meanwhile, it is already playing. */
-  const resumeMusic = useCallback(() => {
-    if (!wasPlayingRef.current) return;
-    wasPlayingRef.current = false;
-    if (!usePlayerStore.getState().isPlaying) usePlayerStore.getState().toggle();
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      unmountedRef.current = true;
-      requestRef.current++;
-    };
-  }, []);
+  useEffect(() => () => { requestRef.current++; }, [owns, focused]);
 
   const refresh = useCallback(async () => {
+    if (!focused || !owns()) return;
     const request = ++requestRef.current;
     const result = await fetchSuggestions(
       songsRef.current,
       existingRef.current,
-      () => request !== requestRef.current,
+      () => request !== requestRef.current || !owns(),
     );
-    if (request !== requestRef.current) return;
+    if (request !== requestRef.current || !owns()) return;
     setSuggestions(result);
-  }, []);
+  }, [focused, owns]);
 
   // Once, when the playlist's songs are first known. Refresh asks again.
   const hasSongs = songs.length > 0;
@@ -180,8 +167,10 @@ function SuggestedTracks({
 
   const addSong = useCallback(
     async (song: Song) => {
+      if (!focused || !owns()) return;
       try {
         await addToPlaylist(playlistId, song.id);
+        if (!owns()) return;
         setSuggestions((prev) => prev.filter((s) => s.id !== song.id));
         // Same as every other way into a playlist: the Library count, the
         // playlist itself, and its auto-download if it has one.
@@ -193,86 +182,14 @@ function SuggestedTracks({
         void useAutoDownloads.getState().reconcile(playlistId, true);
         toast.show(t('Added to “{name}”', { name: playlistName }));
       } catch {
-        toast.show(t("Couldn't add to the playlist"));
+        if (owns()) toast.show(t("Couldn't add to the playlist"));
       }
     },
-    [playlistId, playlistName, queryClient, toast, t],
-  );
-
-  // `remove()` alone leaves the native player sounding until it is collected.
-  const stopPreview = useCallback(() => {
-    if (previewTimer.current) {
-      clearTimeout(previewTimer.current);
-      previewTimer.current = null;
-    }
-    const p = previewPlayer.current;
-    previewPlayer.current = null;
-    if (p && activePreview?.player === p) activePreview = null;
-    if (!unmountedRef.current) setPreviewing(null);
-    if (p) {
-      try {
-        p.pause();
-        p.remove();
-      } catch {}
-    }
-    resumeMusic();
-  }, [resumeMusic]);
-
-  // Leaving the screen, or the app, ends the preview.
-  const focusedRef = useRef(false);
-  useFocusEffect(
-    useCallback(() => {
-      focusedRef.current = true;
-      const sub = AppState.addEventListener('change', (state) => {
-        if (state === 'background') stopPreview();
-      });
-      return () => {
-        focusedRef.current = false;
-        sub.remove();
-        stopPreview();
-      };
-    }, [stopPreview]),
-  );
-
-  // The music starting some other way ends the preview, and it stays playing.
-  useEffect(
-    () =>
-      usePlayerStore.subscribe((s, prev) => {
-        if (s.isPlaying && !prev.isPlaying && previewPlayer.current) {
-          wasPlayingRef.current = false;
-          stopPreview();
-        }
-      }),
-    [stopPreview],
-  );
-
-  const previewSong = useCallback(
-    (song: Song) => {
-      if (previewing === song.id) {
-        stopPreview();
-        return;
-      }
-      activePreview?.stop();
-      stopPreview();
-      if (!auth) return;
-      const url = song.url || streamUrl(auth, song.id);
-      if (!url) return;
-      wasPlayingRef.current = usePlayerStore.getState().isPlaying;
-      if (wasPlayingRef.current) usePlayerStore.getState().toggle();
-      const player = createAudioPlayer({ uri: url });
-      previewPlayer.current = player;
-      activePreview = { player, stop: stopPreview };
-      player.play();
-      const startSec = (song.duration ?? 0) > 38 ? 38 : 0;
-      if (startSec > 0) player.seekTo(startSec);
-      setPreviewing(song.id);
-      previewTimer.current = setTimeout(stopPreview, 45_000);
-    },
-    [auth, previewing, stopPreview],
+    [focused, owns, playlistId, playlistName, queryClient, toast, t],
   );
 
   // What was added some other way meanwhile is no longer a suggestion.
-  const visible = suggestions.filter((s) => !existingIds.has(s.id));
+  const visible = owns() ? suggestions.filter((s) => !existingIds.has(s.id) && !isDislikedSong(s)) : [];
   if (visible.length === 0) return null;
 
   return (
@@ -285,7 +202,12 @@ function SuggestedTracks({
         <Pressable
           key={song.id}
           style={suggestedStyles.row}
-          onPress={() => previewSong(song)}
+          accessibilityRole="button"
+          onPress={() => {
+            if (focused && owns()) void usePlayerStore.getState().playSuggestedNow(song).catch(() => {
+              if (owns()) toast.show(t("Couldn't play the song"));
+            });
+          }}
         >
           <View style={suggestedStyles.artwork}>
             <Cover uri={songCoverUrl(song, COVER.thumb)} size={48} />
@@ -295,7 +217,7 @@ function SuggestedTracks({
               style={[
                 suggestedStyles.songTitle,
                 { color: textColor },
-                previewing === song.id && { color: pagePalette?.accent ?? colors.accent },
+                currentId === song.id && { color: pagePalette?.accent ?? colors.accent },
               ]}
               numberOfLines={1}
             >
@@ -311,7 +233,7 @@ function SuggestedTracks({
             hitSlop={12}
             accessibilityRole="button"
             accessibilityLabel={t('Add to a playlist')}
-            onPress={() => void addSong(song)}
+            onPress={(event) => { event.stopPropagation(); void addSong(song); }}
             style={({ pressed }) => [
               suggestedStyles.addButton,
               pressed && { opacity: 0.6 },
@@ -811,6 +733,7 @@ export default function PlaylistScreen() {
         accessibilityElementsHidden={!!orderMode} importantForAccessibility={orderMode ? 'no-hide-descendants' : 'auto'}>
       <TrackListView
         playlistPresentation
+        locateCurrentTrack
         primuseAlbumPresentation={playlistStyle === 'primuse'
           ? { sourceHref: `/playlist/${id}`, meta: metaParts.slice(1).join(' · ') } : undefined}
         title={data.playlist.name}
@@ -866,10 +789,10 @@ export default function PlaylistScreen() {
         footer={
           !offline && data.songs.length > 0 ? (
             <SuggestedTracks
+              key={`${profile}:${id}`}
               songs={data.songs}
               playlistId={id}
               playlistName={data.playlist.name}
-              onAdded={() => {}}
             />
           ) : undefined
         }

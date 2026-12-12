@@ -1,4 +1,4 @@
-/** Publisher-provided notes/chapters; no media is fetched until Play is tapped. */
+/** Show notes and chapter navigation; audio loads only on a playback action. */
 import { fetch } from 'expo/fetch';
 import { useQuery } from '@tanstack/react-query';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
@@ -22,7 +22,7 @@ import { usePodcastStorageVisit } from '@/hooks/usePodcastStorageVisit';
 import { useT } from '@/i18n';
 import { captureLyricOwner } from '@/lib/lyricOwner';
 import { hashKey } from '@/lib/localLibrary';
-import { fetchPodcastChapters, normalizePodcastChapters } from '@/lib/podcastChapters';
+import { activePodcastChapterStart, chaptersFromShowNotes, fetchPodcastChapters, normalizePodcastChapters } from '@/lib/podcastChapters';
 import * as Db from '@/lib/podcastDb';
 import { playPodcastEpisodeAt } from '@/lib/podcastEpisodePlayback';
 import { podcastShowNotes, safePodcastUrl } from '@/lib/podcastShowNotes';
@@ -83,8 +83,23 @@ export default function PodcastEpisodeScreen() {
     }
     return () => { void queryClient.cancelQueries({ queryKey: detailsKey, exact: true }); void queryClient.cancelQueries({ queryKey: chaptersKey, exact: true }); };
   }, [focused, detailsKey, chaptersKey, auth, offline, automaticOffline]);
-  const chapters = useMemo(() => remote.data ?? normalizePodcastChapters(episode?.chapters ?? []), [remote.data, episode?.chapters]);
-  const notes = useMemo(() => podcastShowNotes(episode?.descriptionHtml ?? episode?.description, channel?.siteUrl ?? channel?.feedUrl), [episode?.descriptionHtml, episode?.description, channel?.siteUrl, channel?.feedUrl]);
+  const notesSource = episode?.descriptionHtml || episode?.description;
+  const notesBase = channel?.siteUrl ?? channel?.feedUrl;
+  const notes = useMemo(() => podcastShowNotes(notesSource, notesBase), [notesSource, notesBase]);
+  const officialChapters = useMemo(() => remote.data?.length ? remote.data : normalizePodcastChapters(episode?.chapters ?? []), [remote.data, episode?.chapters]);
+  const generatedChapters = useMemo(() => {
+    if (officialChapters.length) return [];
+    const chapters = chaptersFromShowNotes(notes, episode?.duration);
+    if (chapters.length || !notesSource?.includes('\n') || !/<[a-z!/]/i.test(notesSource)) return chapters;
+    return chaptersFromShowNotes(podcastShowNotes(notesSource, notesBase, true), episode?.duration);
+  }, [notes, officialChapters, episode?.duration, notesSource, notesBase]);
+  const chapters = officialChapters.length ? officialChapters : generatedChapters;
+  const activeChapter = usePlayerStore((state) => {
+    if (!focused || tab !== 'chapters' || !episode || !chapters.length) return undefined;
+    const song = currentSong(state);
+    return song?.id === episode.id && song.podcastChannelId === episode.channelId
+      ? activePodcastChapterStart(chapters, state.positionSec) : undefined;
+  });
   const transcripts = useMemo(() => (episode?.transcripts ?? []).filter((item) => safePodcastUrl(item.url)).slice(0, 10), [episode?.transcripts]);
   const rows = useMemo<DetailRow[]>(() => tab === 'chapters' ? chapters.map((chapter) => ({ kind: 'chapter', chapter }))
     : [...notes.map((block): DetailRow => ({ kind: 'note', block })), ...transcripts.map((transcript): DetailRow => ({ kind: 'transcript', transcript }))], [tab, notes, chapters, transcripts]);
@@ -139,6 +154,7 @@ export default function PodcastEpisodeScreen() {
         {remote.isError ? <Text style={styles.metadata}>{t('Could not load chapters. Try again.')}</Text> : null}
         {offline && isManualOffline() && !remote.data ? <Text style={styles.metadata}>{t('Online chapters are unavailable offline.')}</Text> : null}
       </View> : null}
+      {tab === 'chapters' && generatedChapters.length > 0 ? <Text style={styles.metadata}>{t('Chapters from show notes')}</Text> : null}
     </View>;
   return <View style={[styles.safe, { paddingTop: insets.top }]}>
     <View style={styles.top}><BackChevron /><Text style={styles.topTitle}>{t('Episode details')}</Text><View style={{ width: 26 }} /></View>
@@ -151,8 +167,10 @@ export default function PodcastEpisodeScreen() {
             <Text style={styles.link}>{t('Read transcript in app')}</Text><Text style={styles.metadata}>{[item.transcript.language, item.transcript.type].filter(Boolean).join(' · ')}</Text>
           </View><Icon name="open-outline" size={18} color={colors.textMuted} />
         </GlassPressable> : <View style={styles.chapter}>
-          <GlassPressable variant="subtle" disabled={busy} style={styles.chapterMain} onPress={() => { void play(item.chapter.startSec); }} accessibilityRole="button">
-            <Text style={styles.chapterTime}>{clock(item.chapter.startSec)}</Text><Text style={styles.chapterTitle}>{item.chapter.title}</Text>
+          <GlassPressable variant="subtle" disabled={busy} style={styles.chapterMain} onPress={() => { void play(item.chapter.startSec); }}
+            accessibilityRole="button" accessibilityState={{ selected: item.chapter.startSec === activeChapter }}>
+            <Text style={styles.chapterTime}>{clock(item.chapter.startSec)}</Text>
+            <Text style={[styles.chapterTitle, item.chapter.startSec === activeChapter && { color: colors.accent, fontWeight: '600' }]}>{item.chapter.title}</Text>
           </GlassPressable>
           {item.chapter.url ? <GlassPressable variant="subtle" hitSlop={10} accessibilityRole="link" accessibilityLabel={t('Open website')}
             onPress={() => openLink(item.chapter.url!)}><Icon name="open-outline" size={20} color={colors.textMuted} /></GlassPressable> : null}

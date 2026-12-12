@@ -25,7 +25,10 @@ class HighRefreshModule : Module() {
     OnDestroy {
       registeredContext?.removeExtraWindowEventListener(extraWindowListener)
       registeredContext = null
+      android.os.Handler(android.os.Looper.getMainLooper()).post { HighRefresh.measureWindowFrames(false) }
     }
     AsyncFunction("getDiagnostics") { HighRefresh.diagnostics() }.runOnQueue(Queues.MAIN)
+    AsyncFunction("measureWindowFrames") { enabled: Boolean -> HighRefresh.measureWindowFrames(enabled) }.runOnQueue(Queues.MAIN)
+    AsyncFunction("takeWindowFrameSample") { HighRefresh.takeWindowFrameSample() }.runOnQueue(Queues.MAIN)
   }
 }

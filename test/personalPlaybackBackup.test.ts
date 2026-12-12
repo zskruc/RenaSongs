@@ -77,7 +77,7 @@ test('production shuffle restore fills only an unset choice and preserves an exp
 });
 
 test('actual playback backup validator strips Song URLs, files, comments and credentials while retaining stable IDs and metadata', () => {
-  const mod = execute('../src/lib/personalPlaybackBackup.ts', { '@/store/playHistory': {}, '@/store/playCounts': {}, '@/store/shufflePreferences': {}, './profilePlayCounts': countModel, './weightedShuffle': shuffleModel, '@/store/playlistRecovery': {} });
+  const mod = execute('../src/lib/personalPlaybackBackup.ts', { '@/store/playHistory': {}, '@/store/playCounts': {}, '@/store/shufflePreferences': {}, '@/store/playbackAdaptations': {}, './profilePlayCounts': countModel, './weightedShuffle': shuffleModel, '@/store/playlistRecovery': {} });
   const value = mod.validatePersonalPlaybackBackup({ version: 1, history: [{ playedAt: 20, song: { id: 'one', title: 'One', artist: 'Artist', albumId: 'album', coverArt: 'https://private.test/art', localUri: 'file:///private', url: 'https://private.test/audio?token=secret', comment: 'private', headers: { Authorization: 'secret' }, auth: { token: 'secret' } } }], counts: { one: 4 }, shuffleMode: 'rareSongs' });
   assert.equal(value.history[0].song.id, 'one'); assert.equal(value.history[0].song.artist, 'Artist'); assert.equal(value.history[0].song.albumId, 'album');
   assert.equal(JSON.stringify(value).includes('private'), false); assert.equal(JSON.stringify(value).includes('secret'), false);

@@ -26,7 +26,7 @@ import {
 } from 'expo-audio';
 import { fetch as expoFetch } from 'expo/fetch';
 import * as Network from 'expo-network';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { create } from 'zustand';
 
 import {
@@ -50,7 +50,8 @@ import {
 } from '@/api/backend';
 import { CLIENT_NAME } from '@/api/subsonic';
 import { unshuffleQueue } from '@/lib/unshuffleQueue';
-import { isSpokenContent } from '@/lib/currentContentKind';
+import { currentContentClassifier, getSongContentKind, isSpokenContent } from '@/lib/currentContentKind';
+import { MUSIC_PLAYBACK_SPEEDS, spokenPlaybackKey } from '@/lib/spokenPlayback';
 // The data layer's, not the backend's: `getRandomSongs` honours the library
 // filter and asks each library for its share (the rest of the mix cannot be
 // filtered, see `radioCandidates`), and `coverArtUrl` hands back the file on
@@ -67,6 +68,7 @@ import {
   type PlaybackRecoveryTicket,
 } from '@/lib/backgroundPlayback';
 import { favoriteLabel, favoriteState, onFavoritesChange, toggleFavorite } from '@/lib/remoteFavorite';
+import { musicAffinity, musicGenreTags } from '@/lib/musicAffinity';
 import type { Remap } from '@/lib/navidromeRemap';
 import { remapSong } from '@/lib/navidromeRemap';
 import { noteOwnReport } from '@/lib/ownReports';
@@ -77,6 +79,7 @@ import { queryClient } from '@/lib/query';
 import {
   appendEnd,
   dealt,
+  handAdded,
   insertNext,
   moveIn,
   nextPlayable,
@@ -103,7 +106,8 @@ import { podcastStartPosition, podcastOutroReached } from '@/lib/podcastPlayback
 import { podcastFile, usePodcastDownloads } from './podcastDownloads';
 import { profileScopeId, useAuthStore } from './auth';
 import { getShuffleMode } from './shufflePreferences';
-import { weightedShuffle } from '@/lib/weightedShuffle';
+import { shuffleByRecentListening, spreadShuffleGroups, weightedShuffle } from '@/lib/weightedShuffle';
+import { trackTransitionKey, validTrackTransition, type TrackTransition } from '@/lib/trackTransition';
 import { savedListeningSong, sessionSpace, shuffleLinkedGroups, expandShuffleLinks, type ListeningSession, type ListeningSpace, type LocalChapter } from '@/lib/listeningTools';
 import { chapterEnd, chapterStopReached, type ChapterStop } from '@/lib/localChapters';
 import { checkpointListeningSession, currentListeningSource, listeningSourceKey, mutateListeningSource, useListeningTools } from './listeningTools';
@@ -116,7 +120,7 @@ import { prefetchSilenceBounds, useSilenceTrim } from './silenceTrim';
 import { checkAutoUrlNow } from './autoUrl';
 import { castSetState, castSetVolumeLevel, castUpdate, initCastMedia } from './castMedia';
 import { useDownloads } from './downloads';
-import { useEqualizer } from './equalizer';
+import { setSpeechEnhancement, useEqualizer } from './equalizer';
 import {
   initJukebox,
   isJukeboxActive,
@@ -132,7 +136,8 @@ import { useLastPlayed } from './lastPlayed';
 import { offLocalNetwork, useNetworkType } from './networkType';
 import { useOfflineQueue } from './offlineQueue';
 import { ownedPlayCounts, usePlayCounts } from './playCounts';
-import { usePlayHistory } from './playHistory';
+import { playHistoryMatchesProfile, usePlayHistory } from './playHistory';
+import { isDislikedSong, markEarlySkip, recentSkips, scopedPlaybackAdaptations, usePlaybackAdaptations } from './playbackAdaptations';
 import { scrobbleThresholdSec, useSettings, type TranscodeFormat } from './settings';
 import { cachedUri, useSongCache } from './songCache';
 import { useToast } from './toast';
@@ -280,6 +285,17 @@ function activePlayer(): AudioPlayer | null {
   return players[activeIdx];
 }
 
+type PlaybackAudioExtensions = AudioPlayer & {
+  setSpokenPauseSkipping?: (enabled: boolean) => void;
+  setMusicSpectrumEnabled?: (enabled: boolean) => void;
+  getMusicSpectrum?: () => number[];
+};
+
+/** The foreground effect owns a lease on this output and releases it on blur. */
+export function playerSpectrumOutput(): PlaybackAudioExtensions | null {
+  return remoteKind() ? null : activePlayer();
+}
+
 const lastPowerPolicy = new WeakMap<AudioPlayer, string>();
 let lastBackgroundPowerStatus: AudioPlayer['powerStatus'] | null = null;
 let expectedAudioBeatIntervalMs = 500;
@@ -304,15 +320,17 @@ function syncPlaybackPowerPolicy() {
     || (!stoppedAtEnd && !!next && !definitelyLocalPlayback(next)) || canExtend;
   // These features depend on the native heartbeat if JS timers are suspended.
   // Keep their existing precision; ordinary background playback needs fewer ticks.
-  const precise = settings.crossfadeSec > 0 || !!state.sleepEndsAt || !!state.chapterStop
+  const precise = settings.crossfadeSec > 0 || !!selectedTrackTransition(state, ni) || !!state.sleepEndsAt || !!state.chapterStop
     || useSilenceTrim.getState().enabled || !!fadeState || !!pauseFadeTimer || !!sleepFadeTimer
     || !!(song?.podcastChannelId && getPodcastPreferences(song.podcastChannelId).outroSec);
   const background = AppState.currentState !== 'active';
+  const spoken = speechSettingsFor(song);
   // Media3 1.9.0 has a known compressed-offload/gapless-playlist stall. Limit
   // this opt-in to one finite item; native repeats these checks before mutation.
   const allowOffload = background && !precise && !remoteKind() && state.queue.length === 1
     && state.repeat === 'off' && !state.radioMode && !!song && (!song.url || !!song.vod)
-    && state.speed === 1 && !useEqualizer.getState().enabled && settings.replayGain === 'off';
+    && speedFor(song) === 1 && !spoken?.enhanceVoice && !spoken?.shortenSilence
+    && !useEqualizer.getState().enabled && settings.replayGain === 'off';
   for (const player of players) {
     if (!player || typeof player.setPlaybackPowerPolicy !== 'function') continue;
     const offload = allowOffload && player === activePlayer();
@@ -950,8 +968,7 @@ function syncCastMedia(): void {
 }
 
 /** Server-owned bounded continuation; explicit end boundaries keep the tail empty. */
-function jukeboxUpcoming(index: number): Song[] {
-  const state = usePlayerStore.getState();
+function jukeboxUpcoming(index: number, state = usePlayerStore.getState()): Song[] {
   if (state.repeat === 'one' || state.sleepAtSongEnd || state.chapterStop) return [];
   return state.queue.slice(index + 1);
 }
@@ -962,16 +979,17 @@ function syncJukeboxUpcoming(): void {
 }
 
 /** Loads the track at `index` into the remote output and syncs state. */
-async function remoteLoadIndex(index: number, autoplay: boolean, startSec = 0): Promise<boolean> {
-  const state = usePlayerStore.getState();
+async function remoteLoadIndex(index: number, autoplay: boolean, startSec = 0, suggested?: SuggestedQueueStart): Promise<boolean> {
+  const live = usePlayerStore.getState();
+  const state = suggested ? { ...live, queue: suggested.queue, queuedCount: suggested.queuedCount } : live;
   const song = state.queue[index];
   if (!song) return false;
   const askedLoad = loadToken, askedAuth = useAuthStore.getState().auth, output = remoteKind();
   const current = () => askedLoad === loadToken && askedAuth === useAuthStore.getState().auth
-    && output === remoteKind() && usePlayerStore.getState().queue[index] === song;
-  scrobbledThisTrack = false;
+    && output === remoteKind() && (suggested ? suggested.current() : usePlayerStore.getState().queue[index] === song);
+  if (!suggested) scrobbledThisTrack = false;
   const ok = isJukeboxActive()
-    ? await jukeboxLoad(song, autoplay, startSec, jukeboxUpcoming(index), index)
+    ? await jukeboxLoad(song, autoplay, startSec, jukeboxUpcoming(index, state), index)
     : await loadUpnpRemoteTrack(
         {
           queue: state.queue,
@@ -981,18 +999,21 @@ async function remoteLoadIndex(index: number, autoplay: boolean, startSec = 0): 
           shuffle: state.shuffle,
           repeat: state.repeat,
         },
-        autoplay,
+        autoplay, suggested ? current : undefined,
       );
   if (!current()) return false;
+  const queueChange = suggested ? { queue: suggested.queue, queuedCount: suggested.queuedCount } : {};
+  if (suggested) { pushHistory(); scrobbledThisTrack = false; }
   if (!ok) {
     const { devices, deviceId } = useUpnp.getState();
     const device = isJukeboxActive() ? 'jukebox' : devices.find((d) => d.id === deviceId)?.name ?? '?';
     note(`cast refused: ${song.suffix ?? '?'} on ${device}`);
     useToast.getState().show(tg("This song can't be cast"));
-    usePlayerStore.setState({ index, isPlaying: false, isBuffering: false });
+    usePlayerStore.setState({ ...queueChange, index, isPlaying: false, isBuffering: false });
     return false;
   }
   usePlayerStore.setState({
+    ...queueChange,
     index,
     positionSec: startSec,
     durationSec: song.duration ?? 0,
@@ -1066,16 +1087,22 @@ interface StartPosition {
   modes?: Pick<ListeningSession, 'shuffle' | 'repeat' | 'speed'>;
 }
 
+interface SuggestedQueueStart {
+  queue: Song[];
+  queuedCount: number;
+  current: () => boolean;
+}
+
 async function loadIndex(index: number, autoplay: boolean, recoveryTicket?: PlaybackRecoveryTicket,
-  startPosition?: StartPosition): Promise<boolean> {
+  startPosition?: StartPosition, suggested?: SuggestedQueueStart): Promise<boolean> {
   const owner = useAuthStore.getState().auth;
-  const candidate = usePlayerStore.getState().queue[index];
+  const candidate = (suggested?.queue ?? usePlayerStore.getState().queue)[index];
   const priority = !!owner && !useAuthStore.getState().offline && autoplay && !remoteKind()
     && !!candidate && !candidate.url && !localSourceFor(candidate);
   const sourceIntent = streamWarming.beginSource(priority);
   let installed = false;
   try {
-    installed = await loadIndexSource(index, autoplay, recoveryTicket, sourceIntent, owner, startPosition);
+    installed = await loadIndexSource(index, autoplay, recoveryTicket, sourceIntent, owner, startPosition, suggested);
     return installed;
   } finally {
     if (!installed) {
@@ -1089,13 +1116,13 @@ async function loadIndex(index: number, autoplay: boolean, recoveryTicket?: Play
 }
 
 async function loadIndexSource(index: number, autoplay: boolean, recoveryTicket?: PlaybackRecoveryTicket,
-  sourceIntent?: object, requestOwner = useAuthStore.getState().auth, startPosition?: StartPosition): Promise<boolean> {
-  const stillCurrent = startPosition?.current;
+  sourceIntent?: object, requestOwner = useAuthStore.getState().auth, startPosition?: StartPosition, suggested?: SuggestedQueueStart): Promise<boolean> {
+  const stillCurrent = startPosition?.current ?? suggested?.current;
   if (stillCurrent && !stillCurrent()) return false;
   if (recoveryTicket && recoveryTargetIndex(recoveryTicket) === null) return false;
   const token = ++loadToken;
   const progressScope = profileScopeId();
-  const progressCandidate = currentSong({ ...usePlayerStore.getState(), index });
+  const progressCandidate = suggested ? suggested.queue[index] : currentSong({ ...usePlayerStore.getState(), index });
   const requestedProgressVersion = progressCandidate ? podcastProgressVersion(progressCandidate, progressScope) : 0;
   // Anything asked to play is the app in use, whoever asked: the button, the
   // notification, the car, a headset. The window is only for the track the
@@ -1105,8 +1132,10 @@ async function loadIndexSource(index: number, autoplay: boolean, recoveryTicket?
   // rather than get stuck. `nextIndex` already avoids this during a normal
   // advance, so this covers the rest (previous, taps, queue restore).
   if (useAuthStore.getState().offline) {
-    const q = usePlayerStore.getState().queue;
+    const q = suggested?.queue ?? usePlayerStore.getState().queue;
     if (q[index] && !playableOffline(q[index])) {
+      // The target of an explicit suggestion must never turn into another song.
+      if (suggested) return false;
       let target = -1;
       for (let i = index + 1; i < q.length; i++) {
         if (playableOffline(q[i])) {
@@ -1128,14 +1157,17 @@ async function loadIndexSource(index: number, autoplay: boolean, recoveryTicket?
   }
   cutCrossfade();
   pendingSeek = null;
-  setStreamOffset(0);
-  sourceHasLength = null; // unknown until the new source is loaded
-  scrobbledThisTrack = false;
-  consumeQueuedOnIndexChange(index);
+  if (!suggested) {
+    setStreamOffset(0);
+    sourceHasLength = null; // unknown until the new source is loaded
+    scrobbledThisTrack = false;
+    consumeQueuedOnIndexChange(index);
+  }
   if (remoteKind()) {
     // A failed remote command may already have replaced the server's source.
     // It cannot prove the old song still plays, so do not roll back to it.
-    await remoteLoadIndex(index, autoplay);
+    const ok = await remoteLoadIndex(index, autoplay, 0, suggested);
+    if (suggested) return ok;
     return true;
   }
   await Promise.all([ensureAudioMode(), useEqualizer.getState().hydrate()]);
@@ -1145,15 +1177,20 @@ async function loadIndexSource(index: number, autoplay: boolean, recoveryTicket?
   // queue that no longer exists, while the screen went on describing the one
   // that does — the report was tapping a song and being shown a different one,
   // with the right audio. Whoever came last owns playback; this one is done.
-  if (token !== loadToken) return true;
+  if (token !== loadToken) return !suggested;
   if (useAuthStore.getState().auth !== requestOwner || (stillCurrent && !stillCurrent())) return false;
   if (recoveryTicket) {
     const target = recoveryTargetIndex(recoveryTicket);
     if (target === null) return false;
     index = target;
   }
-  const song = usePlayerStore.getState().queue[index];
+  const song = (suggested?.queue ?? usePlayerStore.getState().queue)[index];
   if (!song) return false;
+  if (spokenSettingsKey(song)) {
+    await usePodcastPreferences.getState().load().catch(() => {});
+    if (token !== loadToken || requestOwner !== useAuthStore.getState().auth || progressScope !== profileScopeId()
+      || usePlayerStore.getState().queue[index]?.id !== song.id || (stillCurrent && !stillCurrent())) return false;
+  }
   const progressVersion = progressCandidate?.id === song.id ? requestedProgressVersion : podcastProgressVersion(song, progressScope);
   // A song with no duration draws 0:00 and every seek on the bar lands on zero.
   // The keys say which code built the song object, which is the open question.
@@ -1180,7 +1217,7 @@ async function loadIndexSource(index: number, autoplay: boolean, recoveryTicket?
   }
   // The player may have just been created, so the reset above had nothing to
   // reach: this source starts at the beginning either way.
-  setStreamOffset(fromOffset ? position : 0, p);
+  if (!suggested) setStreamOffset(fromOffset ? position : 0, p);
   try {
     // Replaced native sources can inherit playWhenReady from the old one.
     // Keep this source silent until its resume seek and ownership check finish.
@@ -1188,6 +1225,7 @@ async function loadIndexSource(index: number, autoplay: boolean, recoveryTicket?
     replaceSource(p, sourceFor(song, fromOffset ? position : 0));
   } catch (e) {
     if (startPosition) p.volume = effectiveVolume(currentSong(usePlayerStore.getState()));
+    if (suggested) scheduleNextSource(true);
     // Counted apart from the failures the player reports on its own: this one
     // never got as far as the player, and the two look identical from the
     // outside: the same toast over a song that does not start. A report of one
@@ -1197,12 +1235,19 @@ async function loadIndexSource(index: number, autoplay: boolean, recoveryTicket?
     useToast.getState().show(tg("Couldn't play the song"));
     return false;
   }
+  if (suggested) {
+    pushHistory();
+    setStreamOffset(0, p);
+    sourceHasLength = null;
+    scrobbledThisTrack = false;
+  }
   // The player is holding this song now and whatever it held before is gone,
   // so the screen follows it here and not one line later: everything below can
   // fail, and none of it can put the old song back.
   const seekGeneration = resumeSeekGeneration;
   beginLongFormTrack(song, progressScope, progressVersion, !!song.podcastChannelId && !recoveryTicket && !startPosition);
   usePlayerStore.setState({
+    ...(suggested ? { queue: suggested.queue, queuedCount: suggested.queuedCount } : {}),
     index,
     positionSec: position,
     ...(startPosition?.modes ? startPosition.modes : {}),
@@ -1811,35 +1856,24 @@ const BATCH_SIZE = 12;
  * without a Last.fm agent answer nothing here, which is why the mix still needs
  * the fallback tiers below.
  */
-let similarArtistsCache: { seedId: string; names: string[] } | null = null;
+type RadioArtist = { id: string; name: string };
+let similarArtistsCache: { auth: SubsonicAuth; seedId: string; artists: RadioArtist[] } | null = null;
 
-async function similarArtistCandidates(auth: SubsonicAuth, seed: Song): Promise<Song[]> {
-  if (!seed.artistId) return [];
-  if (similarArtistsCache?.seedId !== seed.id) {
+async function similarArtistCandidates(auth: SubsonicAuth, seed: Song): Promise<{ artists: RadioArtist[]; songs: Song[] }> {
+  if (!seed.artistId) return { artists: [], songs: [] };
+  if (similarArtistsCache?.auth !== auth || similarArtistsCache.seedId !== seed.id) {
     const info = await getArtistInfo(auth, seed.artistId);
-    similarArtistsCache = { seedId: seed.id, names: info.similarArtists.map((a) => a.name) };
+    if (useAuthStore.getState().auth !== auth) return { artists: [], songs: [] };
+    similarArtistsCache = { auth, seedId: seed.id, artists: info.similarArtists };
   }
   // Shuffled, not the top N: over a long mix this walks the whole list instead
   // of hammering the same four artists batch after batch.
-  const names = dealt(similarArtistsCache.names).slice(0, SIMILAR_ARTISTS);
+  const { artists } = similarArtistsCache;
+  const names = dealt(artists).slice(0, SIMILAR_ARTISTS);
   const lists = await Promise.all(
-    names.map((n) => getTopSongs(auth, n, SONGS_PER_SIMILAR_ARTIST).catch(() => [] as Song[])),
+    names.map(({ name, id }) => getTopSongs(auth, name, SONGS_PER_SIMILAR_ARTIST, id).catch(() => [] as Song[])),
   );
-  return lists.flat();
-}
-
-/**
- * Random songs from the seed's genre. When the track carries no genre tag, the
- * one its album siblings carry: tags live per file, so an untagged track can
- * perfectly well sit inside an otherwise tagged album. Empty if neither has one.
- */
-async function genreCandidates(auth: SubsonicAuth, seed: Song): Promise<Song[]> {
-  let genre = seed.genre;
-  if (!genre && seed.albumId) {
-    const { songs } = await getAlbum(auth, seed.albumId);
-    genre = songs.find((s) => s.genre)?.genre;
-  }
-  return genre ? getRandomSongs(20, genre) : [];
+  return { artists, songs: lists.flat() };
 }
 
 /**
@@ -1855,15 +1889,31 @@ async function genreCandidates(auth: SubsonicAuth, seed: Song): Promise<Song[]> 
  * takes a folder and a song does not say which library it came from (#39).
  */
 async function radioCandidates(auth: SubsonicAuth, seed: Song, have: Set<string>): Promise<Song[]> {
+  const owns = captureLyricOwner(), classify = currentContentClassifier();
+  if (classify(seed) !== 'music' || seed.url) return [];
   const picked: Song[] = [];
   const seen = new Set(have);
   const perArtist = new Map<string, number>();
+  const context = [seed];
+  const [similar, related, own] = await Promise.all([
+    getSimilarSongs(auth, seed.id, 30).catch(() => [] as Song[]),
+    similarArtistCandidates(auth, seed).catch(() => ({ artists: [], songs: [] })),
+    seed.artist ? getTopSongs(auth, seed.artist, 20, seed.artistId).catch(() => [] as Song[]) : [],
+  ]);
+  if (!owns()) return [];
+  // Album siblings can supply the missing style tags for an untagged seed.
+  if (!musicGenreTags(context).length && seed.albumId) {
+    const album = await getAlbum(auth, seed.albumId).catch(() => null);
+    if (!owns()) return [];
+    context.push(...(album?.songs.filter((song) => classify(song) === 'music') ?? []));
+  }
+  const fits = musicAffinity(context, related.artists);
 
   /** Adds what fits from a pool, in random order and respecting the cap. */
-  const take = (songs: Song[]) => {
-    for (const s of dealt(songs)) {
+  const take = (songs: readonly Song[]) => {
+    for (const s of dealt([...songs])) {
       if (picked.length >= BATCH_SIZE) return;
-      if (s.url || seen.has(s.id)) continue;
+      if (s.url || s.unavailable || seen.has(s.id) || classify(s) !== 'music' || isDislikedSong(s) || !fits(s)) continue;
       const artist = s.artistId ?? s.artist ?? '';
       const n = perArtist.get(artist) ?? 0;
       if (n >= MAX_PER_ARTIST) continue;
@@ -1873,30 +1923,20 @@ async function radioCandidates(auth: SubsonicAuth, seed: Song, have: Set<string>
     }
   };
 
-  const affinity = await Promise.all([
-    getSimilarSongs(auth, seed.id, 30).catch(() => [] as Song[]),
-    similarArtistCandidates(auth, seed).catch(() => [] as Song[]),
-    seed.artist
-      ? getTopSongs(auth, seed.artist, 20).catch(() => [] as Song[])
-      : Promise.resolve([] as Song[]),
-  ]);
-  take(affinity.flat());
+  take([...similar, ...related.songs, ...own]);
 
-  for (const tier of [() => genreCandidates(auth, seed), () => getRandomSongs(50)]) {
+  const genres = musicGenreTags(context).slice(0, 3);
+  for (const tier of [...genres.map((genre) => () => getRandomSongs(20, genre)), () => getRandomSongs(50)]) {
     if (picked.length >= BATCH_SIZE) break;
     try {
-      take(await tier());
+      const tracks = await tier();
+      if (!owns()) return [];
+      take(tracks);
     } catch {
       continue; // this tier failed; the next one might work
     }
   }
-  if (picked.length > 0) return picked;
-
-  // Nothing at all: on a library small or homogeneous enough, the per-artist
-  // cap can eat every candidate there was. A batch by one artist beats the mix
-  // going silent.
-  const anything = await getRandomSongs(50).catch(() => [] as Song[]);
-  return anything.filter((s) => !s.url && !have.has(s.id)).slice(0, BATCH_SIZE);
+  return picked;
 }
 
 // ── The rest of the artist ─────────────────────────────────────────────────
@@ -1925,8 +1965,10 @@ function artistOfQueue(sourceHref: string | null): string | null {
  * someone who may well stop after the popular tracks (#50).
  */
 async function extendWithArtistCatalog(auth: SubsonicAuth, artistId: string, href: string) {
+  const owns = captureLyricOwner();
   if (artistFill?.href !== href) {
     const { albums } = await getArtist(auth, artistId);
+    if (!owns() || usePlayerStore.getState().sourceHref !== href) return false;
     // Oldest first, like "Play discography": once the popular tracks are done,
     // what follows is the artist's story in order.
     artistFill = {
@@ -1936,15 +1978,16 @@ async function extendWithArtistCatalog(auth: SubsonicAuth, artistId: string, hre
     };
   }
   const fill = artistFill;
+  const classify = currentContentClassifier();
   while (fill.next < fill.albums.length) {
     const album = fill.albums[fill.next];
     fill.next += 1;
     const { songs } = await getAlbum(auth, album.id);
     const st = usePlayerStore.getState();
     // The queue may have moved on while the server answered.
-    if (st.sourceHref !== href) return false;
+    if (!owns() || st.sourceHref !== href) return false;
     const have = new Set(st.queue.map((s) => s.id));
-    const fresh = songs.filter((s) => !have.has(s.id) && !s.url);
+    const fresh = songs.filter((s) => !have.has(s.id) && !s.url && !s.unavailable && !isDislikedSong(s) && classify(s) === 'music');
     // Nothing new: the album was already in the queue (it came from "Play
     // discography", or its songs are the popular ones). On to the next.
     if (fresh.length === 0) continue;
@@ -1969,7 +2012,7 @@ async function maybeQueueAutoplay() {
   if ((repeat !== 'off' && !radioMode) || index < queue.length - 2) return;
   const { auth, offline } = useAuthStore.getState();
   if (!auth || offline) return;
-  if (!radioMode && useSettings.getState().saveAudiobookProgress && isAudiobookTrack(queue[index])) return;
+  if (!queue[index] || isSpokenContent(queue[index])) return;
   // Before the mix, and before the autoplay setting has a say: this is not
   // similar music, it is the artist that was asked for. A mix is left alone,
   // since there the drift is the whole point.
@@ -1980,11 +2023,12 @@ async function maybeQueueAutoplay() {
     } catch {
       // The catalogue is unreachable; the mix below is still worth a try.
     }
+    if (useAuthStore.getState().auth !== auth || usePlayerStore.getState().sourceHref !== sourceHref) return;
   }
   // Radio extends even if autoplay is off: you started it manually.
   if (!useSettings.getState().autoplaySimilar && !radioMode) return;
   const last = queue[queue.length - 1];
-  if (!last || last.url) return;
+  if (!last || last.url || isSpokenContent(last)) return;
   // Already asked for this tail: if that round is still going, its answer is
   // the answer, so wait for it rather than reporting nothing.
   if (autoplayFetchedFor === last.id) return autoplayRound ?? undefined;
@@ -2001,6 +2045,8 @@ async function fetchAutoplay(
   radioSeed: Song | null,
   queue: Song[],
 ): Promise<void> {
+  const owns = captureLyricOwner();
+  const { savedQueueId, sourceHref } = usePlayerStore.getState();
   // A mix always extends from the track it was started on. Seeding off the tail
   // (which is what plain autoplay does, and rightly so) made every batch reseed
   // on the previous batch's last track, so the mix drifted arbitrarily far from
@@ -2019,9 +2065,17 @@ async function fetchAutoplay(
   const st = usePlayerStore.getState();
   // The queue may have changed while the server was responding; we only add if
   // the last song is still the same.
-  if (st.queue[st.queue.length - 1]?.id !== last.id) return;
+  if (!owns() || st.savedQueueId !== savedQueueId || st.sourceHref !== sourceHref
+    || st.radioMode !== radioMode || st.queue[st.queue.length - 1] !== last) return;
   const have = new Set(st.queue.map((s) => s.id));
-  const picked = similar.filter((s) => !have.has(s.id) && !s.url).slice(0, 10);
+  const classify = currentContentClassifier();
+  const picked: Song[] = [];
+  for (const song of similar) {
+    if (song.url || song.unavailable || have.has(song.id) || isDislikedSong(song) || classify(song) !== 'music') continue;
+    have.add(song.id);
+    picked.push(song);
+    if (picked.length === 10) break;
+  }
   if (picked.length === 0) return;
   // Marked so the player can stop announcing the album or the playlist once
   // playback reaches them (`mixSeedOf`). Not in a radio: there the whole queue
@@ -2038,7 +2092,9 @@ function nextIndex(_manual: boolean): number | null {
   // Offline, tracks without local file (stream-only) are skipped; online any is
   // fine. `ok` decides if an index is a candidate.
   const offline = useAuthStore.getState().offline;
-  return nextPlayable(queue, index, repeat, (i) => !offline || playableOffline(queue[i]));
+  const disliked = usePlaybackAdaptations.getState().disliked.size ? scopedPlaybackAdaptations()?.disliked : undefined;
+  return nextPlayable(queue, index, repeat, (i) => (!offline || playableOffline(queue[i]))
+    && (queue[i].queued || !disliked?.has(queue[i].id)));
 }
 
 // ── Gapless ─────────────────────────────────────────────────────────────────
@@ -2083,12 +2139,14 @@ function gaplessReady(): boolean {
   if (settings.crossfadeSec > 0) return false;
   if (remoteKind()) return false;
   const st = usePlayerStore.getState();
+  if ((transitionPreview || usePlaybackAdaptations.getState().transitions.size) && selectedTrackTransition(st, nextIndex(false))) return false;
   // 'one' repeats through the native `loop`, and "stop at end of song" needs
   // the track to end for real so its `didJustFinish` arrives.
   if (useRepeatSection.getState().section || st.repeat === 'one' || st.sleepAtSongEnd || st.chapterStop || chapterStoppedLoad === loadToken || silenceTailManaged()) return false;
   const current = st.queue[st.index];
+  // Podcast loads restore per-episode progress and per-show playback rules.
   // A radio has no end to join anything to.
-  return !!current && (!current.url || !!current.cueSourceId);
+  return !!current && !current.podcastChannelId && (!current.url || !!current.cueSourceId);
 }
 
 /**
@@ -2276,7 +2334,17 @@ useSettings.subscribe((s) => {
 // another player, and it starts at 1.
 
 /** The speeds offered, in order. 1 is the normal one, and the default. */
-export const PLAYBACK_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
+export const PLAYBACK_SPEEDS = MUSIC_PLAYBACK_SPEEDS;
+let spokenRateRequest: { scope: string; key: string; rate: number } | undefined;
+
+export function spokenSettingsKey(song: Song | null | undefined): string | undefined {
+  return spokenPlaybackKey(song, getSongContentKind(song));
+}
+
+function speechSettingsFor(song: Song | null | undefined) {
+  const key = spokenSettingsKey(song);
+  return key ? getPodcastPreferences(key) : undefined;
+}
 
 /**
  * Rate a song should actually run at.
@@ -2285,11 +2353,20 @@ export const PLAYBACK_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
  * it is being fed and it stalls, so it always plays at 1. The choice is kept
  * either way and comes back with the next track that has a file behind it.
  */
-function speedFor(song: Song | null | undefined): number {
+function speedFor(song: Song | null | undefined, fallback = usePlayerStore.getState().speed): number {
   if (!song) return 1;
   // A station stalls if hurried; a podcast episode (`vod`) is a file and can.
-  if (song.url && !song.vod) return 1;
-  return usePlayerStore.getState().speed;
+  if (song.url && !song.vod && !song.cueSourceId) return 1;
+  const key = spokenSettingsKey(song);
+  const requested = spokenRateRequest;
+  const speed = key && requested?.key === key && requested.scope === profileScopeId()
+    ? requested.rate : (key ? getPodcastPreferences(key).speed : undefined) ?? fallback;
+  return Math.min(Platform.OS === 'android' ? 3 : 2, speed);
+}
+
+/** The rate of the owned output, used by displayed clocks and listening statistics. */
+export function currentPlaybackRate(state: PlayerState): number {
+  return remoteKind() ? 1 : speedFor(currentSong(state), state.speed);
 }
 
 /** Older queues have no speed. Invalid persisted values must never reach native audio. */
@@ -2300,7 +2377,7 @@ function savedSpeed(saved: StoredQueue): number {
 }
 
 /** Applies the speed of `song` to the player holding it. */
-function applySpeed(p: AudioPlayer | null, song: Song | null | undefined) {
+function applySpeed(p: PlaybackAudioExtensions | null, song: Song | null | undefined) {
   if (!p) return;
   try {
     // Before the rate, not after: the pitch is worked out when the rate is
@@ -2310,7 +2387,19 @@ function applySpeed(p: AudioPlayer | null, song: Song | null | undefined) {
   } catch {
     // ignore
   }
+  const spoken = speechSettingsFor(song);
+  const previous = lastSpeechEffects.get(p);
+  const enhanceVoice = spoken?.enhanceVoice ?? false;
+  const shortenSilence = spoken?.shortenSilence ?? false;
+  if ((previous?.enhanceVoice ?? false) !== enhanceVoice) {
+    try { setSpeechEnhancement(p, enhanceVoice); } catch { /* Optional device effect. */ }
+  }
+  if ((previous?.shortenSilence ?? false) !== shortenSilence) {
+    try { p.setSpokenPauseSkipping?.(shortenSilence); } catch { /* Optional native support. */ }
+  }
+  lastSpeechEffects.set(p, { enhanceVoice, shortenSilence });
 }
+const lastSpeechEffects = new WeakMap<AudioPlayer, { enhanceVoice: boolean; shortenSilence: boolean }>();
 
 // ── Crossfade ───────────────────────────────────────────────────────────────
 // When nearing the end of the track, the next one starts on the reserve player
@@ -2319,6 +2408,8 @@ function applySpeed(p: AudioPlayer | null, song: Song | null | undefined) {
 // notification and scrobble change when the fade starts, like Spotify.
 
 let fadeTimer: ReturnType<typeof setInterval> | null = null;
+let transitionPreview: { queue: Song[]; index: number; profile: string; value: TrackTransition } | null = null;
+let transitionReserve: { player: AudioPlayer; queue: Song[]; index: number; next: number; value: TrackTransition } | null = null;
 /** Outgoing player while a fade is in progress. */
 let fadingOut: AudioPlayer | null = null;
 /**
@@ -2348,6 +2439,8 @@ function cutCrossfade() {
   // an operation that any intervention (track change, seek, pause,
   // reset…) must abort: goes through here, which is the common path.
   cancelHandoff();
+  transitionPreview = null;
+  dropTransitionReserve();
   if (fadeTimer) {
     clearInterval(fadeTimer);
     fadeTimer = null;
@@ -2381,6 +2474,82 @@ function cutCrossfade() {
   }
   const p = activePlayer();
   if (p) p.volume = effectiveVolume(currentSong(usePlayerStore.getState()));
+}
+
+function dropTransitionReserve() {
+  const prepared = transitionReserve;
+  transitionReserve = null;
+  if (prepared) {
+    try { prepared.player.pause(); } catch { /* player already stopped */ }
+  }
+}
+
+function transitionMusic(song: Song | undefined): song is Song {
+  return !!song && !song.url && !isSpokenContent(song) && !!localSourceFor(song) && (song.duration ?? 0) >= 4;
+}
+
+export function currentTrackTransitionPair(songId?: string): { from: Song; to: Song } | null {
+  const state = usePlayerStore.getState(), from = state.queue[state.index], next = nextIndex(false);
+  const to = next === null ? undefined : state.queue[next];
+  if (remoteKind() || state.repeat === 'one' || (songId && from?.id !== songId)
+    || !transitionMusic(from) || !transitionMusic(to) || from.id === to.id) return null;
+  return { from, to };
+}
+
+function selectedTrackTransition(state: PlayerState, next: number | null): TrackTransition | undefined {
+  if (next === null || state.repeat === 'one' || state.sleepSongsLeft || state.chapterStop || useRepeatSection.getState().section) return;
+  if (!transitionPreview && !usePlaybackAdaptations.getState().transitions.size) return;
+  const from = state.queue[state.index], to = state.queue[next];
+  if (!from || !to) return;
+  const trial = transitionPreview;
+  const value = trial && trial.queue === state.queue && trial.index === state.index && trial.profile === profileScopeId()
+    ? trial.value : scopedPlaybackAdaptations()?.transitions.get(trackTransitionKey(from.id, to.id));
+  return value && !remoteKind() && streamOffsetSec === 0 && transitionMusic(from) && transitionMusic(to)
+    && validTrackTransition(value, state.durationSec || from.duration!, to.duration!) ? value : undefined;
+}
+
+/** Preview in the live queue using the same handoff used by normal playback. */
+export function previewTrackTransition(fromId: string, toId: string, value: TrackTransition): boolean {
+  const pair = currentTrackTransitionPair(fromId), state = usePlayerStore.getState();
+  if (!pair || pair.to.id !== toId || !activePlayer() || state.sleepSongsLeft
+    || state.chapterStop || useRepeatSection.getState().section || !validTrackTransition(value, pair.from.duration!, pair.to.duration!)) return false;
+  state.seekTo(Math.max(0, value.outgoingSec - 4));
+  transitionPreview = { queue: state.queue, index: state.index, profile: profileScopeId(), value };
+  scheduleNextSource(true);
+  syncPlaybackPowerPolicy();
+  if (!state.isPlaying) state.toggle();
+  return true;
+}
+
+function runSavedTransition(state: PlayerState, index: number, value: TrackTransition, position: number) {
+  const wait = value.outgoingSec - position;
+  if (wait > 4 || wait < -Math.min(1, value.fadeSec / 2)) return;
+  let prepared = transitionReserve;
+  if (prepared && (prepared.queue !== state.queue || prepared.index !== state.index || prepared.next !== index || prepared.value !== value)) {
+    dropTransitionReserve();
+    prepared = null;
+  }
+  if (!prepared) {
+    const player = ensurePlayer(1 - activeIdx), song = state.queue[index];
+    try {
+      player.pause();
+      replaceSource(player, sourceFor(song));
+      player.loop = false;
+      player.volume = 0;
+      applySpeed(player, song);
+      if (value.incomingSec > 0) void player.seekTo(value.incomingSec).catch(() => {});
+      prepared = transitionReserve = { player, queue: state.queue, index: state.index, next: index, value };
+    } catch { return; }
+  }
+  try {
+    const status = prepared.player.currentStatus;
+    if (wait > 0 || !status.isLoaded || status.isBuffering || Math.abs(status.currentTime - value.incomingSec) > 0.4) return;
+    prepared.player.play();
+  } catch { dropTransitionReserve(); return; }
+  transitionReserve = null;
+  transitionPreview = null;
+  activeSourceGeneration++;
+  takeOverCrossfade(state, index, prepared.player, Math.max(0.2, value.fadeSec + wait), value.incomingSec, 32);
 }
 
 // ── Seamless server handoff ──────────────────────────────────────────────────
@@ -2514,7 +2683,8 @@ function handoffToNewSource(index: number, song: Song, sec: number) {
 function maybeStartCrossfade(status: AudioStatus) {
   const fadeSec = useSettings.getState().crossfadeSec;
   // `handoffReserve`: a server handoff is using the reserve player.
-  if (fadeSec <= 0 || fadingOut || handoffReserve || !status.playing) return;
+  if (fadingOut || handoffReserve || !status.playing) return;
+  if (fadeSec <= 0 && !transitionPreview && !transitionReserve && !usePlaybackAdaptations.getState().transitions.size) return;
   const st = usePlayerStore.getState();
   // Same cases excluded by normal advance, plus those with no predictable end
   // (radio) or where a fade makes no sense (very short tracks).
@@ -2522,6 +2692,14 @@ function maybeStartCrossfade(status: AudioStatus) {
   // Nor during sleep fade: two ramps on the same volume, and the crossfade
   // would start the incoming at full volume on the way to silence.
   if (sleepFadeTimer) return;
+  const ni = nextIndex(false);
+  const saved = selectedTrackTransition(st, ni);
+  if (saved && ni !== null) {
+    runSavedTransition(st, ni, saved, status.currentTime ?? 0);
+    return;
+  }
+  dropTransitionReserve();
+  if (fadeSec <= 0) return;
   const current = st.queue[st.index];
   const duration = silenceEffectiveEnd(st.durationSec);
   if (!current || current.url || duration < fadeSec + 5) return;
@@ -2532,7 +2710,6 @@ function maybeStartCrossfade(status: AudioStatus) {
   const remaining =
     (duration - (streamOffsetSec + (status.currentTime ?? 0))) / speedFor(current);
   if (remaining <= 0 || remaining > fadeSec) return;
-  const ni = nextIndex(false);
   if (ni == null) return;
   const next = st.queue[ni];
   if (!next || next.url && !next.cueSourceId) return;
@@ -2543,8 +2720,6 @@ function startCrossfade(index: number, fadeSec: number) {
   const st = usePlayerStore.getState();
   const song = st.queue[index];
   if (!song) return;
-  const outgoingSong = st.queue[st.index];
-  const out = activePlayer();
   const p = ensurePlayer(1 - activeIdx);
   try {
     replaceSource(p, sourceFor(song));
@@ -2555,6 +2730,11 @@ function startCrossfade(index: number, fadeSec: number) {
   } catch {
     return; // no crossfade: the normal track end will do the change
   }
+  takeOverCrossfade(st, index, p, fadeSec, 0);
+}
+
+function takeOverCrossfade(st: PlayerState, index: number, p: AudioPlayer, fadeSec: number, startSec: number, interval?: number) {
+  const outgoingSong = st.queue[st.index], song = st.queue[index], out = activePlayer();
   pushHistory();
   consumeQueuedOnIndexChange(index);
   fadingOut = out;
@@ -2564,7 +2744,7 @@ function startCrossfade(index: number, fadeSec: number) {
   scrobbledThisTrack = false;
   usePlayerStore.setState({
     index,
-    positionSec: 0,
+    positionSec: startSec,
     durationSec: song.duration ?? 0,
     isPlaying: true,
   });
@@ -2572,7 +2752,7 @@ function startCrossfade(index: number, fadeSec: number) {
   onTrackChanged(song);
   // Each end of the fade points to the effective volume of ITS song
   // (ReplayGain per track); the user volume is read live on each tick.
-  runFade(p, fadeSec, gainFactor(outgoingSong), gainFactor(song));
+  runFade(p, fadeSec, gainFactor(outgoingSong), gainFactor(song), interval);
 }
 
 /**
@@ -2622,10 +2802,11 @@ function runFade(
   fadeSec: number,
   outGain: number,
   inGain: number,
+  interval = 200,
 ) {
   if (fadeTimer) clearInterval(fadeTimer);
   fadeState = { incoming, t0: Date.now(), fadeSec, outGain, inGain };
-  fadeTimer = setInterval(tickFade, 200);
+  fadeTimer = setInterval(tickFade, interval);
 }
 
 // ── Short fade on pause/resume (only in-app controls) ────────────────────────
@@ -4208,6 +4389,8 @@ export interface PlayerState {
   addToQueue: (song: Song) => void;
   /** Straight after the current song, at the front of the "queued" block. */
   playNext: (song: Song) => void;
+  /** Play this exact recommendation through the current output, then continue the old queue. */
+  playSuggestedNow: (song: Song) => Promise<boolean>;
   /**
    * A whole record's worth at once, in the order given.
    *
@@ -4286,8 +4469,12 @@ export interface StreamInfo {
 export function dealPlayerSongs(songs: Song[], lead?: Song, leadIndex?: number): Song[] {
   const mode = getShuffleMode();
   if (songs.some((song) => !!song.podcastChannelId || !!song.url || isAudiobookTrack(song))) return dealt(songs);
-  const shuffle = (items: Song[]) => mode === 'uniform' ? dealt(items) : weightedShuffle(items, mode, ownedPlayCounts());
-  return shuffleLinkedGroups(songs, currentListeningSource()?.links ?? [], shuffle, lead, leadIndex);
+  const recent = new Map<string, number>();
+  if (mode === 'smart' && playHistoryMatchesProfile()) for (const { song, playedAt } of usePlayHistory.getState().entries) recent.set(song.id, playedAt);
+  const shuffle = (items: Song[]) => mode === 'smart' ? shuffleByRecentListening(items, recent, recentSkips())
+    : mode === 'uniform' ? dealt(items) : weightedShuffle(items, mode, ownedPlayCounts());
+  return shuffleLinkedGroups(songs, currentListeningSource()?.links ?? [], shuffle, lead, leadIndex,
+    mode === 'smart' ? spreadShuffleGroups : undefined);
 }
 
 let playedSavedQueueId: string | undefined;
@@ -4559,7 +4746,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       : deal
         ? dealPlayerSongs(songs, first, startIndex)
         : songs;
-    const at = dealAll || deal ? 0 : startIndex;
+    const shuffledStart = dealAll ? queued.findIndex((song) => !isDislikedSong(song)) : 0;
+    if (dealAll && shuffledStart < 0) {
+      useToast.getState().show(tg('All songs in this shuffle are disliked'));
+      return false;
+    }
+    const at = dealAll ? shuffledStart : deal ? 0 : startIndex;
     // What is on screen right now, kept in case the new queue never manages to
     // play. The list goes in before it is loaded on purpose, since that is what
     // makes tapping a song feel immediate, but a load that fails used to leave
@@ -4630,6 +4822,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   },
 
   startRadio: async (seed, source) => {
+    if (seed.url || seed.unavailable || isSpokenContent(seed)) return false;
     listeningIntent++;
     const cur = currentSong(get());
     if (cur && cur.id === seed.id) {
@@ -4729,6 +4922,25 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     }
     set(insertNext(st, [song]));
     scheduleSync();
+  },
+
+  playSuggestedNow: async (song) => {
+    if (song.url || song.unavailable || isSpokenContent(song) || isDislikedSong(song)) return false;
+    if (cueDeletionBlocked(song)) { useToast.getState().show(tg('CUE audio is being cleared')); return false; }
+    if (useAuthStore.getState().offline && !playableOffline(song)) {
+      useToast.getState().show(tg('Nothing here is downloaded'));
+      return false;
+    }
+    const { queue, index, queuedCount } = get();
+    if (!queue[index]) return get().playQueue([song], 0);
+    const intent = ++listeningIntent, seek = resumeSeekGeneration, requestedLoad = loadToken + 1;
+    const owner = captureLyricOwner(), output = remoteKind(), target = index + 1;
+    const current = () => owner() && remoteKind() === output && listeningIntent === intent && resumeSeekGeneration === seek
+      && (loadToken === requestedLoad || loadToken === requestedLoad - 1)
+      && get().queue === queue && get().index === index && get().queuedCount === queuedCount;
+    const next = [...queue.slice(0, target), handAdded(song), ...queue.slice(target)];
+    cancelPlaybackRecovery();
+    return loadIndex(target, true, undefined, undefined, { queue: next, queuedCount, current });
   },
 
   queueMany: (songs, where) => {
@@ -4835,6 +5047,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     endBootQuiet();
     const ni = nextIndex(true);
     if (ni != null) {
+      const state = get();
+      if (state.isPlaying && !remoteKind()) markEarlySkip(currentSong(state), state.positionSec);
       pushHistory();
       void loadIndex(ni, skipAutoplay(get().isPlaying));
     }
@@ -4937,6 +5151,28 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     // not the one playing.
     if (!Number.isFinite(v)) return;
     listeningIntent++;
+    const song = currentSong(get());
+    const spokenKey = spokenSettingsKey(song);
+    if (spokenKey) {
+      const rate = Math.min(Platform.OS === 'android' ? 3 : 2, Math.max(0.5, v));
+      const request = { scope: profileScopeId(), key: spokenKey, rate };
+      spokenRateRequest = request;
+      if (!remoteKind()) applySpeed(activePlayer(), song);
+      const settled = (failed: boolean) => {
+        if (spokenRateRequest !== request) return;
+        spokenRateRequest = undefined;
+        if (request.scope !== profileScopeId() || spokenSettingsKey(currentSong(get())) !== spokenKey) return;
+        if (failed) {
+          if (!remoteKind()) applySpeed(activePlayer(), currentSong(get()));
+          useToast.getState().show(tg("Couldn't save playback settings."));
+        }
+      };
+      void usePodcastPreferences.getState().update(spokenKey, { speed: rate }).then(
+        (saved) => settled(!saved),
+        () => settled(true),
+      );
+      return;
+    }
     const speed = Math.min(2, Math.max(0.5, v));
     speedIntentGeneration += 1;
     set({ speed });
@@ -5448,6 +5684,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 // A task waiting for a speculative slot must not outlive its account, offline
 // mode or opt-in setting. Preserve any currently loading tap's own hold.
 useAuthStore.subscribe((state, previous) => {
+  if (state.auth !== previous.auth || state.offline !== previous.offline || state.offlineSource !== previous.offlineSource) {
+    spokenRateRequest = undefined;
+  }
   if (state.auth !== previous.auth || state.offline !== previous.offline || state.offlineSource !== previous.offlineSource || state.autoOffline !== previous.autoOffline) {
     lastBackgroundPowerStatus = null;
     queueSaveContext = undefined;
@@ -5516,6 +5755,10 @@ usePlayerStore.subscribe((st, prev) => {
     st.repeat !== prev.repeat ||
     st.sleepAtSongEnd !== prev.sleepAtSongEnd
   ) {
+    if (st.queue !== prev.queue || st.index !== prev.index) {
+      if (transitionPreview && (transitionPreview.queue !== st.queue || transitionPreview.index !== st.index)) transitionPreview = null;
+      if (transitionReserve && (transitionReserve.queue !== st.queue || transitionReserve.index !== st.index)) dropTransitionReserve();
+    }
     scheduleNextSource();
     // What is coming has moved, so the warming window has too. Queueing the
     // next source is not this: that hands the track to the player, which
@@ -5562,6 +5805,14 @@ usePlayerStore.subscribe((st, prev) => {
     syncPlaybackPowerPolicy();
 });
 
+usePlaybackAdaptations.subscribe((state, before) => {
+  if (state.disliked === before.disliked && state.transitions === before.transitions) return;
+  if (state.transitions !== before.transitions) dropTransitionReserve();
+  scheduleNextSource(true);
+  syncPlaybackPowerPolicy();
+  syncJukeboxUpcoming();
+});
+
 useSettings.subscribe((next, before) => {
   if (next.crossfadeSec !== before.crossfadeSec || next.replayGain !== before.replayGain
     || next.preferDownloads !== before.preferDownloads || next.autoplaySimilar !== before.autoplaySimilar)
@@ -5572,7 +5823,13 @@ useDownloads.subscribe((next, before) => { if (next.files !== before.files) sync
 usePodcastDownloads.subscribe((next, before) => { if (next.files !== before.files) syncPlaybackPowerPolicy(); });
 useSongCache.subscribe((next, before) => { if (next.entries !== before.entries) syncPlaybackPowerPolicy(); });
 useNetworkType.subscribe((next, before) => { if (next.cellular !== before.cellular) syncPlaybackPowerPolicy(); });
-usePodcastPreferences.subscribe(syncPlaybackPowerPolicy);
+usePodcastPreferences.subscribe((state, previous) => {
+  if (state.values === previous.values && state.ready === previous.ready && state.profile === previous.profile) return;
+  const song = currentSong(usePlayerStore.getState());
+  const key = spokenSettingsKey(song);
+  if (key && state.ready && state.values[key] !== previous.values[key] && !remoteKind()) applySpeed(activePlayer(), song);
+  syncPlaybackPowerPolicy();
+});
 
 // Preferences are infrequent events. Do not subscribe the analyzer to every
 // playback position update or launch one decoder per render.

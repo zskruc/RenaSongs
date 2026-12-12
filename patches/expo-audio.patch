@@ -241,7 +241,7 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioModule.kt b/android/s
        Function("setActiveForLockScreen") { ref: AudioPlayer, active: Boolean, metadata: Metadata?, options: AudioLockScreenOptions? ->
          runOnMain {
            ref.setActiveForLockScreen(active, metadata, options)
-@@ -519,12 +617,26 @@
+@@ -519,12 +617,38 @@
          }
        }
  
@@ -265,10 +265,22 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioModule.kt b/android/s
 +        ref.sessionPositionOffsetMs = offsetMs.toLong()
 +      }
 +
++      Function("setSpokenPauseSkipping") { player: AudioPlayer, enabled: Boolean ->
++        runOnMain { player.setSpokenPauseSkipping(enabled) }
++      }
++
++      Function("setMusicSpectrumEnabled") { player: AudioPlayer, enabled: Boolean ->
++        runOnMain { player.setMusicSpectrumEnabled(enabled) }
++      }
++
++      Function("getMusicSpectrum") { player: AudioPlayer ->
++        player.getMusicSpectrum()
++      }
++
        Function("setAudioSamplingEnabled") { player: AudioPlayer, enabled: Boolean ->
          runOnMain {
            player.setSamplingEnabled(enabled)
-@@ -685,7 +797,16 @@
+@@ -685,7 +809,16 @@
            }
            playlist.loadInitialPlaylist()
            playlist.onPlaybackStateChange = { isPlaying ->
@@ -286,7 +298,7 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioModule.kt b/android/s
                releaseAudioFocus()
              }
            }
-@@ -860,13 +981,34 @@
+@@ -860,13 +993,34 @@
  
    private fun createMediaItem(source: AudioSource?): MediaSource? = source?.uri?.let { uriString ->
      val uri = uriString.toUri()
@@ -322,7 +334,7 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioModule.kt b/android/s
  
      val preloadedBytes = AudioPreloadManager.get(uriString)
      val factory: DataSource.Factory = if (preloadedBytes != null) {
-@@ -914,10 +1056,32 @@
+@@ -914,10 +1068,32 @@
      }
    }
  
@@ -356,7 +368,7 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioModule.kt b/android/s
    }
  
    private fun retrieveStreamType(uri: Uri): Int = Util.inferContentType(uri)
-@@ -931,7 +1095,7 @@
+@@ -931,7 +1107,7 @@
        CONTENT_TYPE_SS -> SsMediaSource.Factory(factory)
        CONTENT_TYPE_DASH -> DashMediaSource.Factory(factory)
        CONTENT_TYPE_HLS -> HlsMediaSource.Factory(factory)
@@ -404,7 +416,13 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioPlayer.kt b/android/s
  private const val SEEK_JUMP_INTERVAL_MS: Long = 10_000
  
  @UnstableApi
-@@ -36,7 +49,40 @@
+@@ -32,11 +45,45 @@
+   appContext: AppContext,
+   source: MediaSource?,
+   updateInterval: Double,
+-  bufferDurationMs: Long = 0
++  bufferDurationMs: Long = 0,
++  private val musicSpectrum: MusicSpectrum = MusicSpectrum()
  ) : BaseAudioPlayer(
    player = ExoPlayer.Builder(context)
      .setLooper(context.mainLooper)
@@ -414,7 +432,7 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioPlayer.kt b/android/s
 +    // let Media3 load the bundled FFmpeg extension only for an unsupported
 +    // format. That extension contains ALAC and no other codec.
 +    .setRenderersFactory(
-+      DefaultRenderersFactory(context).setExtensionRendererMode(
++      SpectrumRenderers(context, musicSpectrum).setExtensionRendererMode(
 +        DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
 +      )
 +    )
@@ -446,7 +464,7 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioPlayer.kt b/android/s
      .setSeekForwardIncrementMs(SEEK_JUMP_INTERVAL_MS)
      .setSeekBackIncrementMs(SEEK_JUMP_INTERVAL_MS)
      .apply {
-@@ -59,12 +105,157 @@
+@@ -59,12 +106,159 @@
    statusEventName = PLAYBACK_STATUS_UPDATE
  ) {
    var preservesPitch = true
@@ -499,7 +517,7 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioPlayer.kt b/android/s
 +  private fun clipSource(source: MediaSource, range: PlaybackWindow?): MediaSource =
 +    if (range == null) source else ClippingMediaSource(source, range.startMs * 1000L,
 +      range.endMs?.times(1000L) ?: C.TIME_END_OF_SOURCE)
- 
++
 +  private val foregroundStatusIntervalMs = updateInterval.toLong().coerceAtLeast(16L)
 +  private var requestedPowerPolicy = PlaybackPowerPolicy()
 +  private var appBackground = false
@@ -537,6 +555,7 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioPlayer.kt b/android/s
 +  fun setAppBackground(background: Boolean) {
 +    val wasBackground = appBackground
 +    appBackground = background
++    if (background) musicSpectrum.setActive(false)
 +    applyPlaybackPowerPolicy()
 +    if (wasBackground && !background) sendStatusUpdate()
 +  }
@@ -570,7 +589,8 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioPlayer.kt b/android/s
 +    // in1.9.3. Never offload a two-item native queue, nor a repeating item.
 +    val parameters = ref.playbackParameters
 +    val offload = !disableOffload && !changingSources && abRepeat.window == null && policy.offloadAllowed(ref.mediaItemCount,
-+      ref.repeatMode != Player.REPEAT_MODE_OFF, parameters.speed, parameters.pitch, samplingEnabled)
++      ref.repeatMode != Player.REPEAT_MODE_OFF, parameters.speed, parameters.pitch,
++      samplingEnabled || musicSpectrum.enabled || ref.skipSilenceEnabled)
 +    if (offload != appliedOffload) {
 +      ref.trackSelectionParameters = ref.trackSelectionParameters.buildUpon()
 +        .setAudioOffloadPreferences(AudioOffloadPreferences.Builder()
@@ -582,7 +602,7 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioPlayer.kt b/android/s
 +      appliedOffload = offload
 +    }
 +  }
-+
+ 
    // Lock screen controls
    var isActiveForLockScreen = false
    internal var metadata: Metadata? = null
@@ -605,7 +625,7 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioPlayer.kt b/android/s
    val serviceConnection = AudioPlaybackServiceConnection(WeakReference(this), appContext)
  
    val isLive: Boolean
-@@ -85,18 +276,174 @@
+@@ -85,16 +279,172 @@
  
    init {
      installPlayerListeners()
@@ -694,8 +714,8 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioPlayer.kt b/android/s
 +      changingSources = false
 +      applyPlaybackPowerPolicy()
 +    }
-   }
- 
++  }
++
 +  fun emitRemotePrevious() = emit(REMOTE_PREVIOUS)
 +  fun emitRemoteNext() = emit(REMOTE_NEXT)
 +
@@ -779,12 +799,10 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioPlayer.kt b/android/s
 +    if (ref.mediaItemCount > 1) {
 +      ref.removeMediaItems(1, ref.mediaItemCount)
 +    }
-+  }
-+
+   }
+ 
    fun setActiveForLockScreen(active: Boolean, metadata: Metadata? = null, options: AudioLockScreenOptions? = null) {
-     if (active) {
-       this.metadata = metadata
-@@ -145,6 +492,14 @@
+@@ -145,6 +495,14 @@
    }
  
    override fun onPlaybackStateUpdated(playbackState: Int, justFinished: Boolean) {
@@ -799,7 +817,7 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioPlayer.kt b/android/s
      val updateMap = mutableMapOf<String, Any?>(
        "playbackState" to playbackStateToString(playbackState)
      )
-@@ -172,6 +527,7 @@
+@@ -172,6 +530,7 @@
      }
  
      samplingEnabled = enabled
@@ -807,7 +825,30 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioPlayer.kt b/android/s
      if (enabled) {
        createVisualizer()
      } else {
-@@ -215,13 +571,16 @@
+@@ -180,8 +539,21 @@
+     }
+   }
+ 
++  fun setSpokenPauseSkipping(enabled: Boolean) {
++    if (ref.skipSilenceEnabled == enabled) return
++    ref.skipSilenceEnabled = enabled
++    applyPlaybackPowerPolicy()
++  }
++
++  fun setMusicSpectrumEnabled(enabled: Boolean) {
++    musicSpectrum.setActive(enabled && !appBackground)
++    applyPlaybackPowerPolicy()
++  }
++
++  fun getMusicSpectrum() = musicSpectrum.read()
++
+   override fun setPlaybackRate(rate: Float) {
+-    val playbackRate = rate.coerceIn(0.1f, 2.0f)
++    val playbackRate = rate.coerceIn(0.1f, 3.0f)
+     val pitch = if (preservesPitch) 1f else playbackRate
+     ref.playbackParameters = PlaybackParameters(playbackRate, pitch)
+   }
+@@ -215,13 +587,16 @@
        "isBuffering" to isBuffering,
        "isLive" to isLive,
        "currentOffsetFromLive" to currentOffsetFromLive,
@@ -825,10 +866,11 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioPlayer.kt b/android/s
    }
  
    private fun sendAudioSampleUpdate(sample: List<Float>) {
-@@ -277,6 +636,8 @@
+@@ -277,6 +652,9 @@
    }
  
    override fun releasePlayer() {
++    musicSpectrum.setActive(false)
 +    abRepeat.clear(false); originalSource = null; nextOriginalSource = null
 +    ref.removeAudioOffloadListener(offloadListener)
      mediaSession.release()
@@ -3840,3 +3882,212 @@ diff --git a/src/AudioModule.types.ts b/src/AudioModule.types.ts
  
    /**
     * Start playing audio.
+diff --git a/android/src/main/java/expo/modules/audio/MusicSpectrum.kt b/android/src/main/java/expo/modules/audio/MusicSpectrum.kt
+new file mode 100644
+index 0000000..7cf803c
+--- /dev/null
++++ b/android/src/main/java/expo/modules/audio/MusicSpectrum.kt
+@@ -0,0 +1,203 @@
++package expo.modules.audio
++
++import android.content.Context
++import android.os.SystemClock
++import androidx.media3.common.C
++import androidx.media3.common.Format
++import androidx.media3.common.MimeTypes
++import androidx.media3.common.util.UnstableApi
++import androidx.media3.exoplayer.DefaultRenderersFactory
++import androidx.media3.exoplayer.audio.AudioSink
++import androidx.media3.exoplayer.audio.ForwardingAudioSink
++import java.nio.ByteBuffer
++import java.util.concurrent.atomic.AtomicInteger
++import kotlin.math.PI
++import kotlin.math.cos
++import kotlin.math.max
++import kotlin.math.min
++import kotlin.math.sin
++import kotlin.math.sqrt
++
++/** Reads only the PCM already decoded by this player. Never opens a capture device. */
++@UnstableApi
++internal class SpectrumRenderers(context: Context, private val spectrum: MusicSpectrum) :
++  DefaultRenderersFactory(context) {
++  override fun buildAudioSink(context: Context, floatOutput: Boolean, playbackParameters: Boolean): AudioSink? {
++    val sink = super.buildAudioSink(context, floatOutput, playbackParameters) ?: return null
++    return object : ForwardingAudioSink(sink) {
++      override fun configure(format: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
++        super.configure(format, specifiedBufferSize, outputChannels)
++        spectrum.configure(format)
++      }
++
++      override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
++        if (!spectrum.enabled) return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
++        val start = buffer.position()
++        val handled = super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
++        val end = buffer.position()
++        if (end > start) spectrum.accept(buffer, start, end)
++        return handled
++      }
++
++      override fun flush() {
++        super.flush()
++        spectrum.clear()
++      }
++    }
++  }
++}
++
++@UnstableApi
++class MusicSpectrum {
++  private data class Frame(val epoch: Int, val readAtMs: Long, val bands: List<Float>)
++
++  @Volatile var enabled = false
++    private set
++  private val generation = AtomicInteger()
++  @Volatile private var frame: Frame? = null
++
++  // The decoder thread is the only writer to the FFT input and format.
++  private val transform by lazy(LazyThreadSafetyMode.NONE) { SpectrumTransform() }
++  private var sampleRate = 0
++  private var channels = 0
++  private var encoding = C.ENCODING_INVALID
++  private var observedEpoch = -1
++  private var nextReadMs = 0L
++
++  fun setActive(active: Boolean) {
++    if (enabled == active) return
++    generation.incrementAndGet()
++    enabled = active
++    frame = null
++  }
++
++  fun clear() {
++    generation.incrementAndGet()
++    frame = null
++  }
++
++  fun configure(format: Format) {
++    channels = if (format.sampleMimeType == MimeTypes.AUDIO_RAW) format.channelCount else 0
++    sampleRate = format.sampleRate
++    encoding = format.pcmEncoding
++    clear()
++  }
++
++  fun accept(buffer: ByteBuffer, start: Int, end: Int) {
++    if (!enabled || channels <= 0 || sampleRate <= 0) return
++    val now = SystemClock.elapsedRealtime()
++    val epoch = generation.get()
++    if (observedEpoch != epoch) {
++      observedEpoch = epoch
++      nextReadMs = 0
++      transform.clear()
++    }
++    if (now < nextReadMs) return
++
++    val bytes = when (encoding) {
++      C.ENCODING_PCM_16BIT -> 2
++      C.ENCODING_PCM_24BIT -> 3
++      C.ENCODING_PCM_FLOAT, C.ENCODING_PCM_32BIT -> 4
++      else -> return
++    }
++    val stride = bytes * channels
++    var at = start
++    while (at <= end - stride) {
++      val first = sample(buffer, at)
++      val second = if (channels > 1) sample(buffer, at + bytes) else first
++      at += stride
++      val bands = transform.push(first, sampleRate, second) ?: continue
++      if (enabled && generation.get() == epoch) frame = Frame(epoch, now, bands)
++      nextReadMs = now + 66
++      return
++    }
++  }
++
++  private fun sample(buffer: ByteBuffer, offset: Int): Float = when (encoding) {
++    C.ENCODING_PCM_16BIT -> buffer.getShort(offset) / 32768f
++    C.ENCODING_PCM_24BIT -> ((buffer.get(offset).toInt() and 0xff) or
++      ((buffer.get(offset + 1).toInt() and 0xff) shl 8) or (buffer.get(offset + 2).toInt() shl 16)) / 8388608f
++    C.ENCODING_PCM_32BIT -> buffer.getInt(offset) / 2147483648f
++    C.ENCODING_PCM_FLOAT -> buffer.getFloat(offset).takeIf(Float::isFinite) ?: 0f
++    else -> 0f
++  }
++
++  fun read(): List<Float> {
++    if (!enabled) return emptyList()
++    val last = frame ?: return emptyList()
++    return if (last.epoch == generation.get() && SystemClock.elapsedRealtime() - last.readAtMs < 350) {
++      last.bands
++    } else emptyList()
++  }
++}
++
++/** Small reusable FFT buffers keep optional 15 Hz analysis off React and the UI thread. */
++internal class SpectrumTransform {
++  companion object {
++    const val SIZE = 512
++    private val EDGES = doubleArrayOf(70.0, 140.0, 230.0, 340.0, 510.0, 740.0, 1080.0,
++      1570.0, 2300.0, 3300.0, 4700.0, 6600.0, 9200.0, 13000.0)
++  }
++  private val real = DoubleArray(SIZE)
++  private val imaginary = DoubleArray(SIZE)
++  private val window = DoubleArray(SIZE) { 0.5 - 0.5 * cos(2 * PI * it / (SIZE - 1)) }
++  private val cosine = DoubleArray(SIZE / 2) { cos(-2 * PI * it / SIZE) }
++  private val sine = DoubleArray(SIZE / 2) { sin(-2 * PI * it / SIZE) }
++  private val bitReversed = IntArray(SIZE) { Integer.reverse(it) ushr 23 }
++  private var size = 0
++  private val secondChannel = DoubleArray(SIZE)
++  private var stereo = false
++
++  fun clear() {
++    size = 0
++    stereo = false
++  }
++
++  fun push(sample: Float, sampleRate: Int, other: Float = sample): List<Float>? {
++    val index = bitReversed[size]
++    real[index] = sample * window[size]
++    secondChannel[index] = other * window[size]
++    stereo = stereo || sample != other
++    size++
++    if (size < SIZE) return null
++    val distinct = stereo
++    clear()
++    fft(real)
++    val left = bands(sampleRate, real)
++    if (!distinct) return left
++    fft(secondChannel)
++    val right = bands(sampleRate, secondChannel)
++    return left.mapIndexed { band, power -> max(power, right[band]) }
++  }
++
++  private fun fft(values: DoubleArray) {
++    imaginary.fill(0.0)
++    var width = 2
++    while (width <= SIZE) {
++      val half = width / 2
++      val step = SIZE / width
++      for (first in 0 until SIZE step width) {
++        for (at in 0 until half) {
++          val phase = at * step
++          val pos = first + at
++          val paired = pos + half
++          val re = values[paired] * cosine[phase] - imaginary[paired] * sine[phase]
++          val im = values[paired] * sine[phase] + imaginary[paired] * cosine[phase]
++          values[paired] = values[pos] - re
++          imaginary[paired] = imaginary[pos] - im
++          values[pos] += re
++          imaginary[pos] += im
++        }
++      }
++      width *= 2
++    }
++  }
++
++  private fun bands(rate: Int, values: DoubleArray): List<Float> = EDGES.asList().zipWithNext { low, high ->
++    val first = max(1, kotlin.math.ceil(low * SIZE / rate).toInt())
++    val last = min(SIZE / 2 - 1, kotlin.math.ceil(high * SIZE / rate).toInt() - 1)
++    var energy = 0.0
++    for (bin in first..last) energy = max(energy, values[bin] * values[bin] + imaginary[bin] * imaginary[bin])
++    sqrt(sqrt(energy) * (4.0 / SIZE)).coerceIn(0.0, 1.0).toFloat()
++  }
++}

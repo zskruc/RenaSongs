@@ -1,5 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useEffect } from 'react';
+import { Platform } from 'react-native';
 import { usePlayerGlass } from '@/store/playerGlass';
 import { type PlayerGlassRecipe } from '@/theme/playerGlassRecipes';
 import { useToast } from '@/store/toast';
@@ -60,6 +61,8 @@ export function PlayerPreferenceSections({ section = 'all' }: { section?: 'all' 
   const setShowOutputDevice = useSettings((state) => state.setShowOutputDevice);
   const playerArtworkPalette = useSettings((state) => state.playerArtworkPalette);
   const setPlayerArtworkPalette = useSettings((state) => state.setPlayerArtworkPalette);
+  const playerSpectrum = useSettings((state) => state.playerSpectrum);
+  const setPlayerSpectrum = useSettings((state) => state.setPlayerSpectrum);
   const router = useRouter();
   // Rating is a Subsonic thing: needs a server account and doesn't apply to
   // Jellyfin. It does work offline (queued in the outbox and uploaded on
@@ -127,6 +130,9 @@ export function PlayerPreferenceSections({ section = 'all' }: { section?: 'all' 
           />
           <SwitchList options={[
             { label: t('Artwork palette in full player'), value: playerArtworkPalette, onChange: setPlayerArtworkPalette },
+            ...(Platform.OS === 'android' ? [{ label: t('Live audio spectrum'),
+              description: t('Show frequency bars on the cover while the player is visible.'),
+              value: playerSpectrum, onChange: setPlayerSpectrum }] : []),
           ]} />
           <SelectList<PlayerGlassRecipe>
             label={t('Floating popup glass')}
@@ -265,6 +271,8 @@ export function PlayerPreferenceSections({ section = 'all' }: { section?: 'all' 
 
       {section !== 'queue' && (
         <SettingsGroup title={t('Buttons')}>
+          <SettingRow label={t('Customize player menu')} chevron
+            onPress={() => router.push('/settings/player-menu')} />
           {section === 'all' && <SettingRow
             label={t('Bottom row')}
             chevron

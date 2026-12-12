@@ -12,6 +12,7 @@
  * cover be skipped without being read.
  */
 import { uint8ToBase64, type ID3Tags } from './id3';
+import { albumEditionFromTags, isAlbumEditionTag } from './albumEdition';
 
 const utf8 = new TextDecoder('utf-8');
 
@@ -55,6 +56,7 @@ export function isMp4(head: Uint8Array): boolean {
  */
 export function parseIlst(ilst: Uint8Array, withCover: boolean): ID3Tags {
   const tags: ID3Tags = {};
+  let editionTags: Map<string, string> | undefined;
   let at = 0;
   while (at + 8 <= ilst.length) {
     const size = u32BE(ilst, at);
@@ -71,11 +73,11 @@ export function parseIlst(ilst: Uint8Array, withCover: boolean): ID3Tags {
       const dSize = u32BE(ilst, d);
       if (dSize < 8 || d + dSize > end) break;
       const dName = fourCC(ilst, d + 4);
-      if (dName === 'name' && dSize > 12) freeformName = utf8.decode(ilst.subarray(d + 12, d + dSize));
-      if (dName === 'data' && dSize >= 16) {
+      if (dName === 'name' && dSize > 12) freeformName = utf8.decode(ilst.subarray(d + 12, d + dSize)).trim().toUpperCase();
+      if (dName === 'data' && dSize >= 16 && value === null) {
         type = u32BE(ilst, d + 8) & 0xffffff;
         value = ilst.subarray(d + 16, d + dSize);
-        break;
+        if (name !== '----') break;
       }
       d += dSize;
     }
@@ -112,6 +114,13 @@ export function parseIlst(ilst: Uint8Array, withCover: boolean): ID3Tags {
           break;
         case '----':
           if (freeformName === 'ITUNESADVISORY') tags.explicitStatus = advisory(parseInt(text() ?? '', 10));
+          else if (freeformName && isAlbumEditionTag(freeformName)) {
+            const edition = text();
+            if (edition) {
+              editionTags ??= new Map();
+              if (!editionTags.has(freeformName)) editionTags.set(freeformName, edition);
+            }
+          }
           break;
         case 'covr':
           if (!withCover) {
@@ -126,6 +135,7 @@ export function parseIlst(ilst: Uint8Array, withCover: boolean): ID3Tags {
     }
     at = end;
   }
+  if (editionTags) tags.albumVersion = albumEditionFromTags(editionTags);
   return tags;
 }
 
@@ -140,6 +150,7 @@ export const FLAC_PICTURE = 6;
 
 /** A VORBIS_COMMENT block (little-endian, unlike the rest of FLAC) into tags. */
 export function parseVorbisComment(block: Uint8Array, tags: ID3Tags = {}): ID3Tags {
+  let editionTags: Map<string, string> | undefined;
   let at = 0;
   if (block.length < 8) return tags;
   at += 4 + u32LE(block, 0); // vendor string
@@ -192,8 +203,14 @@ export function parseVorbisComment(block: Uint8Array, tags: ID3Tags = {}): ID3Ta
       case 'ITUNESADVISORY':
         tags.explicitStatus ??= advisory(parseInt(value, 10));
         break;
+      default:
+        if (isAlbumEditionTag(key)) {
+          editionTags ??= new Map();
+          if (!editionTags.has(key)) editionTags.set(key, value);
+        }
     }
   }
+  if (editionTags) tags.albumVersion ??= albumEditionFromTags(editionTags);
   return tags;
 }
 

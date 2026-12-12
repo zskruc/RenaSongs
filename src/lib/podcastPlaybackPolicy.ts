@@ -3,6 +3,9 @@ export interface PodcastPlaybackPreferences {
   introSec: number;
   outroSec: number;
   continuous: boolean;
+  speed?: number;
+  enhanceVoice?: boolean;
+  shortenSilence?: boolean;
 }
 export const DEFAULT_PODCAST_PLAYBACK: Readonly<PodcastPlaybackPreferences> = Object.freeze({ introSec: 0, outroSec: 0, continuous: true });
 function seconds(value: unknown): number {
@@ -10,7 +13,14 @@ function seconds(value: unknown): number {
 }
 export function podcastPlaybackPreferences(value: unknown): PodcastPlaybackPreferences {
   const input = value && typeof value === 'object' ? value as Partial<PodcastPlaybackPreferences> : {};
-  return { introSec: seconds(input.introSec), outroSec: seconds(input.outroSec), continuous: input.continuous !== false };
+  return {
+    introSec: seconds(input.introSec),
+    outroSec: seconds(input.outroSec),
+    continuous: input.continuous !== false,
+    ...(typeof input.speed === 'number' && Number.isFinite(input.speed) && input.speed >= 0.5 && input.speed <= 3 ? { speed: input.speed } : {}),
+    ...(input.enhanceVoice === true ? { enhanceVoice: true } : {}),
+    ...(input.shortenSilence === true ? { shortenSilence: true } : {}),
+  };
 }
 export function podcastStartPosition(saved: number, duration: number, preferences: PodcastPlaybackPreferences): number {
   const resume = Number.isFinite(saved) && saved >= 0 ? saved : 0;

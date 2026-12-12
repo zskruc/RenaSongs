@@ -67,6 +67,16 @@ test('LRC export roundtrips millisecond word timing, gaps, translations and roma
   for (const format of ['srt', 'lrc'] as const) assert.throws(() => exportLyrics({ synced: false, lines: [{ value: 'Plain' }] }, format), /Synchronized/);
 });
 
+test('LRC export of an edited document keeps independent lines with equal timestamps', () => {
+  const literal = { synced: true, lines: [
+    { start: 1000, value: 'Wind rises' }, { start: 1000, value: '风起' },
+    { start: 4000, value: 'Clouds form' }, { start: 4000, value: '云起' },
+    { start: 8000, value: 'Rain falls' }, { start: 8000, value: '雨落' },
+  ] };
+  const edited = editLyricLine(literal, 4, { value: 'Raindrops fall' });
+  assert.deepEqual(parseLrc(exportLyrics(edited, 'lrc')), edited);
+});
+
 test('editing a true timed word or its line translates timestamps as a unit and preserves companion structures', () => {
   const before = JSON.stringify(document), changed = editLyricWord(document, 0, 0, 'Hi ');
   assert.equal(changed.lines[0].value, 'Hi 世界'); assert.deepEqual(changed.lines[0].words!.map(({ start, end }) => [start, end]), [[1001, 1403], [1607, 2209]]);

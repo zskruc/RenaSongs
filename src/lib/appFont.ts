@@ -12,6 +12,7 @@ import { getSystemFontWeightAdjustment, initSystemTypography, subscribeSystemFon
 
 let currentFamily: string | undefined;
 let publishedFamily: string | undefined;
+let currentScale = 1, publishedScale = 1;
 const familyListeners = new Set<() => void>();
 let injected: TextStyle | null = null;
 let installed = false;
@@ -27,7 +28,8 @@ function rebuildInjected(): void {
 rebuildInjected();
 
 /** Called by the root render; this setter does not publish React updates. */
-export function setAppFont(family: string | undefined): void {
+export function setAppFont(family: string | undefined, scale = 1): void {
+  currentScale = Number.isFinite(scale) && scale >= 0.9 && scale <= 1.3 ? scale : 1;
   const next = family || undefined;
   if (next === currentFamily) return;
   currentFamily = next;
@@ -36,15 +38,16 @@ export function setAppFont(family: string | undefined): void {
 
 /** Publish only after the root commits, so render never updates other text. */
 export function publishAppFont(): void {
-  if (publishedFamily === currentFamily) return;
+  if (publishedFamily === currentFamily && publishedScale === currentScale) return;
   publishedFamily = currentFamily;
+  publishedScale = currentScale;
   for (const listener of [...familyListeners]) listener();
 }
 
 function typographySnapshot(): string {
   // A primitive snapshot stays equal between reads and also tracks family
   // changes in labels whose parents are memoized or kept behind a route.
-  return `${currentFamily ?? ''}:${getSystemFontWeightAdjustment()}`;
+  return `${currentFamily ?? ''}:${currentScale}:${getSystemFontWeightAdjustment()}`;
 }
 
 function subscribeTypography(listener: () => void): () => void {
@@ -56,13 +59,21 @@ function subscribeTypography(listener: () => void): () => void {
   };
 }
 
-function textStyle(style: TextProps['style'], adjustment: number): TextProps['style'] {
+function textStyle(style: TextProps['style'], adjustment: number, allowScaling: boolean | undefined): TextProps['style'] {
   const own = StyleSheet.flatten(style);
   const family = own?.fontFamily ?? currentFamily;
-  if (preservesFontWeight(family)) return [injected, style];
-  return [injected, style, {
-    fontWeight: adjustedFontWeight(own?.fontWeight, adjustment) as TextStyle['fontWeight'],
-  }];
+  const overrides: TextStyle = {};
+  const fixedFamily = preservesFontWeight(family);
+  if (Platform.OS === 'android' && !fixedFamily) {
+    overrides.fontWeight = adjustedFontWeight(own?.fontWeight, adjustment) as TextStyle['fontWeight'];
+  }
+  // Text without an explicit size inherits the scaled size of its parent.
+  // Keep each declared line height in proportion to the glyphs it contains.
+  if (allowScaling !== false && currentScale !== 1 && typeof own?.fontSize === 'number') {
+    overrides.fontSize = own.fontSize * currentScale;
+    if (typeof own.lineHeight === 'number') overrides.lineHeight = own.lineHeight * currentScale;
+  }
+  return Object.keys(overrides).length ? [injected, style, overrides] : injected ? [injected, style] : style;
 }
 
 // Subscribe at the actual native Text boundary. Memoized labels refresh when
@@ -71,20 +82,19 @@ function textStyle(style: TextProps['style'], adjustment: number): TextProps['st
 const SystemText = forwardRef<ComponentRef<typeof Text>, TextProps>(function SystemText(props, ref) {
   useSyncExternalStore(subscribeTypography, typographySnapshot, typographySnapshot);
   const adjustment = getSystemFontWeightAdjustment();
-  return createElement(Text, { ...props, ref, style: textStyle(props.style, adjustment) });
+  return createElement(Text, { ...props, ref, style: textStyle(props.style, adjustment, props.allowFontScaling) });
 });
 
 const SystemTextInput = forwardRef<ComponentRef<typeof TextInput>, TextInputProps>(function SystemTextInput(props, ref) {
   useSyncExternalStore(subscribeTypography, typographySnapshot, typographySnapshot);
   const adjustment = getSystemFontWeightAdjustment();
-  return createElement(TextInput, { ...props, ref, style: textStyle(props.style, adjustment) });
+  return createElement(TextInput, { ...props, ref, style: textStyle(props.style, adjustment, props.allowFontScaling) });
 });
 
 function wrapJsx(orig: (...args: any[]) => any) {
   return function wrapped(type: unknown, props: any, ...rest: any[]) {
     if ((type === Text || type === TextInput) && props) {
-      if (Platform.OS === 'android') type = type === Text ? SystemText : SystemTextInput;
-      else if (injected) props = { ...props, style: [injected, props.style] };
+      type = type === Text ? SystemText : SystemTextInput;
     }
     return orig(type, props, ...rest);
   };

@@ -13,6 +13,47 @@ preserved upstream history.
 Releases before 0.2.1 are only listed on the
 [GitHub releases page](https://github.com/juananzzz/resonus/releases).
 
+## [0.8.11.1-preview.1] - 2026-12-12
+
+Android 测试版 / Android preview · versionCode `211` · ARM64
+
+- 本地曲库与服务器账号分别恢复上次选择，下载和缓存按账号隔离。
+- Restore the selected local or server library after restarting, with account-scoped downloads and cached audio.
+- 歌单建议曲目可在主播放器完整播放，保留之前的待播顺序。歌单和电台按艺人及流派筛选候选。
+- Play suggested songs in the main player while keeping the existing upcoming order. Limit playlist and radio suggestions by artist and genre.
+- 播放队列靠近队尾时按完整行对齐。从播放器打开队列时，导航栏玻璃不再遮住列表。
+- Align the queue to a complete row near the end and hide the navigation glass while the queue covers the player.
+- 改善经典播放器、歌词及专辑页的封面背景对比度。可调应用字号和列表密度。
+- Improve artwork contrast on classic player, lyric and album screens. Add adjustable text size and list density.
+- 网络地址行显示连接状态。曲库显示服务器提供的最近扫描时间。减少歌曲菜单重复跳转，均衡器关闭时禁用频段控件。
+- Show connection status beside each active address and the last library scan when available. Remove redundant song-menu navigation and disable inactive equalizer controls.
+
+## [0.8.10.1-preview.5] - 2026-12-11
+
+Android 测试版 / Android preview · versionCode `210` · ARM64
+
+- 播放器菜单可按媒体类型自定义。专辑页和搜索显示曲库提供的发行版本。
+- Customize the player menu for each media type and show library-provided album editions in search and album details.
+- 播客支持从节目简介补齐章节，并在 Android Auto 中播放智能列表。播客与有声书可分别记住倍速、开启人声增强和缩短静音停顿。
+- Derive missing podcast chapters from show notes, browse smart lists on Android Auto, and remember speed, speech enhancement, and silence skipping per show or audiobook.
+- 新增歌曲「不喜欢」。智能随机考虑近期的收听与跳过记录，播放时可选补齐缺失封面和提示检查歌词时间。
+- Dislike songs, account for recent listening and skips in Smart shuffle, and optionally resolve missing artwork and flag mismatched lyric timings during playback.
+- 本地音乐和已下载歌曲支持自定义双曲转场。播放器可显示实时音频频谱。
+- Edit and audition transitions between local or downloaded tracks. The player can display a live audio spectrum.
+
+## [0.8.10.1-preview.4] - 2026-12-11
+
+Android 测试版 / Android preview · versionCode `209` · ARM64
+
+- 增加原文与译文混在同一轨时的歌词配对，保留原文逐字时间。
+- Pair original and translated lines in single-track lyrics and preserve word timings.
+- 诊断页可开启帧率浮层。报告记录前台窗口帧时间和玻璃菜单动画阶段。
+- Add an optional frame-rate overlay and report native window timings and glass menu milestones.
+- 按实际数据变化更新离线收藏和歌单缓存。歌曲、流派和歌单增加当前歌曲定位，已播放队列可右滑重新排队。
+- Update the offline library cache by data changes. Locate the current song in music lists and swipe previous queue entries to requeue them.
+- 播客增加智能列表和整表播放。智能随机可以打散同一艺人或专辑的曲目。
+- Add podcast smart lists with ordered playback and a Smart shuffle mode that spreads out artists and albums.
+
 ## [0.8.10.1-preview.3] - 2026-12-10
 
 Android 预发布 / Android prerelease · versionCode `208` · ARM64

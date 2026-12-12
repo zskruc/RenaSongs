@@ -5,6 +5,8 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { createStore } from 'zustand/vanilla';
 import { DEFAULT_PODCAST_PLAYBACK, podcastOutroReached, podcastPlaybackPreferences, podcastStartPosition } from '../src/lib/podcastPlaybackPolicy';
+import { spokenPlaybackKey } from '../src/lib/spokenPlayback';
+import type { Song } from '../src/api/subsonic';
 
 test('podcast skip defaults preserve existing playback and clamp corrupt settings', () => {
   assert.deepEqual(podcastPlaybackPreferences(null), DEFAULT_PODCAST_PLAYBACK);
@@ -65,6 +67,35 @@ test('per-show settings survive a reload and remain separate between profiles', 
   assert.equal(h.get('show').introSec, 30);
   h.switchTo('B'); await h.store.getState().load(); assert.equal(h.get('show').introSec, 0);
   h.switchTo('A'); await h.store.getState().load(); assert.equal(h.get('show').introSec, 30);
+});
+test('spoken preferences follow a show or book and keep parallel edits to intro and voice', async () => {
+  const track = (id: string, extra: Partial<Song>): Song => ({ id, title: id, ...extra });
+  const first = track('one', { albumId: 'book' });
+  const next = track('two', { albumId: 'book' });
+  const book = spokenPlaybackKey(first, 'audiobook')!;
+  assert.equal(spokenPlaybackKey(next, 'audiobook'), book);
+  assert.notEqual(spokenPlaybackKey(first, 'podcast'), book);
+  assert.equal(spokenPlaybackKey(track('episode', { podcastChannelId: 'feed', vod: true, url: 'https://example.com/audio' }), 'podcast'), 'feed');
+  assert.equal(spokenPlaybackKey(track('station', { url: 'https://example.com/radio' }), 'podcast'), undefined);
+  assert.equal(spokenPlaybackKey(first, 'music'), undefined);
+
+  const h = preferencesHarness();
+  await Promise.all([
+    h.store.getState().update(book, { speed: 2.5, enhanceVoice: true }),
+    h.store.getState().update(book, { introSec: 30, shortenSilence: true }),
+    h.store.getState().update('feed', { speed: 1.5 }),
+  ]);
+  h.switchTo('B');
+  await h.store.getState().load();
+  assert.equal(h.get(book).speed, undefined);
+  h.switchTo('A');
+  await h.store.getState().load();
+  assert.deepEqual(h.get(book), { introSec: 30, outroSec: 0, continuous: true, speed: 2.5, enhanceVoice: true, shortenSilence: true });
+  assert.equal(h.get('feed').speed, 1.5);
+  await h.store.getState().update(book, { speed: 5, enhanceVoice: false });
+  assert.equal(h.get(book).speed, undefined);
+  assert.equal(h.get(book).enhanceVoice, undefined);
+  assert.equal(h.get(book).shortenSilence, true);
 });
 test('a suspended old load cannot revive a previous account snapshot after A-B-A', async () => {
   const h = preferencesHarness(); h.holdRead(); const load = h.store.getState().load(); await turn();

@@ -25,6 +25,7 @@ import { useLibraries } from '@/store/libraries';
 import { resolvedSearchFilter } from '@/lib/discoveryPreferences';
 import { useDiscoveryPreferences } from '@/store/discoveryPreferences';
 import { COVER, coverArtUrl, getPlaylists, search } from '@/api/data';
+import type { Album } from '@/api/subsonic';
 import { getRadioStations } from '@/api/backend';
 import { AlbumCard } from '@/components/AlbumCard';
 import { Cover } from '@/components/Cover';
@@ -208,7 +209,14 @@ export default function SearchScreen() {
     const cached = indexed.data;
     if (!serverData && !cached) return undefined;
     const merge = <T extends { id: string }>(a: T[] = [], b: T[] = []) => [...new Map([...a, ...b].map((item) => [item.id, item])).values()];
-    return { songs: merge(serverData?.songs, cached?.songs), albums: merge(serverData?.albums, cached?.albums), artists: merge(serverData?.artists, cached?.artists) };
+    // An indexed track has only a small album summary. Keep server metadata
+    // for matching IDs, especially the edition carried by AlbumID3.
+    const albums = new Map<string, Album>(serverData?.albums.map((album) => [album.id, album]));
+    for (const album of cached?.albums ?? []) {
+      const server = albums.get(album.id);
+      albums.set(album.id, server ? { ...album, ...server, version: server.version ?? album.version } : album);
+    }
+    return { songs: merge(serverData?.songs, cached?.songs), albums: [...albums.values()], artists: merge(serverData?.artists, cached?.artists) };
   }, [serverData, indexed.data, queryMatches]);
   const isFetching = query.trim().length > 1 && (!queryMatches || (filter === 'lyrics' ? lyricSearch.isFetching : queryFetching));
   const isError = queryMatches && (filter === 'lyrics' ? lyricSearch.isError : queryError && !(indexed.data?.songs.length || indexed.data?.artists.length || indexed.data?.albums.length));

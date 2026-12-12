@@ -10,6 +10,7 @@ import { hashKey } from '@/lib/localLibrary';
 import { captureLyricOwner } from '@/lib/lyricOwner';
 import { ownedPlayCounts } from '@/store/playCounts';
 import { getCatalogSongPage } from '@/api/data';
+import { trackAlbumEdition } from './albumEdition';
 export interface MusicIndexIdentity { profile: string; source: string }
 export interface MusicIndexStatus { count: number; updatedAt: number }
 export const LISTENING_INTENTS = [
@@ -26,7 +27,7 @@ export const LISTENING_INTENTS = [
 export type ListeningIntentKey = typeof LISTENING_INTENTS[number]['key'];
 export const foldMusicText = (text: string) => text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
 export function musicSearchFields(song: Song) {
-  const original = [song.title, song.artist, song.album, ...(song.artists ?? []).map((x) => x.name)].filter(Boolean).join(' ');
+  const original = [song.title, song.artist, song.album, trackAlbumEdition(song), ...(song.artists ?? []).map((x) => x.name)].filter(Boolean).join(' ');
   const full = /\p{Script=Han}/u.test(original) ? pinyin(original, { toneType: 'none', type: 'array', nonZh: 'consecutive' }) : [];
   const path = [(song as Song & { path?: string }).path, song.localUri].filter((x): x is string => typeof x === 'string').join(' ');
   return { original: foldMusicText(original), roman: foldMusicText(full.join(' ')), compact: foldMusicText(full.join('')),
@@ -130,7 +131,7 @@ const like = (value: string) => `%${value.replace(/[\\%_]/g, '\\$&')}%`;
 function indexedResults(songs: Song[]): SearchResult {
   const albums = new Map<string, Album>(), artists = new Map<string, Artist>();
   for (const song of songs) {
-    if (song.albumId && song.album && !albums.has(song.albumId)) albums.set(song.albumId, { id: song.albumId, name: song.album, artist: song.artist, coverArt: song.coverArt, year: song.year });
+    if (song.albumId && song.album && !albums.has(song.albumId)) albums.set(song.albumId, { id: song.albumId, name: song.album, version: trackAlbumEdition(song), artist: song.artist, coverArt: song.coverArt, year: song.year });
     const credits = song.artists?.length ? song.artists : song.artistId && song.artist ? [{ id: song.artistId, name: song.artist }] : [];
     for (const artist of credits) if (!artists.has(artist.id)) artists.set(artist.id, artist);
   }

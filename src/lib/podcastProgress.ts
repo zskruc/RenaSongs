@@ -55,9 +55,13 @@ export async function writePodcastProgress(
   writes.delete(id); writes.set(id, { position, duration, at: now });
   while (writes.size > 128) writes.delete(writes.keys().next().value!);
   const played = (pos: number, length: number) => length > 0 && pos >= Math.max(length * .9, length - 30);
-  if (force || (position >= 5 && (!previous || previous.position < 5))
-    || (previous && played(position, duration) !== played(previous.position, previous.duration)))
+  const statusChanged = force || (position >= 5 && (!previous || previous.position < 5))
+    || (previous && played(position, duration) !== played(previous.position, previous.duration));
+  if (statusChanged)
     void queryClient.invalidateQueries({ queryKey: ['podcastNextEpisodes', owner] });
+  if (statusChanged || (previous && (previous.position >= 5) !== (position >= 5))
+    || (previous ? previous.duration !== duration : duration !== (song.duration || 0)))
+    void queryClient.invalidateQueries({ queryKey: ['podcastLibrary', owner, 'smart'] });
 }
 
 export async function markPodcastPlayed(song: Song, played: boolean): Promise<void> {

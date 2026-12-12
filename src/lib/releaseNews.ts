@@ -40,6 +40,36 @@ export function readableReleaseBody(body: string): string {
 /** The unpublished test APK has its own accurate notes; never substitute the
  * latest published release and call it the installed version. */
 export function bundledInstalledRelease(version: string, language: string) {
+  if (version === '0.8.11.1-preview.1') {
+    const body = language.startsWith('zh') ? `### Fixed
+- 重启时恢复选中的本地曲库或服务器账号，避免下载和缓存串用。
+- 点按歌单推荐可播放整首，保留待播顺序。队尾打开时按完整行对齐。
+- 改善经典封面背景下的文字对比度，减少同页跳转，关闭均衡器时禁用频段控件。
+### Added
+- 可自选字号和宽松列表。网络地址显示连接状态，曲库显示服务端提供的最近扫描时间。`
+      : `### Fixed
+- Keep the selected local or server library and its downloads and cache separate after a restart.
+- Play full playlist suggestions without losing upcoming songs. Align to whole rows when opening near the end of the queue.
+- Improve classic cover contrast, hide duplicate navigation links and disable the equalizer bands when off.
+### Added
+- Set app text size or choose spacious lists. View the active address status and server-reported library scan time.`;
+    return { version, body, notes: parseReleaseNotes(body), pageUrl: `${REPOSITORY_URL}/releases/tag/v${encodeURIComponent(version)}` };
+  }
+  if (version === '0.8.10.1-preview.4') {
+    const body = language.startsWith('zh') ? `### Added
+- 歌曲、流派和歌单可定位当前歌曲，已播放队列可右滑再次排队。
+- 播客支持智能列表，随机播放设置可选智能随机。
+- 性能诊断可开启帧率浮层，分享报告包括 Android 窗口帧时间和玻璃菜单动画阶段。
+### Fixed
+- 补齐单轨双语歌词配对，保留逐字时间。离线收藏和歌单缓存按实际变化更新。`
+      : `### Added
+- Locate the current song in Songs, Genres and Playlists. Swipe previously played queue items to requeue.
+- Create podcast smart lists or select Smart shuffle in playback settings.
+- Show a frame-rate overlay. Shared diagnostics include Android window frame timing and glass menu milestones.
+### Fixed
+- Pair bilingual lines in single-track lyrics while keeping word timing. Update the offline library cache using actual data changes.`;
+    return { version, body, notes: parseReleaseNotes(body), pageUrl: `${REPOSITORY_URL}/releases/tag/v${encodeURIComponent(version)}` };
+  }
   if (version === '0.8.10.1-preview.3') {
     const body = language.startsWith('zh') ? `### Fixed
 - 核对本机播客的单集 ID，把可确认的旧播客播放记录归入播客统计。

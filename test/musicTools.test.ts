@@ -262,7 +262,8 @@ test('global tracker blocks the previous account queue and stops immediately on 
     '@/lib/listeningDb': { queueListeningCredit: (credit: ListeningCredit) => credits.push(credit), flushListeningCredits: async () => { flushes++; } },
     '@/store/auth': { profileScopeId: () => profile, useAuthStore: auth },
     '@/store/listeningStats': { useListeningStats: prefs },
-    '@/store/player': { currentSong: (state: any) => state.queue[state.index], usePlayerStore: player },
+    '@/store/player': { currentSong: (state: any) => state.queue[state.index], currentPlaybackRate: (state: any) => state.speed, usePlayerStore: player },
+    '@/store/podcastPreferences': { usePodcastPreferences: { subscribe: () => () => {} } },
   }, { Date: class extends Date { static now() { return now; } } });
   module.ListeningStatsTracker();
   now = 1000; player.update({ positionSec: 1 });

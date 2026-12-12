@@ -30,24 +30,45 @@ class AudioEqModule : Module() {
    * and the equaliser ships off, so almost nobody was getting anything back.
    */
   private val sessions = linkedSetOf<Int>()
+  private val speechSessions = mutableSetOf<Int>()
   private var enabled = false
 
   /** Gain per band in millibels; null means not set up yet, so flat. */
   private var levels: ShortArray? = null
 
-  private fun applyLevels(eq: Equalizer) {
-    val bandCount = eq.numberOfBands
-    levels?.forEachIndexed { i, mb ->
-      if (i < bandCount) eq.setBandLevel(i.toShort(), mb)
+  private fun applyLevels(sessionId: Int, eq: Equalizer) {
+    val speech = sessionId in speechSessions
+    val range = eq.bandLevelRange
+    for (i in 0 until eq.numberOfBands) {
+      val base = if (enabled) (levels?.getOrNull(i)?.toInt() ?: 0) else 0
+      val emphasis = if (speech) voiceGain(eq.getCenterFreq(i.toShort()) / 1000) else 0
+      eq.setBandLevel(i.toShort(), (base + emphasis).coerceIn(range[0].toInt(), range[1].toInt()).toShort())
     }
   }
 
-  /** Creates a session's effect, unless it already had one. */
-  private fun openEffect(sessionId: Int) {
-    if (sessionId <= 0 || effects.containsKey(sessionId)) return
+  private fun voiceGain(hz: Int): Int = when (hz) {
+    in 0..150 -> -600
+    in 151..350 -> -250
+    in 650..3600 -> 350
+    in 3601..5500 -> 150
+    in 8500..Int.MAX_VALUE -> -250
+    else -> 0
+  }
+
+  /** A session needs an effect only while one of its equalizers is requested. */
+  private fun syncEffect(sessionId: Int) {
+    if (!enabled && sessionId !in speechSessions) {
+      effects.remove(sessionId)?.let { runCatching { it.release() } }
+      return
+    }
+    val existing = effects[sessionId]
+    if (existing != null) {
+      runCatching { applyLevels(sessionId, existing) }
+      return
+    }
     val eq = runCatching { Equalizer(0, sessionId) }.getOrNull() ?: return
     val configured = runCatching {
-      applyLevels(eq)
+      applyLevels(sessionId, eq)
       eq.setEnabled(true) == AudioEffect.SUCCESS
     }.getOrDefault(false)
     if (configured) {
@@ -80,20 +101,13 @@ class AudioEqModule : Module() {
     }
   }.getOrNull()
 
-  /** The real gains off the first effect, for after a preset is applied. */
-  private fun readLevels(): List<Int> {
-    val eq = effects.values.firstOrNull() ?: return levels?.map { it.toInt() } ?: emptyList()
-    return runCatching {
-      (0 until eq.numberOfBands.toInt()).map { eq.getBandLevel(it.toShort()).toInt() }
-    }.getOrElse { levels?.map { it.toInt() } ?: emptyList() }
-  }
-
   override fun definition() = ModuleDefinition {
     Name("AudioEq")
 
     OnDestroy {
       closeEffects()
       sessions.clear()
+      speechSessions.clear()
     }
 
     /**
@@ -129,55 +143,56 @@ class AudioEqModule : Module() {
     Function("attach") { sessionId: Int ->
       if (sessionId <= 0) return@Function
       sessions.add(sessionId)
-      if (enabled) openEffect(sessionId)
+      syncEffect(sessionId)
     }
 
     /** Lets a session go, as its player is destroyed. */
     Function("detach") { sessionId: Int ->
       sessions.remove(sessionId)
+      speechSessions.remove(sessionId)
       effects.remove(sessionId)?.let { runCatching { it.release() } }
     }
 
     Function("setEnabled") { on: Boolean ->
       enabled = on
-      if (on) sessions.forEach(::openEffect) else closeEffects()
+      sessions.forEach(::syncEffect)
+    }
+
+    Function("setSpeechEnhancement") { sessionId: Int, on: Boolean ->
+      if (sessionId <= 0) return@Function
+      sessions.add(sessionId)
+      val changed = if (on) speechSessions.add(sessionId) else speechSessions.remove(sessionId)
+      if (changed) syncEffect(sessionId)
     }
 
     /** Sets every gain (in millibels), as when restoring what was saved. */
     Function("setBandLevels") { millibels: List<Int> ->
       levels = ShortArray(millibels.size) { millibels[it].toShort() }
-      effects.values.forEach { eq -> runCatching { applyLevels(eq) } }
+      sessions.forEach(::syncEffect)
     }
 
     /** Sets one band, which is a slider being moved. */
     Function("setBandLevel") { band: Int, millibels: Int ->
       val cur = levels
-      if (cur != null && band < cur.size) {
+      if (cur != null && band in cur.indices) {
         cur[band] = millibels.toShort()
       }
-      effects.values.forEach { eq ->
-        runCatching { eq.setBandLevel(band.toShort(), millibels.toShort()) }
-      }
+      sessions.forEach(::syncEffect)
     }
 
     /** Applies one of the device's presets and answers with the gains it left. */
     Function("usePreset") { preset: Int ->
-      effects.values.forEach { eq -> runCatching { eq.usePreset(preset.toShort()) } }
-      // With it off there is no effect to ask how it turned out, but a preset's
-      // gains belong to the device, so a loose effect's answer is as good.
-      val next = if (effects.isNotEmpty()) {
-        readLevels()
-      } else {
-        withScratchEffect { eq ->
-          eq.usePreset(preset.toShort())
-          (0 until eq.numberOfBands.toInt()).map { eq.getBandLevel(it.toShort()).toInt() }
-        } ?: readLevels()
-      }
+      // Read the raw preset curve without changing a session's speech gains.
+      val next = withScratchEffect { eq ->
+        eq.usePreset(preset.toShort())
+        (0 until eq.numberOfBands.toInt()).map { eq.getBandLevel(it.toShort()).toInt() }
+      } ?: levels?.map { it.toInt() }.orEmpty()
       levels = ShortArray(next.size) { next[it].toShort() }
+      sessions.forEach(::syncEffect)
       next
     }
 
     /** The gains as they are now, in millibels. */
-    Function("getBandLevels") { readLevels() }
+    Function("getBandLevels") { levels?.map { it.toInt() }.orEmpty() }
   }
 }

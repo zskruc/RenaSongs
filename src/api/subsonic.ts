@@ -16,6 +16,7 @@ import { fetch } from 'expo/fetch';
 import { tg } from '@/i18n';
 import { markAbsentCovers, omitsAbsentCovers } from '@/lib/absentCovers';
 import { byFolderName } from '@/lib/librarySort';
+import { pairBilingualLyrics } from '@/lib/lyricPairing';
 import { inTimeOrder, wordsFromCues } from '@/lib/lyricWords';
 import { canonicalId, idWouldChange } from '@/lib/navidromeIds';
 import { netTally, timed } from '@/lib/perfLog';
@@ -110,6 +111,12 @@ export interface Song {
   cueSourceId?: string;
   /** Explicit local content classification; never sent as server metadata. */
   mediaKind?: 'music' | 'podcast' | 'audiobook';
+  /** Explicit album edition from the local file's album-version tags. */
+  albumVersion?: string;
+  /** The local file has been checked for album-edition tags. */
+  albumEditionScanned?: true;
+  /** Some OpenSubsonic servers include the album version with a song. */
+  version?: string;
   /** Other credits by role (OpenSubsonic). */
   contributors?: { role: string; subRole?: string; artist: { id: string; name: string } }[];
   coverArt?: string;
@@ -233,6 +240,8 @@ export interface Song {
 export interface Album {
   id: string;
   name: string;
+  /** OpenSubsonic album edition name, e.g. Deluxe Edition. */
+  version?: string;
   artist?: string;
   artistId?: string;
   /** Album description from the comment tag (OpenSubsonic; Navidrome sends it). */
@@ -1436,17 +1445,20 @@ export async function setRating(auth: SubsonicAuth, id: string, rating: number):
 export interface ScanStatus {
   scanning: boolean;
   count: number;
+  /** ISO timestamp of the last server scan when the backend reports it. */
+  lastScan?: string;
 }
 
 /** Status of the server library scan. */
 export async function getScanStatus(auth: SubsonicAuth): Promise<ScanStatus> {
-  const res = await request<{ scanStatus?: { scanning?: boolean; count?: number } }>(
+  const res = await request<{ scanStatus?: Partial<ScanStatus> }>(
     auth,
     'getScanStatus.view',
   );
   return {
     scanning: res.scanStatus?.scanning ?? false,
     count: res.scanStatus?.count ?? 0,
+    lastScan: res.scanStatus?.lastScan,
   };
 }
 
@@ -1532,7 +1544,8 @@ export async function getLyricsBySongId(
     synced?: boolean;
     /** Global offset in ms; positive = lyrics should appear earlier. */
     offset?: number;
-    line?: { start?: number; value?: string }[];
+    line?: { start?: number; end?: number; value?: string }[];
+    agents?: { role?: string }[];
     cueLine?: CueLine[];
   }
   const res = await request<{ lyricsList?: { structuredLyrics?: StructuredLyrics[] } }>(
@@ -1550,8 +1563,10 @@ export async function getLyricsBySongId(
   const offset = pick.offset ?? 0;
   // Companion tracks may omit instrumental lines. Match their actual clocks,
   // not shifted row indices. Untimed companions require equal line counts.
-  const companion = (kind: string) => {
-    const track = tracks.find((entry) => entry.kind === kind && entry.line?.length);
+  const companionTrack = (kind: string) => tracks.find((entry) => entry.kind === kind && entry.line?.length);
+  const translationTrack = companionTrack('translation');
+  const pronunciationTrack = companionTrack('pronunciation');
+  const companion = (track: StructuredLyrics | undefined) => {
     // OpenSubsonic clocks are integer milliseconds. Retain the first entry at
     // each clock once, then query a fixed 39ms window instead of N² scans.
     const byTime = new Map<number, { value?: string; index: number }>();
@@ -1573,36 +1588,48 @@ export async function getLyricsBySongId(
       return first?.value?.trim() || undefined;
     };
   };
-  const translationAt = companion('translation'), romanizationAt = companion('pronunciation');
+  const translationAt = companion(translationTrack);
+  const romanizationAt = companion(pronunciationTrack);
   // The first cue line of each index: the spec puts the main voice ahead of
   // the backing ones that share its line.
   const cues = new Map<number, CueLine>();
+  let hasSharedCueLayers = false;
   if (synced) {
     pick.cueLine?.forEach((cl, i) => {
       const at = cl.index ?? i;
-      if (!cues.has(at)) cues.set(at, cl);
+      if (cues.has(at)) hasSharedCueLayers = true;
+      else cues.set(at, cl);
     });
   }
-  const lines = pick.line.map((ln, i) => {
+  let hasUnparsedWordCues = false;
+  const lines: LyricLine[] = pick.line.map((ln, i) => {
     const start = synced && ln.start !== undefined ? Math.max(0, ln.start - offset) : undefined;
     const translation = translationAt(start, i);
     const romanization = romanizationAt(start, i);
-    const text = cues.get(i)?.value;
-    const cue = cues.get(i)?.cue;
+    const { value: text, cue } = cues.get(i) ?? {};
     const words = text && cue?.length ? wordsFromCues(text, cue, offset) : undefined;
+    if (cue?.length && !words) hasUnparsedWordCues = true;
     return {
       // The cue line's own text when it has words, since they are cut out of
       // it, and `line` may carry the backing vocals alongside.
       value: words && text ? text : (ln.value ?? ''),
       ...(translation ? { translation } : {}),
       ...(romanization ? { romanization } : {}),
-      ...(synced && ln.start !== undefined
-        ? { start: Math.max(0, ln.start - offset) }
-        : {}),
+      ...(synced && ln.start !== undefined ? { start: ln.start } : {}),
       ...(words ? { words } : {}),
     };
   });
-  return { synced, lines: synced ? inTimeOrder(lines) : lines };
+  if (!synced) return { synced, lines };
+  const hasOtherMainTrack = all.some((track) => track !== pick && track.line?.length);
+  const hasMultipleVoices = pick.agents !== undefined && (!Array.isArray(pick.agents)
+    || pick.agents.length > 1 || pick.agents.some((agent) => agent?.role !== 'main'));
+  const hasAuthoredLayers = translationTrack || pronunciationTrack || hasSharedCueLayers || hasUnparsedWordCues
+    || hasOtherMainTrack || hasMultipleVoices || pick.line.some((line) => line.end !== undefined);
+  // Group by the parent clocks before shifting them. Leading lines can all
+  // land at zero after applying a positive offset, and cues may start earlier.
+  const paired = hasAuthoredLayers ? lines : pairBilingualLyrics(lines);
+  return { synced, lines: inTimeOrder(paired.map((line) => line.start === undefined
+    ? line : { ...line, start: Math.max(0, line.start - offset) })) };
 }
 
 export interface SavedQueue {

@@ -9,6 +9,7 @@
  * the karaoke is still there offline.
  */
 import type { LyricLine, LyricWord, SongLyrics } from '@/api/subsonic';
+import { pairBilingualLyrics } from './lyricPairing';
 import { trimmedWords, type WordMark } from './lyricWords';
 
 /** LRC metadata tags that are ignored (except `offset`, which is applied). */
@@ -57,7 +58,7 @@ export function parseLrc(text: string): SongLyrics | null {
   const timed: LyricLine[] = [];
   const plain: LyricLine[] = [];
   let offset = 0;
-  let companions: (Partial<LyricLine> & { value?: string })[] = [];
+  let companions: Partial<LyricLine>[] | undefined;
 
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
@@ -101,9 +102,10 @@ export function parseLrc(text: string): SongLyrics | null {
     // Positive `offset` = lyrics should appear earlier (same convention as
     // OpenSubsonic offset).
     timed.sort((a, b) => a.start! - b.start!);
-    return { synced: true, lines: attachCompanions(timed, companions).map((line) => shift(line, offset)) };
+    const lines = companions ? attachCompanions(timed, companions) : pairBilingualLyrics(timed);
+    return { synced: true, lines: lines.map((line) => shift(line, offset)) };
   }
-  if (plain.length > 0) return { synced: false, lines: attachCompanions(plain, companions) };
+  if (plain.length > 0) return { synced: false, lines: companions ? attachCompanions(plain, companions) : plain };
   return null;
 }
 
@@ -113,7 +115,7 @@ function attachCompanions(lines: LyricLine[], companions: Partial<LyricLine>[]):
   const key = (line: Partial<LyricLine>) => JSON.stringify([line.start ?? null, line.value?.trim()]);
   const byLine = new Map<string, Partial<LyricLine>[]>();
   for (const entry of companions) {
-    if (!entry || typeof entry !== 'object') continue;
+    if (!entry || typeof entry !== 'object' || typeof entry.value !== 'string') continue;
     const id = key(entry), values = byLine.get(id) ?? []; values.push(entry); byLine.set(id, values);
   }
   return lines.map((line) => withCompanions(line, byLine.get(key(line))?.shift()));
@@ -144,8 +146,8 @@ export function serializeLrc(lyrics: SongLyrics): string {
     const ms = Math.max(0, Math.round(at));
     const min = Math.floor(ms / 60000);
     const sec = Math.floor((ms % 60000) / 1000);
-    const cs = Math.floor((ms % 1000) / 10);
-    return `${pad(min)}:${pad(sec)}.${pad(cs)}`;
+    const fraction = String(ms % 1000).padStart(3, '0');
+    return `${pad(min)}:${pad(sec)}.${ms % 10 === 0 ? fraction.slice(0, 2) : fraction}`;
   };
   const body = lyrics.lines
     .map((l) => {
@@ -157,9 +159,23 @@ export function serializeLrc(lyrics: SongLyrics): string {
     })
     .join('\n');
   const companions = lyrics.lines.map((line) => ({
-    value: line.value.trim(), ...(line.start !== undefined && lyrics.synced
-      ? { start: Math.floor(Math.max(0, Math.round(line.start)) / 10) * 10 } : {}),
-    ...(line.translation ? { translation: line.translation } : {}), ...(line.romanization ? { romanization: line.romanization } : {}) }));
-  return companions.some((line) => line.translation || line.romanization)
-    ? `${body}\n[resonus-companions:${JSON.stringify(companions)}]` : body;
+    value: line.value.trim(),
+    ...(line.start !== undefined && lyrics.synced ? { start: Math.max(0, Math.round(line.start)) } : {}),
+    ...(line.translation ? { translation: line.translation } : {}),
+    ...(line.romanization ? { romanization: line.romanization } : {}),
+    // ELRC has one marker between words, so preserve separately supplied ends in metadata.
+    ...(line.words?.some((word, index, words) => index < words.length - 1 && word.end !== undefined)
+      ? { words: line.words } : {}),
+  }));
+  return withLrcCompanionMetadata(body, companions);
+}
+
+/** Tag authored rows when they carry companions or have shared clocks. */
+export function withLrcCompanionMetadata(body: string, companions: LyricLine[]): string {
+  if (companions.some((line) => line.translation || line.romanization || line.words)) {
+    return `${body}\n[resonus-companions:${JSON.stringify(companions)}]`;
+  }
+  const timed = companions.filter((line) => line.start !== undefined);
+  // This marker also preserves deliberately separate rows through an LRC round trip.
+  return new Set(timed.map((line) => line.start)).size < timed.length ? `${body}\n[resonus-companions:[]]` : body;
 }

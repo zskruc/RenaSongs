@@ -8,9 +8,9 @@
  */
 
 import { DockScrollView } from '@/components/DockScrollView';
-import { SettingsGroup, SettingsPage, settingsStyles, SwitchList } from '@/components/SettingsUI';
+import { SelectList, SettingsGroup, SettingsPage, settingsStyles, SwitchList } from '@/components/SettingsUI';
 import { useT } from '@/i18n';
-import { useSettings } from '@/store/settings';
+import { useSettings, type ListDensity } from '@/store/settings';
 import { useTheme } from '@/theme';
 
 export default function SongListsSettings() {
@@ -18,6 +18,8 @@ export default function SongListsSettings() {
   // mounted while you are on another one, out of reach of anything else.
   useTheme();
   const t = useT();
+  const listDensity = useSettings((s) => s.listDensity);
+  const setListDensity = useSettings((s) => s.setListDensity);
   const showListArtwork = useSettings((s) => s.showListArtwork);
   const setShowListArtwork = useSettings((s) => s.setShowListArtwork);
   const showSongDuration = useSettings((s) => s.showSongDuration);
@@ -38,6 +40,8 @@ export default function SongListsSettings() {
   return (
     <SettingsPage title={t('Song lists')}>
       <DockScrollView contentContainerStyle={settingsStyles.content}>
+        <SelectList<ListDensity> label={t('List density')} value={listDensity} onChange={setListDensity}
+          options={[{ value: 'standard', label: t('Default') }, { value: 'spacious', label: t('Spacious') }]} />
         <SettingsGroup title={t('Song information')}>
         <SwitchList
           options={[

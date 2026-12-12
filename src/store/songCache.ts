@@ -145,6 +145,7 @@ async function fetchOne(song: Song, target: Target): Promise<void> {
       cachedAt: now,
       song: plain(song),
     });
+    if (activeDir() !== dir || gen !== generation) return;
     useSongCache.setState((st) => ({
       entries: { ...st.entries, [song.id]: { uri: file, bytes, bitRate, playedAt: now } },
     }));
@@ -184,7 +185,7 @@ export const useSongCache = create<SongCacheState>((set, get) => ({
         entries = {};
       }
     }
-    if (run !== hydrateRun) return;
+    if (run !== hydrateRun || dir !== activeDir()) return;
     set({ entries });
   },
 
@@ -255,16 +256,29 @@ export const useSongCache = create<SongCacheState>((set, get) => ({
   forgetIfMissing: async (id) => {
     const entry = get().entries[id];
     if (!entry) return false;
+    const owner = generation;
     try {
       const info = await FileSystem.getInfoAsync(entry.uri);
       if (info.exists && ((info as { size?: number }).size ?? 1) > 0) return false;
     } catch {
       return false;
     }
+    if (owner !== generation || get().entries[id] !== entry) return false;
     await get().remove([id]);
     return true;
   },
 }));
+
+useAuthStore.subscribe((state, previous) => {
+  const before = previous.auth ? songCacheDir(previous.auth) : null;
+  const after = state.auth ? songCacheDir(state.auth) : null;
+  if (before === after) return;
+  hydrateRun++;
+  generation++;
+  wanted = [];
+  keep.clear();
+  useSongCache.setState({ entries: {} });
+});
 
 /**
  * Empties one profile's cache, whether or not it is the one signed in: the

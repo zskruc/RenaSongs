@@ -8,7 +8,7 @@ import { useState } from 'react';
 import { SettingRow, SelectList, SettingsGroup, SettingsPage, settingsStyles } from '@/components/SettingsUI';
 import { useT } from '@/i18n';
 import { importCustomFont, removeCustomFontFiles } from '@/lib/customFont';
-import { APP_FONT_LABELS, type AppFont, useSettings } from '@/store/settings';
+import { APP_FONT_LABELS, APP_TEXT_SCALES, type AppFont, useSettings } from '@/store/settings';
 import { useTheme } from '@/theme';
 
 export default function FontSettings() {
@@ -16,6 +16,8 @@ export default function FontSettings() {
   const t = useT();
   const appFont = useSettings((s) => s.appFont);
   const setAppFont = useSettings((s) => s.setAppFont);
+  const appTextScale = useSettings((s) => s.appTextScale);
+  const setAppTextScale = useSettings((s) => s.setAppTextScale);
   const customFontFamily = useSettings((s) => s.customFontFamily);
   const customFontUri = useSettings((s) => s.customFontUri);
   const setCustomFont = useSettings((s) => s.setCustomFont);
@@ -65,6 +67,9 @@ export default function FontSettings() {
   return (
     <SettingsPage title={t('Font')}>
       <DockScrollView contentContainerStyle={settingsStyles.content}>
+        <SelectList label={t('Text size')} value={appTextScale} onChange={setAppTextScale}
+          description={t('Adjusts app text on top of your device text size.')}
+          options={APP_TEXT_SCALES.map((value) => ({ value, label: value === 1 ? t('Default') : `${Math.round(value * 100)}%` }))} />
         <SelectList options={options} value={appFont} onChange={setAppFont} collapsible={false} />
         <SettingsGroup>
           <SettingRow

@@ -17,12 +17,13 @@ const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 test('the actual SongMenu dispatches an RSS item to one local glass menu and retains player extras', async () => {
   const song = { id: 'show/episode', title: 'Episode', artist: 'Show', podcastChannelId: 'show', url: 'https://audio.test/a.mp3' };
   const owner = { username: 'one' };
-  const extras = { queue: true, speed() {} };
+  const extras = { playerMenu: true, queue: true, speed() {} };
   let state: any = { song, session: 10, extras, sleep: true };
   const useSongMenu = Object.assign((select: any) => select(state), { getState: () => ({ ...state, close() { state = { ...state, song: null, session: state.session + 1 }; } }) });
   const opened: any[] = [], effects: (() => unknown)[] = [];
   const mod = execute(`${declaration('SongMenuSheet').getText(source)}\n${declaration('PodcastMenuRedirect').getText(source)}\nexports.route=SongMenuSheet;`, {
     useSongMenu, useEffect: (effect: () => unknown) => effects.push(effect), profileScopeId: () => 'one',
+    usePlayerMenuPrefs: { getState: () => ({ hydrate: async () => {} }) },
     useAuthStore: { getState: () => ({ auth: owner }) },
     getChannel: async () => ({ id: 'show', title: 'Show' }), getPodcastEpisode: async () => ({ id: song.id, channelId: 'show', title: 'Episode' }),
     openPodcastEpisodeMenu: (...args: unknown[]) => opened.push(args),
@@ -33,6 +34,7 @@ test('the actual SongMenu dispatches an RSS item to one local glass menu and ret
   assert.equal(opened.length, 1);
   assert.equal(opened[0][1].id, song.id);
   assert.equal(opened[0][2].queue, true);
+  assert.equal(opened[0][2].playerMenu, true);
   assert.equal(opened[0][2].speed, extras.speed);
   assert.equal(opened[0][2].sleep, true);
   assert.equal(state.song, null);

@@ -116,7 +116,7 @@ function harness() {
     '../../modules/liquid-glass': { PlayerSurfaceClipView: 'SurfaceClip', isNativePlayerSurfaceClipAvailable: true },
   };
   for (const name of ['AmllPlayerBackground', 'AmllSlider', 'AudioQualityBadge', 'Cover', 'MarqueeText', 'OutputSheet',
-    'PlayerAudioQualitySheet', 'PlayerSystemVolume', 'SeekBar', 'SpeedSheet']) {
+    'PlayerAudioQualitySheet', 'PlayerAudioSpectrum', 'PlayerSystemVolume', 'SeekBar', 'SpeedSheet']) {
     dependencies[`@/components/${name}`] = { [name]: name };
   }
   dependencies['@/components/AmllPlayerControls'] = { AmllPlayerControls: 'Controls', AmllPlayerBottomActions: 'BottomActions',

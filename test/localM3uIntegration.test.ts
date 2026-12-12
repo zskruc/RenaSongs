@@ -7,6 +7,7 @@ import { createStore } from 'zustand/vanilla';
 import * as localPaths from '../src/lib/localPaths';
 import { createLocalRefreshScheduler } from '../src/lib/localRefreshScheduler';
 import { byFolderName } from '../src/lib/librarySort';
+import { albumEditionSearchText } from '../src/lib/albumEdition';
 const turn = () => new Promise<void>((r) => setImmediate(r));
 function deferred() { let resolve!: () => void; const promise = new Promise<void>((r) => { resolve = r; }); return { promise, resolve }; }
 function harness() {
@@ -31,6 +32,7 @@ function harness() {
       refreshSource: async () => false, localPlaylistFiles: () => [...files.keys()],
       writeTextToFolder: async (dir: string, name: string, _mime: string, text: string) => { const uri = dir + '/' + name; files.set(uri, text); return uri; } },
     './localPaths': localPaths, './localRefreshScheduler': { createLocalRefreshScheduler },
+    './albumEdition': { albumEditionSearchText },
   };
   const exports: any = {};
   runInNewContext(ts.transpileModule(readFileSync(new URL('../src/lib/localQueries.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText,

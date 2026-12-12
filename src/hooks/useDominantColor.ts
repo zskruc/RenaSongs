@@ -16,6 +16,7 @@ import { useEffect, useState } from 'react';
 import { CACHED_COVER, COVER } from '@/api/data';
 import { artworkColorCache } from '@/lib/artworkColorCache';
 import { BoundedCache } from '@/lib/boundedCache';
+import { coverBrightness } from '@/lib/coverContrast';
 import { colors as theme, useThemeMode, type ThemeMode } from '@/theme';
 
 function hexToRgb(hex: string): [number, number, number] | null {
@@ -252,6 +253,18 @@ export function cachedCoverTint(uri: string, mode: ThemeMode, vivid = false): st
   if (uri.startsWith(CACHED_COVER)) return undefined;
   const src = paletteUri(uri);
   return cachedTint(src, resolvedKey(src, mode, vivid));
+}
+
+/** Read the same raw palette used by the tint. No extra artwork requests. */
+export function cachedCoverBrightness(uri: string | undefined): number | undefined {
+  if (!uri || uri.startsWith(CACHED_COVER)) return;
+  const sample = artworkColorCache.peek(paletteUri(uri));
+  if (!sample) return;
+  const { colors, fallback } = sample;
+  const value = colors.platform === 'android' ? [colors.average, colors.dominant]
+    : colors.platform === 'ios' ? [colors.background] : [colors.dominant];
+  const readable = value.find((color) => !!color && color !== fallback);
+  return readable ? coverBrightness(readable) : undefined;
 }
 
 /** Joins the existing pending decode; no additional image sampling or download. */

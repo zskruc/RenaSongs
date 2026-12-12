@@ -103,9 +103,11 @@ export function validateListeningTools(value: unknown): ListeningToolsBackup {
 }
 
 /** Disjoint chains; conflicting or cyclic edges are ignored deterministically. */
-export function shuffleLinkedGroups<T extends { id: string }>(items: readonly T[], links: readonly ShuffleLink[], shuffle: (items: T[]) => T[], lead?: T, leadIndex?: number): T[] {
+export function shuffleLinkedGroups<T extends { id: string }>(items: readonly T[], links: readonly ShuffleLink[], shuffle: (items: T[]) => T[], lead?: T, leadIndex?: number, arrange?: (groups: T[][], played: readonly T[]) => T[][]): T[] {
   if (!links.length) { const at = leadIndex ?? (lead ? items.indexOf(lead) : -1);
-    return lead ? [lead, ...shuffle(items.filter((_, index) => index !== at))] : shuffle([...items]); }
+    const prefix = lead ? [lead] : [];
+    const ordered = shuffle(lead ? items.filter((_, index) => index !== at) : [...items]);
+    return prefix.concat(arrange ? arrange(ordered.map((item) => [item]), prefix).flat() : ordered); }
   const next = new Map<string, string>(), prev = new Map<string, string>();
   for (const link of links) {
     const a = link.from.id, b = link.to.id;
@@ -133,7 +135,9 @@ export function shuffleLinkedGroups<T extends { id: string }>(items: readonly T[
   if (lead) { const index = groups.findIndex((group) => leadIndex === undefined ? group.includes(lead) : positions.get(group)?.includes(leadIndex)); if (index >= 0) { const group = groups.splice(index, 1)[0], offset = leadIndex === undefined ? group.indexOf(lead) : positions.get(group)!.indexOf(leadIndex); output.push(...group.slice(offset)); if (offset) groups.push(group.slice(0, offset)); } }
   const heads = groups.map((group) => group[0]), ordered = shuffle(heads), buckets = new Map<T, T[][]>();
   for (const group of groups) { const list = buckets.get(group[0]) ?? []; list.push(group); buckets.set(group[0], list); }
-  for (const head of ordered) { const group = buckets.get(head)?.shift(); if (group) output.push(...group); }
+  const shuffledGroups: T[][] = [];
+  for (const head of ordered) { const group = buckets.get(head)?.shift(); if (group) shuffledGroups.push(group); }
+  for (const group of arrange ? arrange(shuffledGroups, output) : shuffledGroups) output.push(...group);
   return output;
 }
 /** Explicit directional links may bring a missing neighbour, never duplicate it. */

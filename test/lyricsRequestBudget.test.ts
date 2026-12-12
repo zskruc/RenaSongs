@@ -6,7 +6,9 @@ import ts from 'typescript';
 
 import { untilAborted } from '../src/api/deadline';
 import { byFolderName } from '../src/lib/librarySort';
+import { parseLrc, serializeLrc } from '../src/lib/lrc';
 import { createSlots } from '../src/lib/slots';
+import * as lyricPairing from '../src/lib/lyricPairing';
 import * as lyricWords from '../src/lib/lyricWords';
 
 const source = ts.transpileModule(readFileSync(new URL('../src/api/subsonic.ts', import.meta.url), 'utf8'), {
@@ -30,6 +32,7 @@ function harness(structuredLyrics: unknown[] = [], children: unknown[] = []) {
     '@/i18n': { tg: (value: string) => value },
     '@/lib/absentCovers': { omitsAbsentCovers: () => false },
     '@/lib/librarySort': { byFolderName },
+    '@/lib/lyricPairing': lyricPairing,
     '@/lib/lyricWords': lyricWords, '@/lib/navidromeIds': {},
     '@/lib/perfLog': { timed: (_label: string, work: () => unknown) => work(), netTally: () => {} },
     '@/lib/slots': { createSlots }, './deadline': { untilAborted },
@@ -87,6 +90,55 @@ test('the production enhanced lyric reader aligns supplied companions by indepen
   assert.deepEqual(Array.from(result.lines, (line: any) => [line.start, line.value, line.translation, line.romanization]), [
     [1000, 'One', '一', 'yi'], [2000, 'Two', undefined, undefined], [3000, 'Three', '三', 'san'],
   ]);
+});
+
+test('the production enhanced lyric reader pairs single-track words with matching parent clocks', async () => {
+  const h = harness([{
+    kind: 'main', synced: true, offset: 100, agents: [{ id: 'voice', role: 'main' }],
+    line: [
+      { start: 4000, value: 'Wind rises' }, { start: 8000, value: 'Rain falls' },
+      { start: 4000, value: '风起' }, { start: 8000, value: '雨落' },
+    ],
+    cueLine: [
+      { index: 0, agentId: 'voice', value: 'Wind rises', cue: [
+        { start: 3975, end: 4410, byteStart: 0 }, { start: 4500, end: 5000, byteStart: 5 },
+      ] },
+      { index: 1, agentId: 'voice', value: 'Rain falls', cue: [
+        { start: 7980, end: 8400, byteStart: 0 }, { start: 8500, end: 9000, byteStart: 5 },
+      ] },
+    ],
+  }]);
+  const work = h.lyric('song'); await tick(); h.headers[0](); const result = await work;
+  assert.deepEqual(Array.from(result.lines, (line: any) => [line.start, line.value, line.translation]), [
+    [3900, 'Wind rises', '风起'], [7900, 'Rain falls', '雨落'],
+  ]);
+  assert.deepEqual(Array.from(result.lines[0].words, (word: any) => [word.value, word.start, word.end]), [
+    ['Wind ', 3875, 4310], ['rises', 4400, 4900],
+  ]);
+  assert.deepEqual(parseLrc(serializeLrc(result)), JSON.parse(JSON.stringify(result)));
+  assert.deepEqual(h.sent, ['getLyricsBySongId.view']);
+});
+
+test('the production lyric reader preserves coincident rows when layers or exact segment ends are supplied', async () => {
+  const line = [
+    { start: 1000, value: 'Wind rises' }, { start: 1000, value: '风起' },
+    { start: 4000, value: 'Clouds form' }, { start: 4000, value: '云起' },
+    { start: 8000, value: 'Rain falls' }, { start: 8000, value: '雨落' },
+  ];
+  const main = { kind: 'main', synced: true, line };
+  const tracks = [
+    [main, { kind: 'translation', synced: true, line: [{ start: 2100, value: 'Unmatched supplied translation' }] }],
+    [{ ...main, line: line.map((row) => ({ ...row, end: row.start + 500 })) }],
+    [{ ...main, agents: [{ id: 'voice', role: 'main' }, { id: 'other', role: 'duet' }] }],
+    [{ ...main, cueLine: [{ index: 0, value: 'Wind rises', cue: [{ start: 1000, byteStart: 100 }] }] }],
+    [main, { kind: 'main', synced: false, line: [{ value: 'Another main track' }] }],
+  ];
+  for (const document of tracks) {
+    const h = harness(document);
+    const work = h.lyric('song'); await tick(); h.headers[0](); const result = await work;
+    assert.deepEqual(Array.from(result.lines, (row: any) => row.value), line.map((row) => row.value));
+    assert.ok(result.lines.every((row: any) => !row.translation));
+  }
 });
 
 test('a long enhanced transcript associates all companions without per-line companion-array scans', async () => {

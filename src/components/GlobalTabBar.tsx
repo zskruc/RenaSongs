@@ -8,8 +8,8 @@
  *
  * It is the only bar there is. The tabs navigator draws none of its own
  * (`tabBar={() => null}` in the tabs layout) and this is rendered next to the
- * Stack, like `GlobalMiniPlayer`: one bar that never unmounts, rather than two
- * that hand over to each other. Two would have to be kept looking identical by
+ * Stack, like `GlobalMiniPlayer`: one bar owns its state across routes.
+ * Two would have to be kept looking identical by
  * hand, and the handover showed as a blink of empty space in the middle of
  * every back animation.
  *
@@ -128,6 +128,7 @@ export function GlobalTabBar() {
   const t = useT();
   const segments = useSegments() as string[];
   const shown = useTabBarShown();
+  const queueCover = segments[0] === 'queue';
   const underlay = usePlayerDockUnderlay(shown);
   const underlayMaterial = usePlayerDockMaterialReady(underlay.reveal);
   // Opening the player resets the provider for its new route. Keep the last
@@ -355,7 +356,7 @@ export function GlobalTabBar() {
   // The blur redraws every frame it is on screen, invisible or not, so it goes
   // once the bar has faded out.
   const [blurOn, setBlurOn] = useState(shown);
-  const materialOn = blurOn || underlay.reveal;
+  const materialOn = !queueCover && (blurOn || underlay.reveal);
   useEffect(() => {
     motionEnabled.set((shown || underlayMaterial) && materialOn && isLiquidGlassAvailable);
     return () => { motionEnabled.set(false); };
@@ -584,7 +585,9 @@ export function GlobalTabBar() {
     return () => subscription.remove();
   }, [restoreMotionHost]);
 
-  if (tabs.length === 0 && !searchTab) return null;
+  // The queue replaces the player's clipped underlay. Its native glass must
+  // leave with that clip, before an inherited fade can paint over the queue.
+  if (queueCover || (tabs.length === 0 && !searchTab)) return null;
   return (
     <PlayerDockUnderlay active={underlay.reveal}>
     {tabs.length > 0 ? (

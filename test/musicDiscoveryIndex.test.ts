@@ -7,6 +7,7 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { pinyin } from 'pinyin-pro';
 import { createStore } from 'zustand/vanilla';
+import { trackAlbumEdition } from '../src/lib/albumEdition';
 function execute(source: string, imports: Record<string, unknown>, values: Record<string, unknown> = {}) {
   const exports: Record<string, any> = {};
   runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText,
@@ -29,11 +30,12 @@ function harness(page: (count: number, offset: number, source: number) => Promis
   const mod = execute(readFileSync(new URL('../src/lib/musicDiscoveryIndex.ts', import.meta.url), 'utf8'), {
     'expo-sqlite': sql, 'expo-file-system/legacy': { cacheDirectory: 'file:///cache/', makeDirectoryAsync: async () => {} }, 'pinyin-pro': { pinyin }, '@/api/data': { getCatalogSongPage: page }, '@/store/playCounts': { ownedPlayCounts: () => ({}) },
     '@/store/auth': authModule, '@/store/libraries': { useLibraries: { getState: () => folders } }, '@/lib/localLibrary': { hashKey: (text: string) => Buffer.from(text).toString('hex') }, '@/lib/lyricOwner': owner,
+    './albumEdition': { trackAlbumEdition },
   });
   return { mod, close() { databases.forEach((db) => db.close()); }, roundTrip() { const before = auth.getState().auth; auth.setState({ auth: { name: 'B' } }); auth.setState({ auth: before }); } };
 }
 test('real SQLite index handles capped pages, Chinese full pinyin/initials/mixed text, paths and actual intent rules', async () => {
-  const songs = [{ id: 'zhou', title: '晴天', artist: '周杰伦', artistId: 'jay', album: '叶惠美', albumId: 'album', year: 2003, duration: 260, genre: 'pop', path: 'Mandarin/Jay/晴天.flac' },
+  const songs = [{ id: 'zhou', title: '晴天', artist: '周杰伦', artistId: 'jay', album: '叶惠美', albumId: 'album', albumVersion: 'Anniversary', year: 2003, duration: 260, genre: 'pop', path: 'Mandarin/Jay/晴天.flac' },
     { id: 'beyond', title: 'Beyond 海阔天空', artist: 'Beyond', duration: 240, genre: 'Rock', year: 1993, playCount: 3 },
     { id: 'focus', title: 'Piano', artist: 'Artist', duration: 700, genre: 'instrumental', bpm: 90, starred: 'yes' }];
   const offsets: number[] = [];
@@ -45,6 +47,9 @@ test('real SQLite index handles capped pages, Chinese full pinyin/initials/mixed
       const results = await h.mod.searchMusicIndex(query); assert.ok(results.songs.length, query);
     }
     assert.equal((await h.mod.searchMusicIndex('%')).songs.length, 0);
+    const edition = (await h.mod.searchMusicIndex('叶惠美 anniversary')).albums[0];
+    assert.equal(edition.id, 'album');
+    assert.equal(edition.version, 'Anniversary');
     assert.equal((await h.mod.searchMusicIndex('zjl')).artists[0].id, 'jay');
     assert.deepEqual(Array.from(await h.mod.readListeningIntent('focus'), (song: any) => song.id), ['focus']);
     assert.deepEqual(Array.from(await h.mod.readListeningIntent('nineties'), (song: any) => song.id), ['beyond']);

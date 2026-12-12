@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { readFlacTags, readMp4Tags } from '@/lib/containerTags';
+import { parseIlst, parseVorbisComment, readFlacTags, readMp4Tags } from '@/lib/containerTags';
 
 const enc = new TextEncoder();
 
@@ -82,6 +82,18 @@ function flac(): Uint8Array {
 function reader(file: Uint8Array) {
   return async (position: number, length: number) => file.subarray(position, position + length);
 }
+
+it('parses explicit album versions in FLAC comments and M4A freeform items', () => {
+  const comments = ['version=Radio Edit', 'MUSICBRAINZ_ALBUMCOMMENT=Anniversary', 'albumversion=Deluxe Edition'];
+  const vorbis = concat(u32LE(0), u32LE(comments.length), ...comments.map((comment) => {
+    const bytes = enc.encode(comment);
+    return concat(u32LE(bytes.length), bytes);
+  }));
+  assert.equal(parseVorbisComment(vorbis).albumVersion, 'Deluxe Edition');
+  const freeform = box('----', box('data', u32BE(1), u32BE(0), enc.encode('Vinyl')),
+    box('name', u32BE(0), latin('AlbumVersion')));
+  assert.equal(parseIlst(freeform, false).albumVersion, 'Vinyl');
+});
 
 describe('readMp4Tags', () => {
   it('finds the tags behind the audio, and leaves the cover for later', async () => {

@@ -5,6 +5,20 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { createStore } from 'zustand/vanilla';
 import { emptyListeningSource, emptyListeningTools, expandShuffleLinks, savedListeningSong, sessionSpace, shuffleLinkedGroups, validateListeningTools, type ListeningSession, type ShuffleLink } from '../src/lib/listeningTools';
+import { spreadShuffleGroups } from '../src/lib/weightedShuffle';
+
+test('smart shuffle spreads neighboring performers while preserving the current song, linked tracks and duplicates', () => {
+  const a = { id: 'a', artistId: 'artist-a', albumId: 'album-a' };
+  const b = { ...a, id: 'b' };
+  const c = { ...a, id: 'c' };
+  const d = { id: 'd', artistId: 'artist-d', albumId: 'album-d' };
+  const e = { id: 'e', artistId: 'artist-e', albumId: 'album-e' };
+  const source = [a, b, c, d, e, a];
+  const link = { from: { id: b.id, title: 'B' }, to: { id: c.id, title: 'C' }, direction: 'next' as const };
+  const result = shuffleLinkedGroups(source, [link], (songs) => songs, a, 0, spreadShuffleGroups);
+  assert.deepEqual(result, [a, d, e, b, c, a]);
+  assert.equal(source.length, 6);
+});
 import { chapterAt, chapterEnd, chapterStopReached, parseLocalChapters } from '../src/lib/localChapters';
 
 const song = (id: string) => ({ id, title: id, albumId: 'album' });

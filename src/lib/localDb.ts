@@ -18,6 +18,7 @@
 import * as SQLite from 'expo-sqlite';
 
 import type { Song } from '@/api/subsonic';
+import { albumEditionSearchText } from './albumEdition';
 import { timed } from './perfLog';
 
 const SCHEMA = `
@@ -248,13 +249,13 @@ const COLUMNS: Record<string, { names: string[]; of: Columns }> = {
   },
   albums: {
     names: ['name', 'artist', 'artist_key', 'added_at', 'year', 'name_norm', 'artist_norm'],
-    of: ((a: { name?: string; artist?: string; artistId?: string; addedAt?: number; year?: number }) => [
+    of: ((a: { name?: string; version?: string; artist?: string; artistId?: string; addedAt?: number; year?: number }) => [
       a.name ?? null,
       a.artist ?? null,
       a.artistId ?? null,
       a.addedAt ?? null,
       a.year ?? null,
-      norm(a.name),
+      norm(albumEditionSearchText(a.name ?? '', a.version)),
       norm(a.artist),
     ]) as Columns,
   },

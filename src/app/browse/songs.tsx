@@ -27,11 +27,6 @@ import {
   TextInput,
   View,
 } from 'react-native';
-// The list must use gesture-handler so the row swipe-to-queue doesn't fight
-// the vertical scroll (with RN's FlatList the gesture is flaky).
-import { FlatList as GHFlatList } from 'react-native-gesture-handler';
-import Animated from 'react-native-reanimated';
-
 import { getSongList, markUnplayableOffline, searchSongs, songListSorts } from '@/api/data';
 import * as Local from '@/lib/localQueries';
 import { guardDownloadedRead } from '@/lib/downloadedBrowse';
@@ -41,22 +36,24 @@ import { type Song, type SongListSort } from '@/api/subsonic';
 import { AlbumCardsSkeleton } from '@/components/AlbumCardsSkeleton';
 import { AlbumRowsSkeleton } from '@/components/AlbumRowsSkeleton';
 import { EmptyState } from '@/components/EmptyState';
+import { LocateCurrentTrackButton } from '@/components/LocateCurrentTrackButton';
 import { Message } from '@/components/Message';
 import { SelectionBar } from '@/components/SelectionBar';
 import { SongCard } from '@/components/SongCard';
+import { AnimatedSongResultsList, NO_SONG_LIST_ANCHOR, renderSongResultsScroll, useSongResultsList } from '@/components/SongResultsList';
 import { TrackRow } from '@/components/TrackRow';
 import { useAccent } from '@/hooks/useAccent';
 import { useBrowseSort } from '@/hooks/useBrowseSort';
+import { useCurrentTrackIndex } from '@/hooks/useCurrentTrackIndex';
 import { useSelectionMenu } from '@/hooks/useSelectionMenu';
 import { useT } from '@/i18n';
 import { haptic } from '@/lib/haptics';
 import { normQ } from '@/lib/librarySort';
 import { sortArtistSongs } from '@/lib/artistSongSort';
 import { dealt } from '@/lib/queue';
-import { listPerf } from '@/lib/listPerf';
 import { useAuthStore } from '@/store/auth';
 import { useDownloads } from '@/store/downloads';
-import { currentSong, usePlayerStore } from '@/store/player';
+import { usePlayerStore } from '@/store/player';
 import { usePlaylistPicker } from '@/store/playlistPicker';
 import { usePlayHistory } from '@/store/playHistory';
 import { useSettings } from '@/store/settings';
@@ -115,7 +112,7 @@ const SORT_LABEL: Record<SongListSort, string> = {
   random: 'Shuffle',
 };
 
-const AnimatedBrowserList = Animated.createAnimatedComponent(GHFlatList<Song>);
+const SONGS_HREF = '/browse/songs';
 
 export default function BrowseSongsScreen() {
   return <SongsBrowser />;
@@ -138,7 +135,6 @@ export function SongsBrowser({ embedded, actionRef, searchOpen, downloaded, favo
   const canFetch = useAuthStore((s) => !!s.auth || s.offline);
   const offline = useAuthStore((s) => s.offline);
   const toast = useToast((s) => s.show);
-  const playing = usePlayerStore(currentSong);
   const playQueue = usePlayerStore((s) => s.playQueue);
   const addToQueue = usePlayerStore((s) => s.addToQueue);
   const showListArtwork = useSettings((s) => s.showListArtwork);
@@ -203,7 +199,6 @@ export function SongsBrowser({ embedded, actionRef, searchOpen, downloaded, favo
   // ── Search ─────────────────────────────────────────────────────────────
   // Server-side, like browsing albums: filtering the loaded pages would look
   // like it works and quietly leave the rest of the library out.
-  const listRef = useRef<GHFlatList<Song>>(null);
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [debounced, setDebounced] = useState('');
@@ -242,7 +237,8 @@ export function SongsBrowser({ embedded, actionRef, searchOpen, downloaded, favo
       : sort === 'frequent' ? sortArtistSongs(eligible, { field: 'plays', dir: 'desc' }) : eligible;
     return offline ? markUnplayableOffline(ordered) : ordered;
   }, [favorites, starred.data, debounced, downloaded, files, sort, history, offline]);
-  const songs = favorites ? favoriteSongs : isSearch ? (results ?? []) : (data?.pages.flat() ?? []);
+  const songs = useMemo(() => favorites ? favoriteSongs : isSearch ? (results ?? []) : (data?.pages.flat() ?? []),
+    [favorites, favoriteSongs, isSearch, results, data]);
   // While the debounce hasn't fired the query is still off, so it's not
   // "loading" but there are also no results: without this «No results» would
   // flash between keystrokes.
@@ -261,6 +257,16 @@ export function SongsBrowser({ embedded, actionRef, searchOpen, downloaded, favo
     setSelectedIds(null);
   }
   const selecting = selectedIds !== null;
+  const loading = favorites ? starred.isLoading || !filesReady || debounced !== query.trim() : isSearch ? searchPending : isLoading;
+  const failed = favorites ? starred.isError && !starred.data : (isSearch && searchError) || isError;
+  const currentIndex = useCurrentTrackIndex(songs, SONGS_HREF, !loading && !failed);
+  const { list: listRef, bindList, rows } = useSongResultsList(songs);
+  const rowScope = JSON.stringify([profile, filterKey, sort, isSearch ? debounced : null]);
+  const locate = !selecting && currentIndex >= 0 ? (
+    <LocateCurrentTrackButton onPress={() => {
+      void listRef.current?.scrollToIndex({ index: currentIndex, viewPosition: 0.5, animated: false });
+    }} />
+  ) : null;
   // Id that just entered selection via long-press: the `onPress` of that same
   // gesture arrives with selection already on and would undo it.
   const justLongPressed = useRef<string | null>(null);
@@ -402,6 +408,7 @@ export function SongsBrowser({ embedded, actionRef, searchOpen, downloaded, favo
               <Text style={styles.searchCancel}>{t('Cancel')}</Text>
             </GlassPressable>
           ) : null}
+          {isSearch ? locate : null}
         </View>
       ) : null}
 
@@ -416,11 +423,12 @@ export function SongsBrowser({ embedded, actionRef, searchOpen, downloaded, favo
             setSort(key);
             setSelectedIds(null);
           }}
-          play={downloaded || favorites ? undefined : { sort, source: t('Songs'), href: '/browse/songs' }}
+          play={downloaded || favorites ? undefined : { sort, source: t('Songs'), href: SONGS_HREF }}
+          action={locate}
         />
       )}
 
-      {(favorites ? starred.isLoading || !filesReady || debounced !== query.trim() : isSearch ? searchPending : isLoading) ? (
+      {loading ? (
         grid ? (
           <AlbumCardsSkeleton width={card} count={8} />
         ) : (
@@ -433,23 +441,20 @@ export function SongsBrowser({ embedded, actionRef, searchOpen, downloaded, favo
       ) : !favorites && isError ? (
         <Message text={t("Couldn't load songs.")} onRetry={() => refetch()} />
       ) : (
-        <AnimatedBrowserList
+        <AnimatedSongResultsList
           onScroll={dockScroll}
           scrollEventThrottle={16}
-          {...listPerf}
-          ref={listRef}
-          data={songs}
-          // The random order can hand back a song that already came in an
-          // earlier page, so the index goes into the key.
-          keyExtractor={(item, i) => `${item.id}-${i}`}
-          // Remount the list when changing sort or view: otherwise FlatList
-          // reuses rows and gets stuck with stale ones (numColumns can't be
-          // hot-swapped either).
+          ref={bindList}
+          renderScrollComponent={renderSongResultsScroll}
+          maintainVisibleContentPosition={NO_SONG_LIST_ANCHOR}
+          maxItemsInRecyclePool={32}
+          data={rows}
+          keyExtractor={(item) => item.key}
+          // A new catalogue, sort order or layout starts at the top.
           key={`${sort}-${layout}-${columns}-${filterKey}`}
           {...(grid
             ? {
                 numColumns: columns,
-                columnWrapperStyle: { gap: GAP },
                 contentContainerStyle: [styles.grid, { paddingBottom: bottomPad }],
               }
             : {
@@ -461,7 +466,7 @@ export function SongsBrowser({ embedded, actionRef, searchOpen, downloaded, favo
           extraData={selectedIds}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
-          renderItem={({ item, index }: { item: Song; index: number }) => {
+          renderItem={({ item: { song: item, index, key } }) => {
             // Both views answer to the same two gestures, so switching one for
             // the other doesn't change what your fingers already know.
             const onPressIn = () => {
@@ -479,24 +484,30 @@ export function SongsBrowser({ embedded, actionRef, searchOpen, downloaded, favo
               // deselect the very song you entered selection with.
               if (justLongPressed.current === item.id) return;
               if (selecting) toggleSelect(item.id);
-              else void playQueue(songs, index, t('Songs'), '/browse/songs');
+              else void playQueue(songs, index, t('Songs'), SONGS_HREF);
             };
             return grid ? (
-              <SongCard
-                song={item}
-                width={card}
-                accent={accent}
-                isCurrent={playing?.id === item.id}
-                selecting={selecting}
-                selected={!!selectedIds?.has(item.id)}
-                onPressIn={onPressIn}
-                onLongPress={onLongPress}
-                onPress={onPress}
-              />
+              <View style={styles.gridCell}>
+                <SongCard
+                  key={`${rowScope}:${key}`}
+                  song={item}
+                  width={card}
+                  accent={accent}
+                  isCurrent={currentIndex === index}
+                  selecting={selecting}
+                  selected={!!selectedIds?.has(item.id)}
+                  onPressIn={onPressIn}
+                  onLongPress={onLongPress}
+                  onPress={onPress}
+                />
+              </View>
             ) : (
               <TrackRow
                 song={item}
-                isCurrent={playing?.id === item.id}
+                rowOccurrenceKey={key}
+                displayIndex={index}
+                ownerScope={rowScope}
+                isCurrent={currentIndex === index}
                 showArtwork={showListArtwork}
                 selecting={selecting}
                 selected={!!selectedIds?.has(item.id)}
@@ -639,8 +650,8 @@ const styles = themed((colors) => ({
   // covers sit against the left edge and the ⋯ against the right one.
   list: { paddingHorizontal: spacing.lg, paddingBottom: SCREEN_BOTTOM_PADDING },
   grid: {
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.lg - GAP / 2,
     paddingBottom: SCREEN_BOTTOM_PADDING,
-    gap: GAP,
   },
+  gridCell: { alignItems: 'center', paddingBottom: GAP },
 }));

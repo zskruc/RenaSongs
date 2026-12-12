@@ -40,6 +40,7 @@ function harness() {
     newPlaybackQueueGeneration: () => 'test-generation',
     playbackCheckpointIdentity: () => undefined, clearPlaybackCheckpoint: async () => {},
     remoteKind: () => null, activePlayer: () => ({}), currentSong: () => state.queue[0],
+    spokenSettingsKey: () => undefined,
     applySpeed: () => nativeSpeeds.push(state.speed),
   });
   return { api, state, writes, nativeSpeeds, scope: (next: string) => { scope = next; } };

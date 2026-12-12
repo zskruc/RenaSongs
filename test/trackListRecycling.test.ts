@@ -7,6 +7,7 @@ import ts from 'typescript';
 import { isValidElement } from 'react';
 
 import { voltaDetailBackground } from '../src/lib/voltaPalette';
+import { readableCoverGradient } from '../src/lib/coverContrast';
 import { buildMinidiscAlbumPalette, minidiscAlbumCoverSize } from '../src/lib/minidiscAlbumPalette';
 import { buildPrimuseAlbumPalette } from '../src/lib/primuseAlbumPalette';
 import { primuseAlbumLayout } from '../src/lib/primuseAlbumLayout';
@@ -15,6 +16,7 @@ import { VOLTA_ARTIST_FALLBACK } from '../src/lib/voltaArtistPalette';
 import { artistHeroGeometry } from '../src/lib/artistHeroGeometry';
 import { artistTargets, guestArtistCredit } from '../src/lib/artistNav';
 import { artistHeaderFromLayout, artistPhotoParallax } from '../src/lib/artistHeaderTransition';
+import { currentTrackIndex } from '../src/lib/currentTrackLocation';
 
 const { transformSync } = createRequire(import.meta.url)('@babel/core') as {
   transformSync(source: string, options: Record<string, unknown>): { code?: string | null } | null;
@@ -101,7 +103,7 @@ function load(path: string, react: object, imports: Record<string, unknown>) {
 
 const colors = { accent: '#f00', background: '#111', text: '#fff', textSecondary: '#aaa', textMuted: '#888' };
 const theme = { colors, spacing: { sm: 8, md: 12, lg: 16 }, radius: { pill: 999 },
-  fontSize: {}, tracking: {}, themed: (factory: (c: unknown) => unknown) => factory(colors), useTheme() {} };
+  fontSize: {}, tracking: {}, themed: (factory: (c: unknown) => unknown) => factory(colors), useTheme() {}, useThemeMode: () => 'dark' };
 const native = { View: 'View', Text: 'Text', Pressable: 'Pressable', ScrollView: 'ScrollView',
   useWindowDimensions: () => ({ width: 400, height: 800, scale: 1, fontScale: 1 }),
   TextInput: 'TextInput', ActivityIndicator: 'ActivityIndicator', Keyboard: { dismiss() {} },
@@ -166,7 +168,7 @@ function list() {
   const artistPickers: unknown[][] = [];
   const artworkEvents: string[] = [];
   let playbackToggles = 0;
-  const player = { shuffle: false, queueDealt: false, sourceHref: '', isPlaying: false, queue: [songA, songB],
+  const player = { shuffle: false, queueDealt: false, sourceHref: '', isPlaying: false, queue: [songA, songB], index: 0,
     toggle() { playbackToggles++; } };
   const gestures: any[] = [];
   const scrolls: unknown[] = [];
@@ -174,6 +176,7 @@ function list() {
   const module = load('components/TrackListView.tsx', runtime.react, {
     '@/components/MenuTriggerPressable': { MenuTriggerPressable: 'Pressable' },
     '@/components/MenuTriggerGroup': { MenuTriggerGroup: 'View' },
+    '@/components/LocateCurrentTrackButton': { LocateCurrentTrackButton: 'LocateCurrentTrackButton' },
     '@/components/glass': { GlassBackdrop: 'GlassBackdrop', GlassPressable: 'GlassPressable' },
     '@/components/PlaylistDetailHeader': load('components/PlaylistDetailHeader.tsx', runtime.react, {
       'react-native': listNative, './Icon': icon, './Cover': { Cover: 'Cover' },
@@ -207,7 +210,10 @@ function list() {
       gestures.push(pan); return pan;
     } } },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
-    '@/hooks/useDominantColor': { useCoverTint: () => ({ color: '#333', known: true }) },
+    '@/hooks/useDominantColor': { useCoverTint: () => ({ color: '#333', known: true }), cachedCoverBrightness: () => undefined },
+    '@/lib/coverContrast': { readableCoverGradient },
+    '@/hooks/useCurrentTrackIndex': { useCurrentTrackIndex: (songs: typeof player.queue, sourceHref: string, enabled: boolean) =>
+      enabled ? currentTrackIndex(songs, player.queue[player.index], player.sourceHref === sourceHref ? player.queue : undefined, player.index) : -1 },
     '@/hooks/useVoltaArtistArtwork': { useVoltaArtistArtwork: () => ({ palette: VOLTA_ARTIST_FALLBACK, ready: true }) },
     // Native image preparation is a local boundary; real scene lifecycle is
     // exercised with React in primuseAlbumScene.test.ts.
@@ -248,7 +254,10 @@ function list() {
     './SelectionBar': { SelectionBar: 'SelectionBar' }, './TrackRow': { TrackRow: 'TrackRow' },
   });
   let tree: Element;
-  const nativeList = { scrollToOffset: (options: unknown) => scrolls.push(options) };
+  const nativeList = {
+    scrollToOffset: (options: unknown) => scrolls.push(options),
+    scrollToIndex: (options: unknown) => scrolls.push(options),
+  };
   let mountedRef: any;
   let props: Record<string, any> = { title: 'Playlist', songs: [songA, songB, songA],
     playlistId: 'p1', playlistIndices: [4, 8, 12], searchable: true, showArtwork: true,
@@ -430,6 +439,29 @@ function row() {
 }
 
 describe('recycled shared playlist rendering and positions', () => {
+  it('locates the playing duplicate by its visible row index and leaves active search intact', () => {
+    const h = list();
+    const songs = [songA, songB, songA];
+    h.render({ songs, locateCurrentTrack: true, missingRows: [
+      { key: 'pending', before: 1, track: { title: 'Pending' } },
+    ] });
+    h.setPlayer({ sourceHref: '/playlist/p1', queue: songs, index: 2 });
+    const locate = () => find(h.tree(), (node) => node.type === 'LocateCurrentTrackButton');
+    assert.equal(h.row(0).props.isCurrent, false);
+    assert.equal(h.row(3).props.isCurrent, true);
+    assert.deepEqual(h.scrolls, []);
+    locate()?.props.onPress();
+    h.search().props.onChangeText('alpha'); h.render();
+    assert.equal(h.search().props.value, 'alpha');
+    assert.equal(h.row(1).props.isCurrent, true);
+    locate()?.props.onPress();
+    assert.deepEqual(h.scrolls.map((call) => (call as { index: number }).index), [3, 1]);
+    h.setPlayer({ index: 1 });
+    assert.equal(locate(), undefined);
+    assert.equal(h.search().props.value, 'alpha');
+    assert.equal(h.scrolls.length, 2);
+  });
+
   it('opens canonical reordering from selection without swapping the recycler or carrying selected duplicate marks', () => {
     const h = list(); let opened = 0;
     h.render({ selection: { onReorder: () => { opened++; } } });

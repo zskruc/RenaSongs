@@ -10,6 +10,25 @@ function production(name: string) {
   return ts.transpileModule(`${node.getText(source)}\nexports.run=${name}`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 }
 
+test('download-only podcast episodes advance through the normal resume path', () => {
+  const state: { queue: { id: string; podcastChannelId?: string }[]; index: number } = {
+    queue: [{ id: 'downloaded-episode', podcastChannelId: 'show' }, { id: 'next-episode', podcastChannelId: 'another-show' }],
+    index: 0,
+  };
+  let selected = false;
+  const exports: Record<string, any> = {};
+  runInNewContext(production('gaplessReady'), { exports, useSettings: { getState: () => ({ crossfadeSec: 0 }) },
+    usePlayerStore: { getState: () => state }, useRepeatSection: { getState: () => ({ section: null }) },
+    remoteKind: () => null, silenceTailManaged: () => false, chapterStoppedLoad: 0, loadToken: 1,
+    nextIndex: () => 1, selectedTrackTransition: () => selected, transitionPreview: null,
+    usePlaybackAdaptations: { getState: () => ({ transitions: selected ? new Map([['pair', {}]]) : new Map() }) } });
+  assert.equal(exports.run(), false);
+  state.queue = [{ id: 'local-music' }, { id: 'next-song' }];
+  assert.equal(exports.run(), true);
+  selected = true;
+  assert.equal(exports.run(), false);
+});
+
 test('actual repeat status reconciliation ignores queued null when the synchronous native status still owns A-B', () => {
   for (const [native, live, clears] of [[{ startSec: 5, endSec: 10 }, false, 0], [null, false, 1], [null, true, 1]] as const) {
     const state = { section: { profile: 'A', songId: 'song', start: 5, end: 10 } as object | null };
@@ -49,4 +68,30 @@ test('actual gapless loudness failure queues an ordinary source once and cannot 
     if (replacement === 'none') assert.equal(sources[0], next);
     assert.equal(context.preparingNext, null);
   }
+});
+
+test('saved transitions prepare the incoming file silently and only hand off after the seek is ready', () => {
+  const queue = [{ id: 'outgoing' }, { id: 'incoming' }], state = { queue, index: 0 };
+  const timings = { outgoingSec: 100, incomingSec: 12, fadeSec: 3 };
+  const exports: Record<string, any> = {}, operations: unknown[][] = [];
+  const player = { volume: 1, loop: true, currentStatus: { isLoaded: false, isBuffering: true, currentTime: 0 },
+    pause: () => operations.push(['pause']), play: () => operations.push(['play']),
+    seekTo: async (sec: number) => { operations.push(['seek', sec]); } };
+  runInNewContext(production('runSavedTransition'), { exports, transitionReserve: null, transitionPreview: null, activeIdx: 0,
+    activeSourceGeneration: 0, ensurePlayer: () => player, sourceFor: (song: unknown) => song,
+    replaceSource: (_: unknown, song: unknown) => operations.push(['replace', song]), applySpeed() {},
+    takeOverCrossfade: (owner: unknown, index: number, incoming: unknown, fade: number, position: number, interval: number) => {
+      assert.equal(owner, state); assert.equal(incoming, player); operations.push(['handoff', index, fade, position, interval]);
+    },
+  });
+  exports.run(state, 1, timings, 94);
+  assert.deepEqual(operations, []);
+  exports.run(state, 1, timings, 97);
+  assert.equal(player.volume, 0);
+  assert.deepEqual(operations, [['pause'], ['replace', queue[1]], ['seek', 12]]);
+  exports.run(state, 1, timings, 100);
+  assert.equal(operations.length, 3, 'unready input leaves the original player running');
+  player.currentStatus = { isLoaded: true, isBuffering: false, currentTime: 12 };
+  exports.run(state, 1, timings, 100.25);
+  assert.deepEqual(operations.slice(3), [['play'], ['handoff', 1, 2.75, 12, 32]]);
 });

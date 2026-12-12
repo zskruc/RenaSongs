@@ -17,7 +17,8 @@ const code = ts.transpileModule(`${declarations}\nexports.sync=syncPlaybackPower
 function harness() {
   const state: any = { queue: [{ id: 'one' }, { id: 'two' }], index: 0, speed: 1, repeat: 'off', radioMode: false };
   const settings: any = { crossfadeSec: 0, replayGain: 'off', autoplaySimilar: false };
-  const app = { currentState: 'active' }, eq = { enabled: false }, silence = { enabled: false }, preferences = { outroSec: 0 };
+  const app = { currentState: 'active' }, eq = { enabled: false }, silence = { enabled: false };
+  const preferences = { outroSec: 0, enhanceVoice: false, shortenSilence: false };
   const files = new Map([['one', 'file:///one.mp3'], ['two', 'file:///two.mp3']]);
   const calls: any[][][] = [[], []], players = calls.map((events) => ({ setPlaybackPowerPolicy: (...args: any[]) => events.push(args), powerStatus: { wakeMode: 'local' } }));
   const api: any = {};
@@ -27,6 +28,8 @@ function harness() {
     useAuthStore: { getState: () => ({ offline: false, auth: {} }) },
     localSourceFor: (song: any) => files.get(song.id), podcastFile: (song: any) => files.get(song.id),
     useEqualizer: { getState: () => eq }, useSilenceTrim: { getState: () => silence }, getPodcastPreferences: () => preferences,
+    selectedTrackTransition: () => undefined, speechSettingsFor: (song: any) => song?.podcastChannelId ? preferences : undefined,
+    speedFor: () => state.speed,
     isAudiobookTrack: () => false,
     fadeState: null, pauseFadeTimer: null, sleepFadeTimer: null, remoteKind: () => null };
   globals.setExpectedPlaybackBeatInterval = () => {};
@@ -89,4 +92,16 @@ test('compressed offload is opt-in only for a finite single item with compatible
 test('older or non-Android players without the extension remain usable', () => {
   const h = harness(); h.players[0].setPlaybackPowerPolicy = undefined as any;
   assert.doesNotThrow(h.sync); assert.deepEqual(h.api.playbackPowerDiagnostics(), { wakeMode: 'local' });
+});
+
+test('native speech processing disables compressed offload only on spoken tracks', () => {
+  const h = harness(); h.app.currentState = 'background'; h.state.queue = [h.state.queue[0]];
+  h.state.queue[0].podcastChannelId = 'feed';
+  h.sync(); assert.equal(h.last()[2], true);
+  h.preferences.enhanceVoice = true;
+  h.sync(); assert.equal(h.last()[2], false);
+  h.preferences.enhanceVoice = false; h.preferences.shortenSilence = true;
+  h.sync(); assert.equal(h.last()[2], false);
+  delete h.state.queue[0].podcastChannelId;
+  h.sync(); assert.equal(h.last()[2], true);
 });

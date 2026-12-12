@@ -213,7 +213,7 @@ class ResonusCarBrowserService : MediaLibraryService() {
       pageSize: Int,
       params: LibraryParams?,
     ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
-      if (parentId.startsWith("podcast-show|") || parentId.startsWith("podcast-shelf|")) {
+      if (BrowseTreeCache.isLazyPodcastFolder(parentId)) {
         CarAutoModule.instance?.emitBrowse(parentId)
       }
       val children = BrowseTreeCache.getChildren(parentId)
@@ -421,7 +421,7 @@ class ResonusCarBrowserService : MediaLibraryService() {
   companion object {
     @Volatile private var activeSession: MediaLibrarySession? = null
     fun notifyBrowseChanged(parentId: String) {
-      if (!parentId.startsWith("podcast-show|") && !parentId.startsWith("podcast-shelf|")) return
+      if (!BrowseTreeCache.isLazyPodcastFolder(parentId) && parentId != BrowseTreeCache.PODCAST_SMART_LISTS) return
       val expected = activeSession ?: return
       Handler(Looper.getMainLooper()).post {
         if (activeSession === expected) expected.notifyChildrenChanged(parentId, BrowseTreeCache.getChildren(parentId).size, null)

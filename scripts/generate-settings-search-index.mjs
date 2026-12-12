@@ -30,8 +30,8 @@ function navigationTarget(initializer, source) {
 }
 /** Match the categories visible on Settings home. Routes and saved search IDs stay stable. */
 const categoryRoutes = {
-  'Playback & sound': ['playback', 'equalizer', 'scrobbling', 'shuffle', 'shuffle-links', 'silence-trim', 'loudness-analysis'],
-  'Player & lyrics': ['player', 'customize-player', 'player-buttons', 'lyrics', 'lyrics-tools', 'lyric-fonts', 'lyric-sources'],
+  'Playback & sound': ['playback', 'playback-assists', 'equalizer', 'scrobbling', 'shuffle', 'shuffle-links', 'silence-trim', 'loudness-analysis'],
+  'Player & lyrics': ['player', 'customize-player', 'player-buttons', 'player-menu', 'lyrics', 'lyrics-tools', 'lyric-fonts', 'lyric-sources'],
   'Podcasts & long audio': ['longform', 'audiobooks', 'long-audio', 'chapters', 'listening-tools'],
   'Appearance & layout': ['personalization', 'page-layouts', 'home-layout', 'interface', 'theme', 'glass', 'font', 'language', 'discovery-layout', 'home-title', 'home-buttons', 'home-sections', 'home-chips', 'quick-grid', 'greeting', 'home-widgets', 'navigation-bar', 'explore-sections', 'library-chips', 'song-lists'],
   'Library & metadata': ['music-tools', 'library', 'music-search', 'listening-stats', 'listening-year', 'smart-playlists', 'duplicates', 'local-customizations'],

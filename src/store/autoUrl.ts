@@ -91,7 +91,7 @@ async function check(): Promise<void> {
     }
     // Profile may have changed while probing: revalidate against live state.
     const now = useAuthStore.getState();
-    if (!now.auth) return;
+    if (now.auth !== auth || (now.offline && !now.autoOffline)) return;
     // Automatic online↔offline change: the user can disable it to control the
     // mode manually. URL switching (autoUrl) is separate and not gated.
     const autoSwitch = useSettings.getState().autoOfflineSwitch;
@@ -110,6 +110,7 @@ async function check(): Promise<void> {
         // being eager about, and the fall being gated already bounds the
         // flapping (see MODE_COOLDOWN_MS).
         await now.goOnline();
+        if (useAuthStore.getState().auth !== auth || useAuthStore.getState().offline) return;
         if (up !== now.auth.serverUrl && now.auth.urls?.includes(up)) {
           await now.setActiveUrl(up);
         }
@@ -126,6 +127,7 @@ async function check(): Promise<void> {
         await now.setActiveUrl(up);
       }
     } else if (!now.offline && autoSwitch && (await downloadsToFallBackTo())) {
+      if (useAuthStore.getState().auth !== auth || useAuthStore.getState().offline) return;
       // No server responds and there are downloads. We confirm with a 2nd probe
       // before falling to offline (a stray failure could be a hiccup). Without
       // downloads it stays online (the UI already warns); falling to an empty
@@ -136,7 +138,7 @@ async function check(): Promise<void> {
       } else if (canSwitchMode()) {
         consecutiveFails = 0;
         await now.goOffline(true);
-        useToast.getState().show(tg('Offline'));
+        if (useAuthStore.getState().auth === auth && useAuthStore.getState().autoOffline) useToast.getState().show(tg('Offline'));
       } else {
         // Same as above, the other way round: the server has gone and the mode
         // is not free to follow yet. Ask again when it is.

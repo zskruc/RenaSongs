@@ -45,13 +45,16 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { type Song, type StarType } from '@/api/subsonic';
-import { useCoverTint } from '@/hooks/useDominantColor';
+import { cachedCoverBrightness, useCoverTint } from '@/hooks/useDominantColor';
+import { readableCoverGradient } from '@/lib/coverContrast';
+import { useCurrentTrackIndex } from '@/hooks/useCurrentTrackIndex';
 import { useScreenBottomPadding } from '@/hooks/useScreenBottomPadding';
 import { useLiquidDockScrollHandler } from '@/hooks/useLiquidDock';
 import { centredPadding, useScreenSize } from '@/hooks/useScreenSize';
 import { useSelectionMenu } from '@/hooks/useSelectionMenu';
 import { MenuTriggerPressable } from '@/components/MenuTriggerPressable';
 import { MenuTriggerGroup } from '@/components/MenuTriggerGroup';
+import { LocateCurrentTrackButton } from '@/components/LocateCurrentTrackButton';
 import { useT } from '@/i18n';
 import { artistTargets } from '@/lib/artistNav';
 import { haptic } from '@/lib/haptics';
@@ -77,7 +80,7 @@ import { useAuthStore } from '@/store/auth';
 import { useArtistPicker } from '@/store/artistPicker';
 import { usePlayerStore } from '@/store/player';
 import { useSettings } from '@/store/settings';
-import { colors, fontSize, radius, spacing, themed, tracking } from '@/theme';
+import { colors, fontSize, radius, spacing, themed, tracking, useThemeMode } from '@/theme';
 import type { BackupTrack } from '@/lib/personalBackupModels';
 import { motion } from '@/theme/motion';
 import { BackChevron } from './BackChevron';
@@ -194,6 +197,7 @@ interface Props {
   missingRows?: { key: string; before: number; track: BackupTrack }[];
   onMissingPress?: () => void;
   currentId?: string;
+  locateCurrentTrack?: boolean;
   /** Numbers the tracks (useful on albums). */
   numbered?: boolean;
   /**
@@ -287,6 +291,7 @@ export function TrackListView({
   missingRows,
   onMissingPress,
   currentId,
+  locateCurrentTrack,
   numbered,
   discHeaders,
   favorite,
@@ -351,7 +356,11 @@ export function TrackListView({
     if (!tint.known) return;
     tintIn.set(withTiming(1, { duration: motion.duration.fade, reduceMotion: motion.reduceMotion.decorative }));
   }, [tint.known, tintIn]);
-  const headerColor = primusePalette?.backgroundTop ?? artistPalette?.background ?? minidisc?.palette.backgroundTop ?? (appleMusic ? appleBackground : accentColor ?? dominant);
+  const light = useThemeMode() === 'light';
+  const classicTint = !appleMusic && !playlistPresentation && !artistDetail && !primuse
+    ? readableCoverGradient(accentColor ?? dominant, colors.background, cachedCoverBrightness(coverUri), light)
+    : accentColor ?? dominant;
+  const headerColor = primusePalette?.backgroundTop ?? artistPalette?.background ?? minidisc?.palette.backgroundTop ?? (appleMusic ? appleBackground : classicTint);
   const shuffle = usePlayerStore((s) => s.shuffle);
   const queueDealt = usePlayerStore((s) => s.queueDealt);
   // The shuffle button gets tinted only if this list is the one playing;
@@ -673,6 +682,12 @@ export function TrackListView({
     return rows;
   }, [missingRows, occurrences]);
   const shownRows = filtered ?? withMissing;
+  const currentIndex = useCurrentTrackIndex(songs, headerSourceHref, locateCurrentTrack === true);
+  // Playback uses the unfiltered song index. The recycler uses an index into
+  // the displayed rows, which can include missing entries or omit matches.
+  const locateIndex = useMemo(() => currentIndex < 0 ? -1 : shownRows.findIndex((row) => row.origIndex === currentIndex),
+    [currentIndex, shownRows]);
+  const showLocate = !selecting && locateIndex >= 0;
 
   function cancelSearch() {
     Keyboard.dismiss();
@@ -1230,7 +1245,7 @@ export function TrackListView({
               // With artwork visible the number is omitted: the album stays as
               // usual (only the artist's Popular shows number + cover).
               position={numbered && !showArtwork ? song.track ?? origIndex + 1 : undefined}
-              isCurrent={currentId === song.id}
+              isCurrent={locateCurrentTrack ? currentIndex === origIndex : currentId === song.id}
               showArtwork={showArtwork}
               menuContext={
                 playlistId
@@ -1328,15 +1343,20 @@ export function TrackListView({
               style={artistPalette ? [voltaStyles.roundAction, { backgroundColor: 'rgba(0,0,0,0.28)' }] : primusePalette ? [voltaStyles.roundAction, { backgroundColor: primusePalette.controlFill }] : minidisc ? [voltaStyles.roundAction, { backgroundColor: minidisc.palette.controlFill }] : appleMusic ? voltaStyles.roundAction : undefined} />
             <Reanimated.Text
               style={[styles.barTitleCentered, { top: insets.top + 10 }, appleMusic && { left: minidisc || primuse ? 70 : 76,
-                right: primuse ? 30 + 44 * (Number(!!download) + Number(!!onSort) + Number(!!onMenu)) : minidisc ? 126 : 76 },
+                right: (primuse ? 30 + 44 * (Number(!!download) + Number(!!onSort) + Number(!!onMenu)) : minidisc ? 126 : 76)
+                  + (showLocate ? 44 + spacing.sm : 0) },
                 pagePalette && { color: pagePalette.text }, minidisc && { color: minidisc.palette.text }, barContentStyle]}
               numberOfLines={1}
             >
               {title}
             </Reanimated.Text>
-            {appleMusic ? (
+            {appleMusic || showLocate ? (
               <View style={voltaStyles.barActions}>
-                {minidisc || primusePalette ? <MenuTriggerGroup style={[minidiscToolbar.group, { backgroundColor: (primusePalette ?? minidisc!.palette).controlFill }]}>
+                {showLocate ? <LocateCurrentTrackButton color={pagePalette?.text ?? colors.text} onPress={() => {
+                  void listRef.current?.scrollToIndex({ index: locateIndex, viewPosition: 0.5, animated: false });
+                }} style={appleMusic ? [voltaStyles.roundAction,
+                  { backgroundColor: primusePalette?.controlFill ?? (artistPalette ? 'rgba(0,0,0,0.28)' : colors.highlight) }] : undefined} /> : null}
+                {appleMusic && (minidisc || primusePalette ? <MenuTriggerGroup style={[minidiscToolbar.group, { backgroundColor: (primusePalette ?? minidisc!.palette).controlFill }]}>
                   {primusePalette && onSort ? <MenuTriggerPressable style={minidiscToolbar.button} accessibilityRole="button"
                     accessibilityLabel={t('Sort')} onPress={onSort}>
                     <Icon name="swap-vertical" size={22} color={primusePalette.text} />
@@ -1356,7 +1376,7 @@ export function TrackListView({
                 </MenuTriggerGroup> : onMenu ? <GlassPressable style={[voltaStyles.roundAction, artistPalette && { backgroundColor: 'rgba(0,0,0,0.28)' }]} accessibilityRole="button"
                   accessibilityLabel={t('More options')} onPress={onMenu}>
                   <Icon name="ellipsis-horizontal" size={23} color={pagePalette?.text ?? colors.text} />
-                </GlassPressable> : null}
+                </GlassPressable> : null)}
               </View>
             ) : null}
           </>

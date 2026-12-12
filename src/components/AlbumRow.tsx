@@ -16,8 +16,10 @@ import { useAppleMusicStyle } from '@/hooks/useAppleMusicStyle';
 import { appleMusicStyles } from '@/theme/appleMusic';
 import { haptic } from '@/lib/haptics';
 import { useMediaMenu } from '@/store/mediaMenu';
+import { useSettings } from '@/store/settings';
 import { fontSize, spacing, themed, useTheme } from '@/theme';
 import { bump } from '@/lib/perfLog';
+import { visibleAlbumEdition } from '@/lib/albumEdition';
 import { Cover } from './Cover';
 import { ExplicitBadge, useExplicitBadge } from './ExplicitBadge';
 
@@ -38,6 +40,9 @@ export function AlbumRow({ album, pinned, dimmed, downloaded }: Props) {
   const explicit = useExplicitBadge(album.explicitStatus);
   const press = usePressFeedback();
   const appleMusic = useAppleMusicStyle();
+  const spacious = useSettings((s) => s.listDensity === 'spacious');
+  const edition = visibleAlbumEdition(album.name, album.version);
+  const subtitle = edition && album.artist ? `${edition} · ${album.artist}` : edition ?? album.artist;
 
   // The fade sits outside the Link: its child is handed to a `Slot`, which
   // refuses an array of styles, and an animated one cannot be flattened into
@@ -46,7 +51,7 @@ export function AlbumRow({ album, pinned, dimmed, downloaded }: Props) {
     <Animated.View style={press.style}>
       <DetailLink kind="album" id={album.id} asChild>
         <Pressable
-          style={StyleSheet.flatten([styles.row, appleMusic && appleMusicStyles.mediaRow, dimmed && { opacity: 0.4 }])}
+          style={StyleSheet.flatten([styles.row, appleMusic && appleMusicStyles.mediaRow, spacious && styles.spacious, dimmed && { opacity: 0.4 }])}
           onPressIn={press.onPressIn}
           onPressOut={press.onPressOut}
           onLongPress={() => {
@@ -54,21 +59,21 @@ export function AlbumRow({ album, pinned, dimmed, downloaded }: Props) {
             openMenu({ kind: 'album', album });
           }}
         >
-          <Cover uri={coverArtUrl(album.coverArt ?? album.id, COVER.thumb)} size={56} style={appleMusic ? appleMusicStyles.cover : undefined} />
+          <Cover uri={coverArtUrl(album.coverArt ?? album.id, COVER.thumb)} size={spacious ? 64 : 56} style={appleMusic ? appleMusicStyles.cover : undefined} />
           <View style={[styles.info, appleMusic && appleMusicStyles.rowInfo]}>
             <Text style={[styles.name, appleMusic && appleMusicStyles.rowTitle]} numberOfLines={1}>
               {album.name}
             </Text>
-            {album.artist || pinned || explicit || downloaded ? (
+            {subtitle || pinned || explicit || downloaded ? (
               <View style={styles.subLine}>
                 {downloaded ? <Icon name="arrow-down-circle" size={14} color={accent} /> : null}
                 {pinned ? (
                   <Icon name="pin" size={13} color={accent} />
                 ) : null}
                 <ExplicitBadge status={album.explicitStatus} />
-                {album.artist ? (
+                {subtitle ? (
                   <Text style={[styles.sub, appleMusic && appleMusicStyles.rowSubtitle]} numberOfLines={1}>
-                    {album.artist}
+                    {subtitle}
                   </Text>
                 ) : null}
               </View>
@@ -82,6 +87,7 @@ export function AlbumRow({ album, pinned, dimmed, downloaded }: Props) {
 
 const styles = themed((colors) => ({
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  spacious: { paddingVertical: 11 },
   info: { flex: 1 },
   name: { color: colors.text, fontSize: fontSize.md, fontWeight: '500' },
   subLine: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },

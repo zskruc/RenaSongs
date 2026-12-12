@@ -24,6 +24,7 @@ export function ArtistRow({ artist }: { artist: Artist }) {
   const lang = useSettings((s) => s.language);
   const press = usePressFeedback();
   const appleMusic = useAppleMusicStyle();
+  const spacious = useSettings((s) => s.listDensity === 'spacious');
   // The fade sits outside the Link: its child is handed to a `Slot`, which
   // refuses an array of styles, and an animated one cannot be flattened into
   // the single object it wants.
@@ -31,12 +32,12 @@ export function ArtistRow({ artist }: { artist: Artist }) {
     <Animated.View style={press.style}>
       <DetailLink kind="artist" id={artist.id} asChild>
         <Pressable
-          style={StyleSheet.flatten([styles.row, appleMusic && appleMusicStyles.mediaRow])}
+          style={StyleSheet.flatten([styles.row, appleMusic && appleMusicStyles.mediaRow, spacious && styles.spacious])}
           onPressIn={press.onPressIn}
           onPressOut={press.onPressOut}
           onLongPress={() => { haptic('light'); openArtistMenu(artist); }}
         >
-          <Cover uri={coverArtUrl(artist.coverArt ?? artist.id, COVER.thumb)} size={56} rounded />
+          <Cover uri={coverArtUrl(artist.coverArt ?? artist.id, COVER.thumb)} size={spacious ? 64 : 56} rounded />
           <View style={[styles.info, appleMusic && appleMusicStyles.rowInfo]}>
             <Text style={[styles.name, appleMusic && appleMusicStyles.rowTitle]} numberOfLines={1}>
               {artist.name}
@@ -51,6 +52,7 @@ export function ArtistRow({ artist }: { artist: Artist }) {
 
 const styles = themed((colors) => ({
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  spacious: { paddingVertical: 11 },
   info: { flex: 1 },
   name: { color: colors.text, fontSize: fontSize.md, fontWeight: '500' },
   sub: { color: colors.textSecondary, fontSize: fontSize.xs, marginTop: 2 },

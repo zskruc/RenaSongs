@@ -13,13 +13,18 @@
  * opening it re-renders the modal instead of the player behind it.
  */
 import { memo, useState } from 'react';
-import { ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { Platform, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 
 import { MenuGlassCardHeader } from '@/components/MenuGlassCard';
 import { SheetModal } from '@/components/SheetModal';
 import { MenuMorphItem } from '@/components/MenuMorphItem';
+import { SwitchList } from '@/components/SettingsUI';
 import { useT } from '@/i18n';
-import { PLAYBACK_SPEEDS, usePlayerStore } from '@/store/player';
+import { SPOKEN_PLAYBACK_SPEEDS } from '@/lib/spokenPlayback';
+import { useEqualizer } from '@/store/equalizer';
+import { PLAYBACK_SPEEDS, currentSong, spokenSettingsKey, usePlayerStore } from '@/store/player';
+import { usePodcastPreferences } from '@/store/podcastPreferences';
+import { useToast } from '@/store/toast';
 import { fontSize, radius, spacing, themed, useTheme } from '@/theme';
 
 export const SpeedSheet = memo(function SpeedSheet({
@@ -39,8 +44,20 @@ export const SpeedSheet = memo(function SpeedSheet({
     ? Math.max(1, Math.min(3, Math.floor((gridWidth + spacing.sm) / (minimumButtonWidth + spacing.sm))))
     : 3;
   const buttonWidth = gridWidth > 0 ? (gridWidth - (columns - 1) * spacing.sm) / columns : undefined;
-  const speed = usePlayerStore((s) => s.speed);
+  const globalSpeed = usePlayerStore((s) => s.speed);
+  const spokenKey = usePlayerStore((s) => spokenSettingsKey(currentSong(s)));
+  const spoken = usePodcastPreferences((s) => spokenKey ? s.values[spokenKey] : undefined);
+  const supported = useEqualizer((s) => s.supported);
+  const toast = useToast((s) => s.show);
+  const speechOnAndroid = Platform.OS === 'android' && !!spokenKey;
+  const speed = Math.min(speechOnAndroid ? 3 : 2, spoken?.speed ?? globalSpeed);
+  const speeds = speechOnAndroid ? SPOKEN_PLAYBACK_SPEEDS : PLAYBACK_SPEEDS;
   const setSpeed = usePlayerStore((s) => s.setSpeed);
+  const setOption = (key: 'enhanceVoice' | 'shortenSilence', on: boolean) => {
+    if (!spokenKey || spokenSettingsKey(currentSong(usePlayerStore.getState())) !== spokenKey) return;
+    void usePodcastPreferences.getState().update(spokenKey, { [key]: on })
+      .catch(() => toast(t("Couldn't save playback settings.")));
+  };
   return (
     <SheetModal openRef={openRef} presentation="card">
       {(close) => (
@@ -52,7 +69,7 @@ export const SpeedSheet = memo(function SpeedSheet({
               const width = event.nativeEvent.layout.width;
               setGridWidth((old) => old === width ? old : width);
             }}>
-              {PLAYBACK_SPEEDS.map((v) => {
+              {speeds.map((v) => {
                 const active = v === speed;
                 return (
                   <MenuMorphItem
@@ -76,6 +93,13 @@ export const SpeedSheet = memo(function SpeedSheet({
                 );
               })}
             </View>
+            {spokenKey ? <Text style={styles.note}>{t('Playback settings are saved for this show or audiobook.')}</Text> : null}
+            {speechOnAndroid ? <SwitchList options={[
+              ...(supported ? [{ label: t('Enhance speech'), value: !!spoken?.enhanceVoice,
+                onChange: (on: boolean) => setOption('enhanceVoice', on) }] : []),
+              { label: t('Shorten silent pauses'), description: t('Keep original chapter and transcript timestamps.'),
+                value: !!spoken?.shortenSilence, onChange: (on) => setOption('shortenSilence', on) },
+            ]} /> : null}
           </ScrollView>
         </>
       )}
@@ -87,6 +111,7 @@ const styles = themed((colors) => ({
   options: { flexGrow: 0, flexShrink: 1 },
   optionsContent: { paddingBottom: 2 },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  note: { color: colors.textSecondary, fontSize: fontSize.sm, marginTop: spacing.md, marginBottom: spacing.sm },
   initialChip: { width: '30%' },
   chip: {
     minHeight: 48,

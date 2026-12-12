@@ -382,6 +382,22 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     ]
   },
   {
+    "id": "/settings/diagnostics#Show frame rate overlay",
+    "route": "/settings/diagnostics",
+    "title": "Show frame rate overlay",
+    "chinese": "显示帧率浮层",
+    "section": "Diagnostics",
+    "breadcrumbs": [
+      "About & diagnostics",
+      "Diagnostics"
+    ],
+    "aliases": [
+      "关于与诊断",
+      "诊断"
+    ],
+    "anchor": "Show frame rate overlay"
+  },
+  {
     "id": "/settings/diagnostics#Share report",
     "route": "/settings/diagnostics",
     "title": "Share report",
@@ -866,6 +882,24 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "/settings/lyric-fonts#Import app font",
       "/settings/personalization#Font"
     ]
+  },
+  {
+    "id": "/settings/font#Text size",
+    "route": "/settings/font",
+    "title": "Text size",
+    "chinese": "文字大小",
+    "section": "Font",
+    "breadcrumbs": [
+      "Appearance & layout",
+      "Font"
+    ],
+    "aliases": [
+      "外观与布局",
+      "字体",
+      "Default",
+      "默认"
+    ],
+    "anchor": "Text size"
   },
   {
     "id": "/settings/font#Remove custom font",
@@ -1773,6 +1807,22 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "资料库"
     ],
     "anchor": "Scan status"
+  },
+  {
+    "id": "/settings/library#Last scan",
+    "route": "/settings/library",
+    "title": "Last scan",
+    "chinese": "最近一次扫描",
+    "section": "Library",
+    "breadcrumbs": [
+      "Library & metadata",
+      "Library"
+    ],
+    "aliases": [
+      "曲库与元数据",
+      "资料库"
+    ],
+    "anchor": "Last scan"
   },
   {
     "id": "/settings/library#Scan now",
@@ -3387,21 +3437,6 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     ]
   },
   {
-    "id": "/settings/network#Automatic URL switching",
-    "route": "/settings/network",
-    "title": "Automatic URL switching",
-    "chinese": "自动切换 URL",
-    "section": "Network",
-    "breadcrumbs": [
-      "Account",
-      "Network"
-    ],
-    "aliases": [
-      "网络"
-    ],
-    "anchor": "Automatic URL switching"
-  },
-  {
     "id": "/settings/network#Add address",
     "route": "/settings/network",
     "title": "Add address",
@@ -3415,6 +3450,21 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "网络"
     ],
     "anchor": "Add address"
+  },
+  {
+    "id": "/settings/network#Automatic URL switching",
+    "route": "/settings/network",
+    "title": "Automatic URL switching",
+    "chinese": "自动切换 URL",
+    "section": "Network",
+    "breadcrumbs": [
+      "Account",
+      "Network"
+    ],
+    "aliases": [
+      "网络"
+    ],
+    "anchor": "Automatic URL switching"
   },
   {
     "id": "/settings/page-layouts",
@@ -3724,6 +3774,73 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     ]
   },
   {
+    "id": "/settings/playback-assists",
+    "route": "/settings/playback-assists",
+    "title": "Playback assists",
+    "chinese": "播放辅助",
+    "section": "Playback assists",
+    "breadcrumbs": [
+      "Playback & sound",
+      "Playback assists"
+    ],
+    "aliases": [
+      "播放与声音",
+      "播放辅助",
+      "Playback assists"
+    ],
+    "legacyIds": [
+      "/settings/playback#Playback assists"
+    ]
+  },
+  {
+    "id": "/settings/playback-assists#Fill missing artwork during playback",
+    "route": "/settings/playback-assists",
+    "title": "Fill missing artwork during playback",
+    "chinese": "播放时补齐缺失封面",
+    "section": "Playback assists",
+    "breadcrumbs": [
+      "Playback & sound",
+      "Playback assists"
+    ],
+    "aliases": [
+      "播放与声音",
+      "播放辅助"
+    ],
+    "anchor": "Fill missing artwork during playback"
+  },
+  {
+    "id": "/settings/playback-assists#Suggest checking lyric timing",
+    "route": "/settings/playback-assists",
+    "title": "Suggest checking lyric timing",
+    "chinese": "提示检查歌词时间",
+    "section": "Playback assists",
+    "breadcrumbs": [
+      "Playback & sound",
+      "Playback assists"
+    ],
+    "aliases": [
+      "播放与声音",
+      "播放辅助"
+    ],
+    "anchor": "Suggest checking lyric timing"
+  },
+  {
+    "id": "/settings/playback-assists#Load playback preferences",
+    "route": "/settings/playback-assists",
+    "title": "Load playback preferences",
+    "chinese": "加载播放偏好",
+    "section": "Playback assists",
+    "breadcrumbs": [
+      "Playback & sound",
+      "Playback assists"
+    ],
+    "aliases": [
+      "播放与声音",
+      "播放辅助"
+    ],
+    "anchor": "Load playback preferences"
+  },
+  {
     "id": "/settings/playback",
     "route": "/settings/playback",
     "title": "Playback & sound",
@@ -4004,6 +4121,63 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "anchor": "Arrangement"
   },
   {
+    "id": "/settings/player-menu",
+    "route": "/settings/player-menu",
+    "title": "Customize player menu",
+    "chinese": "自定义播放器菜单",
+    "section": "Customize player menu",
+    "breadcrumbs": [
+      "Player & lyrics",
+      "Customize player menu"
+    ],
+    "aliases": [
+      "播放器与歌词",
+      "自定义播放器菜单",
+      "Customize player menu"
+    ],
+    "legacyIds": [
+      "/settings/player#Customize player menu"
+    ]
+  },
+  {
+    "id": "/settings/player-menu#Media type",
+    "route": "/settings/player-menu",
+    "title": "Media type",
+    "chinese": "媒体类型",
+    "section": "Customize player menu",
+    "breadcrumbs": [
+      "Player & lyrics",
+      "Customize player menu"
+    ],
+    "aliases": [
+      "播放器与歌词",
+      "自定义播放器菜单",
+      "Music",
+      "音乐",
+      "Podcasts",
+      "播客",
+      "Audiobooks",
+      "有声书"
+    ],
+    "anchor": "Media type"
+  },
+  {
+    "id": "/settings/player-menu#Restore defaults",
+    "route": "/settings/player-menu",
+    "title": "Restore defaults",
+    "chinese": "恢复默认",
+    "section": "Customize player menu",
+    "breadcrumbs": [
+      "Player & lyrics",
+      "Customize player menu"
+    ],
+    "aliases": [
+      "播放器与歌词",
+      "自定义播放器菜单"
+    ],
+    "anchor": "Restore defaults"
+  },
+  {
     "id": "/settings/player",
     "route": "/settings/player",
     "title": "Player & lyrics",
@@ -4067,6 +4241,20 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "播放器与歌词"
     ],
     "anchor": "Artwork palette in full player"
+  },
+  {
+    "id": "/settings/player#Live audio spectrum",
+    "route": "/settings/player",
+    "title": "Live audio spectrum",
+    "chinese": "实时音频频谱",
+    "section": "Player & lyrics",
+    "breadcrumbs": [
+      "Player & lyrics"
+    ],
+    "aliases": [
+      "播放器与歌词"
+    ],
+    "anchor": "Live audio spectrum"
   },
   {
     "id": "/settings/player#Floating popup glass",
@@ -5424,6 +5612,26 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "/settings/page-layouts#Song lists",
       "/settings/personalization#Song lists"
     ]
+  },
+  {
+    "id": "/settings/song-lists#List density",
+    "route": "/settings/song-lists",
+    "title": "List density",
+    "chinese": "列表密度",
+    "section": "Song lists",
+    "breadcrumbs": [
+      "Appearance & layout",
+      "Song lists"
+    ],
+    "aliases": [
+      "外观与布局",
+      "歌曲列表",
+      "Default",
+      "默认",
+      "Spacious",
+      "宽松"
+    ],
+    "anchor": "List density"
   },
   {
     "id": "/settings/song-lists#Show artwork",

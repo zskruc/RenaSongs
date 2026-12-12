@@ -20,7 +20,8 @@ import { SyncedLyricsView, useLyricsLineStyle } from '@/components/LyricsCard';
 import { PlainLyrics } from '@/components/PlainLyrics';
 import { useLyricToolTarget } from '@/store/lyricToolTarget';
 import { SeekBar } from '@/components/SeekBar';
-import { useCoverTint } from '@/hooks/useDominantColor';
+import { cachedCoverBrightness, useCoverTint } from '@/hooks/useDominantColor';
+import { coverContrastWash } from '@/lib/coverContrast';
 import { useLyrics } from '@/hooks/useLyrics';
 import { useT } from '@/i18n';
 import { currentSong, usePlayerStore } from '@/store/player';
@@ -54,6 +55,7 @@ export default function LyricsScreen() {
   if (coverTint.known && coverTint.color !== lastDominant) setLastDominant(coverTint.color);
   const dominant = coverTint.known ? coverTint.color : lastDominant;
   const lightMode = useThemeMode() === 'light';
+  const coverMode = background === 'cover' && !!cover;
   const trackTint = useMemo(() => {
     const readable = cover && !cover.startsWith(CACHED_COVER) && coverTint.known
       && coverTint.color !== colors.surfaceHighlight;
@@ -82,7 +84,7 @@ export default function LyricsScreen() {
           <PlainLyrics style={plainLineStyle} lyrics={data} selectable={focused} />
         </ScrollView>
       ) : (
-        <Text style={styles.empty}>{t('No lyrics available for this song.')}</Text>
+        <Text style={[styles.empty, coverMode && styles.coverInk]}>{t('No lyrics available for this song.')}</Text>
       )}
     </View>
   );
@@ -105,7 +107,7 @@ export default function LyricsScreen() {
           {/* Same wash as the player: blur alone doesn't guarantee the lyrics
               stay readable over a bright cover, and which way it washes
               follows the appearance. */}
-          <View style={styles.coverScrim} />
+          <View style={[styles.coverScrim, { backgroundColor: coverContrastWash(cachedCoverBrightness(cover), lightMode, colors.coverWash) }]} />
         </>
       ) : null}
       <View style={[styles.safe, { paddingTop: topPad, paddingBottom: insets.bottom }]}>
@@ -118,7 +120,7 @@ export default function LyricsScreen() {
             {song?.title ?? t('Lyrics')}
           </Text>
           {song?.artist ? (
-            <Text style={styles.artist} numberOfLines={1}>
+            <Text style={[styles.artist, coverMode && styles.coverInk]} numberOfLines={1}>
               {song.artist}
             </Text>
           ) : null}
@@ -132,7 +134,7 @@ export default function LyricsScreen() {
       {/* Lyrics are a column of text: across a tablet a line runs the whole
           width and the eye loses the next one on the way back (#131). Cover
           mode fades the content's alpha rather than painting over the art. */}
-      {background === 'cover' ? (
+      {coverMode && data && !isLoading ? (
         <MaskedView
           style={styles.body}
           maskElement={(
@@ -203,6 +205,7 @@ const styles = themed((colors) => ({
   titleBox: { flex: 1, alignItems: 'center' },
   title: { color: colors.text, fontSize: fontSize.md, fontWeight: '500' },
   artist: { color: colors.textSecondary, fontSize: fontSize.xs },
+  coverInk: { color: colors.text },
   body: { flex: 1 },
   bodyContent: { flex: 1 },
   lyricsMask: { flex: 1 },

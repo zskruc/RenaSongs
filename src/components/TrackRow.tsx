@@ -174,6 +174,8 @@ function TrackRowBase({
   // does not reach the rows, so each one asks for the appearance itself.
   useTheme();
   const appleMusic = useAppleMusicStyle();
+  const spacious = useSettings((s) => s.listDensity === 'spacious');
+  const artworkSize = spacious ? 56 : 48;
   const pagePalette = useArtistPagePalette();
   const accent = pagePalette?.accent ?? colors.accent;
   const showDuration = useSettings((s) => s.showSongDuration);
@@ -265,7 +267,8 @@ function TrackRowBase({
       // selection it behaves normally (long-press enters, tap marks) so it can
       // be added to a list even though it can't be played. One or the other:
       // the press style sets opacity too, and after `dimmed` it undid it.
-      style={[styles.row, appleMusic && appleMusicStyles.mediaRow, unavailable && !selecting ? styles.dimmed : press.style]}
+      style={[styles.row, appleMusic && appleMusicStyles.mediaRow, spacious && styles.spacious,
+        unavailable && !selecting ? styles.dimmed : press.style]}
       // PressIn can fire again when the same finger re-enters the press rect.
       // Native touch-down, rather than re-entry, owns a recycled row's press.
       onTouchStart={(event) => touchStart(pointer, event)}
@@ -319,14 +322,14 @@ function TrackRowBase({
         </View>
       ) : null}
       {showArtwork ? (
-        <View style={styles.artwork}>
+        <View style={[styles.artwork, spacious && styles.spaciousArtwork]}>
           {/* Fast lists should not start two-image fades on every newly mounted
               row. Keep the decoded cache and render the thumbnail directly. */}
-          <Cover uri={songCoverUrl(song, COVER.thumb)} resetKey={rowIdentity} size={48} transition={0} />
+          <Cover uri={songCoverUrl(song, COVER.thumb)} resetKey={rowIdentity} size={artworkSize} transition={0} />
           {/* Over the picture where there is no number to give up, behind a
               scrim so the bars read on artwork of any colour. */}
           {isCurrent && position === undefined ? (
-            <ArtworkPlaying />
+            <ArtworkPlaying size={artworkSize} />
           ) : null}
         </View>
       ) : null}
@@ -463,8 +466,8 @@ function propsEqual(a: Props, b: Props): boolean {
 export const TrackRow = memo(TrackRowBase, propsEqual);
 
 /** Its own component so only the playing row reads the cover corner. */
-function ArtworkPlaying() {
-  const corner = useCoverRadius(48);
+function ArtworkPlaying({ size }: { size: number }) {
+  const corner = useCoverRadius(size);
   return (
     <View style={[styles.artworkPlaying, { borderRadius: corner }]}>
       <PlayingBars />
@@ -482,6 +485,8 @@ const styles = themed((colors) => ({
     // the first rows, like Spotify. The swipe action no longer needs to be
     // covered: it hides on its own at rest (see QueueAction).
   },
+  spacious: { paddingVertical: spacing.sm + 4, minHeight: 70 },
+  spaciousArtwork: { width: 56, height: 56 },
   queueAction: {
     flex: 1,
     justifyContent: 'center',

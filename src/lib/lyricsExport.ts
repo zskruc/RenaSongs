@@ -1,4 +1,5 @@
 import type { SongLyrics } from '@/api/subsonic';
+import { withLrcCompanionMetadata } from './lrc';
 import { formatLyricTimestamp } from './lyricEditing';
 import { validLyricDocument } from './lyricDocuments';
 import { shiftSongLyrics } from './lyricTiming';
@@ -16,7 +17,7 @@ export function exportLyrics(document: SongLyrics, format: LyricsExportFormat, o
     const companions = shifted.lines.map((line) => ({ value: line.value.trim(), start: Math.round(line.start!),
       ...(line.translation ? { translation: line.translation } : {}), ...(line.romanization ? { romanization: line.romanization } : {}),
       ...(line.words ? { words: line.words } : {}) }));
-    return companions.some((line) => line.translation || line.romanization || line.words) ? `${body}\n[resonus-companions:${JSON.stringify(companions)}]` : body;
+    return withLrcCompanionMetadata(body, companions);
   }
   const stamp = (value: number) => { const ms = Math.max(0, Math.round(value)); return `${String(Math.floor(ms / 3600000)).padStart(2, '0')}:${String(Math.floor(ms % 3600000 / 60000)).padStart(2, '0')}:${String(Math.floor(ms % 60000 / 1000)).padStart(2, '0')},${String(ms % 1000).padStart(3, '0')}`; };
   return shifted.lines.map((line, index) => {

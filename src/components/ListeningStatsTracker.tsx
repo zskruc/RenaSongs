@@ -5,7 +5,8 @@ import { createListeningMeter } from '@/lib/listeningMath';
 import { flushListeningCredits, queueListeningCredit } from '@/lib/listeningDb';
 import { profileScopeId, useAuthStore } from '@/store/auth';
 import { useListeningStats } from '@/store/listeningStats';
-import { currentSong, usePlayerStore } from '@/store/player';
+import { currentPlaybackRate, currentSong, usePlayerStore } from '@/store/player';
+import { usePodcastPreferences } from '@/store/podcastPreferences';
 
 export function ListeningStatsTracker() {
   useEffect(() => {
@@ -20,7 +21,7 @@ export function ListeningStatsTracker() {
         meter.reset(); return;
       }
       meter.sample({ profile: prefs.profile, song: currentSong(state) ?? undefined, playing: state.isPlaying, buffering: state.isBuffering,
-        position: state.positionSec, speed: state.speed, at: Date.now() });
+        position: state.positionSec, speed: currentPlaybackRate(state), at: Date.now() });
     };
     const auth = useAuthStore.subscribe((state, previous) => {
       if (state.auth === previous.auth && state.offline === previous.offline && state.hydrating === previous.hydrating) return;
@@ -43,10 +44,11 @@ export function ListeningStatsTracker() {
         meter.reset(); update(); if (!state.enabled) flush();
       }
     });
+    const spoken = usePodcastPreferences.subscribe((state, previous) => { if (state.values !== previous.values) update(); });
     const app = AppState.addEventListener('change', (state) => { if (state !== 'active') flush(); });
     void useListeningStats.getState().load();
     update();
-    return () => { auth(); player(); prefs(); app.remove(); flush(); };
+    return () => { auth(); player(); prefs(); spoken(); app.remove(); flush(); };
   }, []);
   return null;
 }

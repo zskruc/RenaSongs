@@ -9,6 +9,7 @@ import ts from 'typescript';
 
 import { createArtworkColorCache } from '../src/lib/artworkColorCache';
 import { BoundedCache } from '../src/lib/boundedCache';
+import * as coverContrast from '../src/lib/coverContrast';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const raw = (color = '#aa3366'): ImageColorsResult => ({ platform: 'android', vibrant: color,
@@ -81,6 +82,7 @@ function tintHarness() {
     '@/api/data': { CACHED_COVER: 'cached-cover:', COVER: { thumb: 100 } },
     '@/theme': { colors, useThemeMode: () => mode },
     '@/lib/boundedCache': { BoundedCache },
+    '@/lib/coverContrast': coverContrast,
     '@/lib/artworkColorCache': { artworkColorCache: createArtworkColorCache() },
     'react-native-image-colors': {
       cache: { getItem: (key: string) => nativeCache.get(key), removeItem: (key: string) => nativeCache.delete(key) },
@@ -97,6 +99,21 @@ function tintHarness() {
     read: (work: typeof reader) => { reader = work; },
   };
 }
+
+test('the existing small palette supplies contrast without extra reads or changing its normalized tint', async () => {
+  const h = tintHarness(), uri = 'https://art.test/bright?size=600';
+  h.read(async () => ({ ...raw('#557766'), average: '#ffffff' } as ImageColorsResult));
+  assert.equal(h.api.cachedCoverBrightness(uri), undefined);
+  const tint = await h.api.readSharedCoverTint(uri, 'dark');
+  const brightness = h.api.cachedCoverBrightness(uri);
+  assert.ok(typeof brightness === 'number' && Math.abs(brightness - 1) < 1e-12);
+  assert.equal(h.api.cachedCoverTint(uri, 'dark'), tint);
+  assert.equal(coverContrast.coverContrastWash(brightness, false, 'default'), 'rgba(0,0,0,0.650)');
+  assert.equal(coverContrast.coverContrastWash(brightness, true, 'default'), 'default');
+  assert.equal(coverContrast.coverContrastWash(0, true, 'default'), 'rgba(255,255,255,0.730)');
+  assert.equal(coverContrast.readableCoverGradient('#646464', '#000000', brightness, false), '#444444');
+  assert.equal(h.calls.length, 1);
+});
 
 test('normalized tints are capped at 1024 and a recently read tint survives eviction without filling the plugin cache', async () => {
   const h = tintHarness();

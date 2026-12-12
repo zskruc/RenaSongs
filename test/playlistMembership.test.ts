@@ -10,6 +10,7 @@ import type { Playlist, Song } from '../src/api/subsonic';
 import * as rules from '../src/lib/playlistMembership';
 import * as reorderRules from '../src/lib/playlistReorderRules';
 import { byFolderName } from '../src/lib/librarySort';
+import { albumEditionSearchText } from '../src/lib/albumEdition';
 
 const song = (id: string): Song => ({ id, title: id, duration: 10 });
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
@@ -20,7 +21,8 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 function load(path: string, dependencies: Record<string, unknown>) {
-  dependencies = { './localRefreshScheduler': { createLocalRefreshScheduler }, './localPaths': localPaths, '@/lib/librarySort': { byFolderName }, ...dependencies };
+  dependencies = { './localRefreshScheduler': { createLocalRefreshScheduler }, './localPaths': localPaths,
+    './albumEdition': { albumEditionSearchText }, '@/lib/librarySort': { byFolderName }, ...dependencies };
   const output = ts.transpileModule(readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;

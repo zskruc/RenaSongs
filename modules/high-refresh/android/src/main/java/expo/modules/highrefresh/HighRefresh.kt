@@ -28,6 +28,7 @@ object HighRefresh : Application.ActivityLifecycleCallbacks {
   private val resumed = mutableSetOf<Activity>()
   private val roots = mutableMapOf<View, RootState>()
   private val extraWindows = mutableSetOf<Window>()
+  private val frameMonitor = WindowFrameMonitor(handler)
   private var application: Application? = null
   private var syncScheduled = false
   private val sync = Runnable {
@@ -56,12 +57,14 @@ object HighRefresh : Application.ActivityLifecycleCallbacks {
   internal fun onExtraWindowCreate(window: Window) {
     extraWindows.add(window)
     if (resumed.isNotEmpty()) observe(window.decorView, window).request()
+    syncFrameMonitor()
     scheduleSync()
   }
 
   internal fun onExtraWindowDestroy(window: Window) {
     extraWindows.remove(window)
     roots.remove(window.decorView)?.release()
+    syncFrameMonitor()
     scheduleSync()
   }
 
@@ -209,8 +212,27 @@ object HighRefresh : Application.ActivityLifecycleCallbacks {
     "appWindows" to roots.values.map { it.diagnostics() },
   )
 
+  private fun syncFrameMonitor() {
+    if (!frameMonitor.enabled) return
+    val windows = resumed.associateTo(mutableMapOf()) { it.window to "activity" }
+    if (windows.isNotEmpty()) for (window in extraWindows) windows[window] = "dialog"
+    frameMonitor.observe(windows)
+  }
+
+  internal fun measureWindowFrames(enabled: Boolean) {
+    frameMonitor.setEnabled(enabled)
+    if (enabled) syncFrameMonitor() else frameMonitor.observe(emptyMap())
+  }
+
+  internal fun takeWindowFrameSample(): Map<String, Any?>? {
+    val activityWindow = resumed.lastOrNull()?.window ?: return null
+    val focused = extraWindows.lastOrNull { it.decorView.hasWindowFocus() } ?: activityWindow
+    return frameMonitor.takeSample(focused)
+  }
+
   override fun onActivityResumed(activity: Activity) {
     resumed.add(activity)
+    syncFrameMonitor()
     // Observe before attachment as well, so the first decor attach requests
     // the policy even when it happens after onResume.
     observe(activity.window.decorView, activity.window).request()
@@ -219,6 +241,7 @@ object HighRefresh : Application.ActivityLifecycleCallbacks {
 
   override fun onActivityPaused(activity: Activity) {
     resumed.remove(activity)
+    syncFrameMonitor()
     if (resumed.isEmpty()) {
       handler.removeCallbacks(sync)
       syncScheduled = false

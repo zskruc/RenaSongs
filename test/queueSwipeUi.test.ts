@@ -20,15 +20,20 @@ const last = { id: 'last', title: 'Last song' };
 function harness() {
   const removed: number[] = [];
   const notices: (() => void)[] = [];
-  let undoCount = 0, scope = 'A', dragging = false;
+  const queued: { action: string; song: typeof first }[] = [];
+  let undoCount = 0, scope = 'A', dragging = false, showPlayedInQueue = true;
+  let requeue: ((action: 'next' | 'end') => void) | undefined;
   const queue = [first, first, last];
   const player = {
     queue,
+    savedQueueId: 'playback-1',
     index: 0,
     removeAt: async (at: number) => {
       removed.push(at);
       return () => { undoCount++; };
     },
+    playNext: (song: typeof first) => queued.push({ action: 'next', song }),
+    addToQueue: (song: typeof first) => queued.push({ action: 'end', song }),
   };
   const render = runInNewContext(code, {
     exports: {},
@@ -39,9 +44,12 @@ function harness() {
     memo: (component: unknown) => component,
     useMemo: (calculate: () => unknown) => calculate(),
     usePlayerStore: { getState: () => player },
-    useSettings: (select: (settings: { showListArtwork: boolean }) => unknown) => select({ showListArtwork: false }),
-    useToast: (select: (s: { show: (message: string, action: { run: () => void }) => void }) => unknown) =>
-      select({ show: (_message, action) => notices.push(action.run) }),
+    useSettings: Object.assign(
+      (select: (settings: { showListArtwork: boolean }) => unknown) => select({ showListArtwork: false }),
+      { getState: () => ({ showPlayedInQueue }) },
+    ),
+    useToast: (select: (s: { show: (message: string, action?: { run: () => void }) => void }) => unknown) =>
+      select({ show: (_message, action) => { if (action) notices.push(action.run); } }),
     useT: () => (message: string) => message,
     useReorderableDrag: () => () => {},
     useIsActive: () => dragging,
@@ -52,12 +60,17 @@ function harness() {
     PlayingBars: 'playing', ArtistLine: 'artist', Icon: 'icon', TrackSwipeable: 'swipeable',
   });
   return {
-    queue, player, removed, notices,
+    queue, player, removed, notices, queued,
     moveProfile: () => { scope = 'B'; },
     startReordering: () => { dragging = true; },
+    hidePrevious: () => { showPlayedInQueue = false; },
+    chooseRequeue: (action: 'next' | 'end') => requeue?.(action),
     undoCount: () => undoCount,
-    render: (at: number, current = false) =>
-      render({ item: queue[at], absIndex: at, queue, scope: 'A', state: current ? 'current' : 'upcoming' }),
+    render: (at: number) => render({
+      item: queue[at], absIndex: at, queue, queueId: player.savedQueueId, scope: 'A',
+      state: at === player.index ? 'current' : at < player.index ? 'previous' : 'upcoming',
+      openRequeue: (run: typeof requeue) => { requeue = run; },
+    }),
   };
 }
 
@@ -79,6 +92,7 @@ test('late swipes cannot remove a newly playing item, a rebound duplicate or ano
   for (const change of [
     (h: ReturnType<typeof harness>) => { h.player.index = 1; },
     (h: ReturnType<typeof harness>) => { h.player.queue = [last, first, first]; },
+    (h: ReturnType<typeof harness>) => { h.player.savedQueueId = 'playback-2'; },
     (h: ReturnType<typeof harness>) => h.moveProfile(),
   ]) {
     const h = harness();
@@ -91,7 +105,7 @@ test('late swipes cannot remove a newly playing item, a rebound duplicate or ano
 
 test('the current track retains an accessible explicit remove button, and an active reorder suppresses swipes', () => {
   const h = harness();
-  const current = h.render(0, true);
+  const current = h.render(0);
   assert.equal(current.type, 'animated');
   const button = current.props.children[1].props.children[1];
   assert.equal(button.props.accessibilityLabel, 'Remove from queue');
@@ -103,4 +117,40 @@ test('the current track retains an accessible explicit remove button, and an act
   assert.equal(dragged.props.allowLeft, false);
   dragged.props.onSwipe(-1);
   assert.deepEqual(h.removed, [0]);
+});
+
+test('a previous row exposes both right-swipe actions without moving the cursor or removing the row', () => {
+  for (const action of ['next', 'end'] as const) {
+    const h = harness();
+    h.player.index = 2;
+    const previous = h.render(1);
+    assert.equal(previous.props.allowRight, true);
+    assert.equal(previous.props.allowLeft, true);
+    const main = previous.props.children.props.children[0];
+    assert.deepEqual(Array.from(main.props.accessibilityActions, ({ label }: { label: string }) => label), ['Play next', 'Add to queue']);
+    previous.props.onSwipe(1);
+    assert.deepEqual(h.queued, []);
+    h.chooseRequeue(action);
+    assert.deepEqual(h.queued, [{ action, song: first }]);
+    assert.deepEqual(h.removed, []);
+    assert.equal(h.player.index, 2);
+  }
+});
+
+test('a requeue action is rejected if its occurrence stops being previous or loses its owner', () => {
+  for (const change of [
+    (h: ReturnType<typeof harness>) => { h.player.index = 1; },
+    (h: ReturnType<typeof harness>) => { h.player.index = 0; },
+    (h: ReturnType<typeof harness>) => { h.player.queue = [last, first, first]; },
+    (h: ReturnType<typeof harness>) => { h.player.savedQueueId = 'playback-2'; },
+    (h: ReturnType<typeof harness>) => h.moveProfile(),
+    (h: ReturnType<typeof harness>) => h.hidePrevious(),
+  ]) {
+    const h = harness();
+    h.player.index = 2;
+    h.render(1).props.onSwipe(1);
+    change(h);
+    h.chooseRequeue('next');
+    assert.deepEqual(h.queued, []);
+  }
 });

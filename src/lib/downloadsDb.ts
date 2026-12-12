@@ -618,8 +618,9 @@ export async function searchAlbums(dir: string, text: string, limit: number): Pr
   const rows = await timed('catalog search albums', () =>
     db.getAllAsync<{ data: string }>(
       `SELECT data FROM albums WHERE name LIKE ? OR artist LIKE ?
+        OR (name || ' ' || json_extract(data, '$.version')) LIKE ?
         ORDER BY name COLLATE NOCASE LIMIT ?`,
-      [like, like, limit],
+      [like, like, like, limit],
     ),
   );
   return rows.map((r) => JSON.parse(r.data) as DlAlbum);
