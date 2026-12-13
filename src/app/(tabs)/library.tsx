@@ -46,8 +46,10 @@ import { useDownloadedPlaylists } from '@/hooks/useDownloadedPlaylists';
 import { useDownloadShelf } from '@/hooks/useDownloadShelf';
 import { useLibraryPullRefresh } from '@/hooks/useLibraryPullRefresh';
 import { Cover } from '@/components/Cover';
+import { PlaylistGroupFilter, PlaylistOrganizationLinks } from '@/components/PlaylistGroupingControls';
 import { VoltaLibraryOverview } from '@/components/volta/VoltaLibraryOverview';
 import { useHistoryTimes } from '@/hooks/useHistoryTimes';
+import { usePlaylistOrganization } from '@/store/playlistOrganization';
 import { usePressFeedback } from '@/hooks/usePressFeedback';
 import { Dialog } from '@/components/Dialog';
 import { EmptyState } from '@/components/EmptyState';
@@ -72,6 +74,7 @@ import { columnsFor, useListPadding, useScreenSize } from '@/hooks/useScreenSize
 import { listPerf } from '@/lib/listPerf';
 import { bump } from '@/lib/perfLog';
 import { haptic } from '@/lib/haptics';
+import { assignedPlaylistGroup } from '@/lib/playlistOrganization';
 
 // Folders used to be a fourth segment here. It browses the server's own
 // directory tree, which is the catalogue rather than your own shelf, so it
@@ -278,6 +281,10 @@ function PlaylistsTab({
   // Rows stop growing at a reading measure and centre themselves (#131).
   const listPad = useListPadding(spacing.lg);
   const { columns } = useGridMetrics();
+  const organization = usePlaylistOrganization();
+  const [chosenGroup, setChosenGroup] = useState<{ profile: string; group: string }>();
+  const group = chosenGroup?.profile === organization.profile && organization.data.groups.some((item) => item.id === chosenGroup.group && !item.hidden)
+    ? chosenGroup.group : undefined;
   const playlistsQ = useQuery({
     queryKey: ['playlists'],
     queryFn: () => getPlaylists(),
@@ -295,6 +302,7 @@ function PlaylistsTab({
         sortItems(
           (data ?? []).filter(
             (p) => matches(query, p.name) && (!owner || keeps(p, owner, username))
+              && !organization.hidden.has(p.id) && (!group || assignedPlaylistGroup(organization.data, p.id) === group)
               && !(hideUnavailable && p.availableOffline === false),
           ),
           sort,
@@ -308,13 +316,13 @@ function PlaylistsTab({
         (p) => `playlist:${p.id}`,
         pins,
       ),
-    [data, query, owner, username, sort, times, pins, hideUnavailable],
+    [data, query, owner, username, sort, times, pins, hideUnavailable, group, organization.data, organization.hidden],
   );
-  if (isLoading) return <Loader />;
+  if (isLoading || organization.loading) return <Loader />;
   if (isError && !data) return <Message text={t("Couldn't load playlists.")} onRetry={() => refetch()} />;
   // In grid, Favorites goes in as the first card (sentinel); in list it
   // remains the full-width header.
-  const showFavorites = !query && !owner;
+  const showFavorites = !query && !owner && !group;
   const favoritesCard = grid && showFavorites && playlists.length > 0;
   const listData: Playlist[] = favoritesCard ? [{ id: FAVORITES_ID, name: '' }, ...playlists] : playlists;
   return (
@@ -331,7 +339,13 @@ function PlaylistsTab({
       refreshControl={
         <RefreshControl {...pull} tintColor={colors.accent} />
       }
-      ListHeaderComponent={showFavorites && !favoritesCard ? <FavoritesEntry /> : undefined}
+      ListHeaderComponent={<>
+        <PlaylistGroupFilter groups={organization.data.groups} group={group} padding={0}
+          onChange={(value) => setChosenGroup(value ? { profile: organization.profile, group: value } : undefined)} />
+        {showFavorites && !favoritesCard ? <FavoritesEntry /> : null}
+      </>}
+      ListFooterComponent={!query ? <PlaylistOrganizationLinks
+        hasHidden={!!data?.some((item) => organization.hidden.has(item.id)) || organization.data.groups.some((item) => item.hidden)} /> : null}
       ListEmptyComponent={
         query ? (
           <NoResults query={query} />
@@ -634,6 +648,7 @@ function AllTab({ query, onNew, favoritesOnly = false }: { query: string; onNew?
     queryFn: () => getPlaylists(),
     enabled: canFetch && !favoritesOnly,
   });
+  const { hidden: hiddenPlaylists, loading: loadingOrganization } = usePlaylistOrganization();
   const starred = useQuery({
     queryKey: ['starred'],
     queryFn: () => getStarred(),
@@ -644,7 +659,7 @@ function AllTab({ query, onNew, favoritesOnly = false }: { query: string; onNew?
   const items = useMemo(() => {
     const all: LibItem[] = [
       ...podcasts.items,
-      ...(favoritesOnly ? [] : lists.data ?? []).map((p) => ({
+      ...(favoritesOnly || loadingOrganization ? [] : lists.data ?? []).filter((p) => !hiddenPlaylists.has(p.id)).map((p) => ({
         kind: 'playlist' as const,
         id: p.id,
         name: p.name,
@@ -690,7 +705,8 @@ function AllTab({ query, onNew, favoritesOnly = false }: { query: string; onNew?
       (i) => `${i.kind}:${i.id}`,
       pins,
     );
-  }, [lists.data, starred.data, query, sort, times, byAlbum, byArtist, pins, favoritesOnly, hideUnavailable, unavailable, podcasts.items, episodeFiles, manualOffline]);
+  }, [lists.data, starred.data, query, sort, times, byAlbum, byArtist, pins, favoritesOnly, hideUnavailable, unavailable, podcasts.items,
+    episodeFiles, manualOffline, hiddenPlaylists, loadingOrganization]);
 
   /** "Playlist · juan", "Album · Rojuu", "Artist". */
   const label = (i: LibItem): string => {
@@ -1034,13 +1050,14 @@ export default function LibraryScreen() {
     queryFn: () => getPlaylists(),
     enabled: !!auth || offline,
   });
+  const { hidden: hiddenPlaylists } = usePlaylistOrganization();
+  const visiblePlaylists = useMemo(() => allPlaylists?.filter((item) => !hiddenPlaylists.has(item.id)) ?? [], [allPlaylists, hiddenPlaylists]);
   const ownerChips: Owner[] =
     segment !== 'playlists'
       ? []
       : (['mine', 'public'] as Owner[]).filter((key) => {
-          const lists = allPlaylists ?? [];
-          const kept = lists.filter((p) => keeps(p, key, username));
-          return kept.length > 0 && kept.length < lists.length;
+          const kept = visiblePlaylists.filter((p) => keeps(p, key, username));
+          return kept.length > 0 && kept.length < visiblePlaylists.length;
         });
 
   /** A chip that has stopped being worth drawing takes its filter with it. */

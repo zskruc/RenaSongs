@@ -1,5 +1,4 @@
-/** Persistent metadata-only discovery index. Inspired by Primuse's indexed pinyin search.
- * Explicit rebuilds page the catalogue; search and intentions never scan audio or artwork. */
+/** Persistent metadata-only discovery index. Search and intentions never scan audio or artwork. */
 import * as SQLite from 'expo-sqlite';
 import * as FileSystem from 'expo-file-system/legacy';
 import { pinyin } from 'pinyin-pro';
@@ -11,6 +10,7 @@ import { captureLyricOwner } from '@/lib/lyricOwner';
 import { ownedPlayCounts } from '@/store/playCounts';
 import { getCatalogSongPage } from '@/api/data';
 import { trackAlbumEdition } from './albumEdition';
+import { musicIndexAlbumSource, type AlbumListing, type IndexedAlbum } from './musicIndexAlbumCatalog';
 export interface MusicIndexIdentity { profile: string; source: string }
 export interface MusicIndexStatus { count: number; updatedAt: number }
 export const LISTENING_INTENTS = [
@@ -59,7 +59,10 @@ async function db(identity: MusicIndexIdentity) {
       await handle.execAsync(`PRAGMA journal_mode=WAL; PRAGMA journal_size_limit=524288;
         CREATE TABLE IF NOT EXISTS state (id INTEGER PRIMARY KEY CHECK(id=1), generation TEXT, count INTEGER, updated INTEGER);
         CREATE TABLE IF NOT EXISTS tracks (generation TEXT NOT NULL,id TEXT NOT NULL,data TEXT NOT NULL,original TEXT,roman TEXT,compact TEXT,initials TEXT,path TEXT,genre TEXT,bpm REAL,duration REAL,year INTEGER,plays INTEGER,favourite INTEGER,PRIMARY KEY(generation,id));
-        CREATE INDEX IF NOT EXISTS tracks_gen ON tracks(generation);`);
+        CREATE INDEX IF NOT EXISTS tracks_gen ON tracks(generation);
+        CREATE INDEX IF NOT EXISTS tracks_album ON tracks(generation,json_extract(data,'$.albumId'));
+        CREATE TABLE IF NOT EXISTS indexed_albums (id TEXT PRIMARY KEY, signature TEXT NOT NULL, count INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS album_catalogue (id INTEGER PRIMARY KEY CHECK(id=1), generation TEXT NOT NULL, kind TEXT NOT NULL);`);
       return handle;
     })();
     connection = { promise, active: 0, touched: Date.now() }; open.set(key, connection);
@@ -76,56 +79,197 @@ export async function musicIndexStatus(identity = musicIndexIdentity()): Promise
   return { count: state?.count ?? 0, updatedAt: state?.updated ?? 0 };
   } finally { lease.release(); }
 }
-let buildSequence = 0;
-const builds = new Map<string, number>();
-export async function rebuildMusicIndex(identity = musicIndexIdentity(), signal?: AbortSignal, progress?: (count: number) => void) {
-  const owns = captureLyricOwner(identity.profile), key = `${identity.profile}|${identity.source}`, sequence = ++buildSequence;
-  builds.set(key, sequence);
-  const current = () => !signal?.aborted && owns() && sameIdentity(identity) && builds.get(key) === sequence && !retiredCurrent(identity);
-  if (!current()) throw new Error('Music index cancelled');
-  const lease = await db(identity), handle = lease.handle, generation = `${Date.now()}-${sequence}`;
-  let count = 0;
-  const counts = ownedPlayCounts();
-  try {
-    let sources = 1, expectedSources: number | undefined;
-    const globalIds = new Set<string>();
-    for (let source = 0; source < sources; source++) {
-      let offset = 0; const seen = new Set<string>();
-      while (true) {
-        if (!current()) throw new Error('Music index cancelled');
-        const result = await getCatalogSongPage(200, offset, source);
-        if (!current()) throw new Error('Music index cancelled');
-        if (!Number.isInteger(result.sourceCount) || result.sourceCount < 1 || result.sourceCount > 1000 || expectedSources !== undefined && expectedSources !== result.sourceCount) throw new Error('Catalogue sources changed');
-        sources = expectedSources = result.sourceCount;
-        if (!result.songs.length) break;
-        const fresh = result.songs.filter((song) => { if (!song.id || seen.has(song.id)) return false; seen.add(song.id); return true; });
-        if (!fresh.length) throw new Error('The server repeated a catalogue page');
-        for (let offset = 0; offset < fresh.length; offset += 40) {
-          await handle.withExclusiveTransactionAsync(async (tx) => {
-            for (const input of fresh.slice(offset, offset + 40)) {
-              if (!current()) throw new Error('Music index cancelled');
-              const { coverBase64: _, coverMime: __, ...song } = input;
-              const fields = musicSearchFields(song);
-              await tx.runAsync('INSERT OR REPLACE INTO tracks VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)', [generation, song.id, JSON.stringify(song), fields.original, fields.roman, fields.compact, fields.initials, fields.path,
-                foldMusicText([song.genre, ...(song.genres ?? []).map((x) => x.name)].filter(Boolean).join(' ')), song.bpm ?? 0, song.duration ?? 0, song.year ?? 0, Math.max(song.playCount ?? 0, counts[song.id] ?? 0), song.starred ? 1 : 0]);
-              globalIds.add(song.id); count = globalIds.size;
-            }
-          });
-          progress?.(count); await new Promise<void>((resolve) => setTimeout(resolve, 0));
-        }
-        offset += result.songs.length;
-        if (count > 250000 || offset > 500000) throw new Error('Catalogue is too large');
-      }
+type IndexDb = Pick<SQLite.SQLiteDatabase, 'runAsync' | 'getAllAsync' | 'getFirstAsync'>;
+type SongPage = (count: number, offset: number, source: number) => ReturnType<typeof getCatalogSongPage>;
+type AlbumSource = NonNullable<ReturnType<typeof musicIndexAlbumSource>>;
+interface IndexBuild {
+  handle: SQLite.SQLiteDatabase;
+  generation: string;
+  ensureCurrent: () => void;
+  verifyServer: () => Promise<void>;
+  stage: (songs: Song[], count: number) => Promise<void>;
+}
+
+function trackRow(generation: string, input: Song, counts: ReturnType<typeof ownedPlayCounts>) {
+  const { coverBase64: _, coverMime: __, ...song } = input;
+  const fields = musicSearchFields(song);
+  return [generation, song.id, JSON.stringify(song), fields.original, fields.roman, fields.compact, fields.initials, fields.path,
+    foldMusicText([song.genre, ...(song.genres ?? []).map((x) => x.name)].filter(Boolean).join(' ')), song.bpm ?? 0,
+    song.duration ?? 0, song.year ?? 0, Math.max(song.playCount ?? 0, counts[song.id] ?? 0), song.starred ? 1 : 0];
+}
+
+async function writeAlbums(tx: IndexDb, albums: IndexedAlbum[]) {
+  for (let offset = 0; offset < albums.length; offset += 500) {
+    await tx.runAsync(`INSERT INTO indexed_albums (id,signature,count)
+      SELECT json_extract(value,'$.id'),json_extract(value,'$.signature'),json_extract(value,'$.count') FROM json_each(?)`,
+    JSON.stringify(albums.slice(offset, offset + 500)));
+  }
+}
+
+async function publishFullIndex(build: IndexBuild, page: SongPage, listing: AlbumListing | null) {
+  const { handle, generation, ensureCurrent, verifyServer, stage } = build;
+  let sources = 1, expectedSources: number | undefined;
+  const globalIds = new Set<string>();
+  for (let source = 0; source < sources; source++) {
+    let offset = 0;
+    const seen = new Set<string>();
+    while (true) {
+      ensureCurrent();
+      const result = await page(200, offset, source);
+      ensureCurrent();
+      if (!Number.isInteger(result.sourceCount) || result.sourceCount < 1 || result.sourceCount > 1000
+        || (expectedSources !== undefined && expectedSources !== result.sourceCount)) throw new Error('Catalogue sources changed');
+      sources = expectedSources = result.sourceCount;
+      if (!result.songs.length) break;
+      const fresh = result.songs.filter((song) => {
+        if (!song?.id || typeof song.title !== 'string') throw new Error('Invalid catalogue track');
+        if (seen.has(song.id)) return false;
+        seen.add(song.id);
+        globalIds.add(song.id);
+        return true;
+      });
+      if (!fresh.length) throw new Error('The server repeated a catalogue page');
+      offset += result.songs.length;
+      if (globalIds.size > 250000 || offset > 500000) throw new Error('Catalogue is too large');
+      await stage(fresh, globalIds.size);
     }
-    if (!current()) throw new Error('Music index cancelled');
-    await handle.withExclusiveTransactionAsync(async (tx) => {
-      if (!current()) throw new Error('Music index cancelled');
-      await tx.runAsync('INSERT OR REPLACE INTO state VALUES(1,?,?,?)', [generation, count, Date.now()]);
-      await tx.runAsync('DELETE FROM tracks WHERE generation<>?', generation);
-    });
-    return count;
-  } catch (error) { await handle.runAsync('DELETE FROM tracks WHERE generation=? AND generation<>COALESCE((SELECT generation FROM state WHERE id=1),\'\')', generation); throw error; }
-  finally { lease.release(); if (builds.get(key) === sequence) builds.delete(key); }
+  }
+  // A legacy or incomplete album listing can never enable incremental deletion.
+  const comparable = listing !== null && (await handle.getAllAsync<{ id: string | null; count: number }>(
+    "SELECT json_extract(data,'$.albumId') AS id, COUNT(*) AS count FROM tracks WHERE generation=? GROUP BY 1", generation,
+  )).every((row) => row.id !== null && listing.albums.get(row.id)?.count === row.count)
+    && [...listing.albums.values()].reduce((sum, album) => sum + album.count, 0) === globalIds.size;
+  await verifyServer();
+  await handle.withExclusiveTransactionAsync(async (tx) => {
+    ensureCurrent();
+    await tx.runAsync('DELETE FROM indexed_albums');
+    await tx.runAsync('DELETE FROM album_catalogue');
+    if (comparable) {
+      await writeAlbums(tx, [...listing.albums.values()]);
+      await tx.runAsync('INSERT INTO album_catalogue VALUES(1,?,?)', [generation, listing.kind]);
+    }
+    await tx.runAsync('INSERT OR REPLACE INTO state VALUES(1,?,?,?)', [generation, globalIds.size, Date.now()]);
+    await tx.runAsync('DELETE FROM tracks WHERE generation<>?', generation);
+    ensureCurrent();
+  });
+  return globalIds.size;
+}
+
+async function publishAlbumDelta(build: IndexBuild, source: AlbumSource, listing: AlbumListing): Promise<number | undefined> {
+  const { handle, generation, ensureCurrent, verifyServer, stage } = build;
+  const baseline = await handle.getFirstAsync<{ generation: string; count: number; kind: string }>(
+    'SELECT state.generation,state.count,album_catalogue.kind FROM state JOIN album_catalogue USING (generation) WHERE state.id=1',
+  );
+  if (!baseline || baseline.kind !== listing.kind) return;
+  const previous = await handle.getAllAsync<IndexedAlbum>('SELECT id,signature,count FROM indexed_albums');
+  const known = new Map(previous.map((album) => [album.id, album]));
+  const removed = previous.filter((album) => !listing.albums.has(album.id));
+  const changed = [...listing.albums.values()].filter((album) => known.get(album.id)?.signature !== album.signature);
+  const affected = [...removed, ...changed];
+  const expectedCount = [...listing.albums.values()].reduce((sum, album) => sum + album.count, 0);
+  const fetchBudget = Math.max(8, Math.min(128, Math.ceil(baseline.count / 100)));
+  if (affected.length > fetchBudget || expectedCount > 250000) return;
+
+  // Absence from an offset-paginated list is not itself proof of deletion.
+  const songs = new Set<string>();
+  for (const album of affected) {
+    ensureCurrent();
+    const detail = await source.album(album.id);
+    ensureCurrent();
+    const listed = listing.albums.get(album.id);
+    if (!listed) {
+      if (detail && (detail.songs.length !== 0 || detail.album.songCount !== 0)) return;
+      continue;
+    }
+    if (!detail || detail.songs.length !== album.count || detail.album.songCount !== album.count) return;
+    const tracks: Song[] = [];
+    for (const song of detail.songs) {
+      if (!song?.id || typeof song.title !== 'string' || songs.has(song.id) || (song.albumId && song.albumId !== album.id)) return;
+      songs.add(song.id); tracks.push(song.albumId ? song : { ...song, albumId: album.id });
+    }
+    await stage(tracks, songs.size);
+  }
+  const ids = JSON.stringify(affected.map((album) => album.id));
+  if (affected.length && await handle.getFirstAsync(`SELECT 1 FROM tracks AS incoming
+    JOIN tracks AS previous ON previous.id=incoming.id AND previous.generation=?
+    WHERE incoming.generation=? AND NOT EXISTS (SELECT 1 FROM json_each(?) WHERE value=json_extract(previous.data,'$.albumId')) LIMIT 1`,
+  [baseline.generation, generation, ids])) {
+    // A song moved out of a release whose summary did not change. Reconcile both songs from the full catalogue.
+    return;
+  }
+  await verifyServer();
+  await handle.withExclusiveTransactionAsync(async (tx) => {
+    ensureCurrent();
+    const current = await tx.getFirstAsync<{ generation: string }>('SELECT generation FROM state WHERE id=1');
+    if (current?.generation !== baseline.generation) throw new Error('Music index changed');
+    if (affected.length) {
+      await tx.runAsync("DELETE FROM tracks WHERE generation=? AND json_extract(data,'$.albumId') IN (SELECT value FROM json_each(?))", [baseline.generation, ids]);
+      await tx.runAsync('UPDATE tracks SET generation=? WHERE generation=?', [baseline.generation, generation]);
+      await tx.runAsync('DELETE FROM indexed_albums WHERE id IN (SELECT value FROM json_each(?))', ids);
+      await writeAlbums(tx, changed);
+    }
+    const total = await tx.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM tracks WHERE generation=?', baseline.generation);
+    if (total?.count !== expectedCount) throw new Error('The server catalogue changed while indexing');
+    await tx.runAsync('UPDATE state SET count=?, updated=? WHERE id=1', [expectedCount, Date.now()]);
+    ensureCurrent();
+  });
+  return expectedCount;
+}
+
+let buildSequence = 0;
+const builds = new Map<string, { sequence: number; work: Promise<number> }>();
+export async function rebuildMusicIndex(identity = musicIndexIdentity(), signal?: AbortSignal, progress?: (count: number) => void, forceFull = false) {
+  const owns = captureLyricOwner(identity.profile), key = `${identity.profile}|${identity.source}`, sequence = ++buildSequence;
+  const previous = builds.get(key);
+  const ensureCurrent = () => {
+    if (signal?.aborted || !owns() || !sameIdentity(identity) || builds.get(key)?.sequence !== sequence || retiredCurrent(identity)) {
+      throw new Error('Music index cancelled');
+    }
+  };
+  const work = (async () => {
+    await previous?.work.catch(() => {});
+    ensureCurrent();
+    const lease = await db(identity), handle = lease.handle, generation = `${Date.now()}-${sequence}`;
+    try {
+      ensureCurrent();
+      const counts = ownedPlayCounts(), source = musicIndexAlbumSource();
+      const revision = await source?.scanRevision();
+      ensureCurrent();
+      const listing = await source?.listing(ensureCurrent) ?? null;
+      const build: IndexBuild = {
+        handle, generation, ensureCurrent,
+        async verifyServer() {
+          ensureCurrent();
+          const after = await source?.scanRevision();
+          ensureCurrent();
+          if (revision !== after) throw new Error('The server catalogue changed while indexing');
+        },
+        async stage(songs, count) {
+          for (let start = 0; start < songs.length; start += 40) {
+            await handle.withExclusiveTransactionAsync(async (tx) => {
+              for (const song of songs.slice(start, start + 40)) {
+                ensureCurrent();
+                await tx.runAsync('INSERT OR REPLACE INTO tracks VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)', trackRow(generation, song, counts));
+              }
+            });
+            progress?.(Math.max(0, count - songs.length + Math.min(start + 40, songs.length)));
+            await new Promise<void>((resolve) => setTimeout(resolve, 0));
+          }
+        },
+      };
+      if (!forceFull && source && listing) {
+        const result = await publishAlbumDelta(build, source, listing);
+        if (result !== undefined) return result;
+        await handle.runAsync('DELETE FROM tracks WHERE generation=?', generation);
+      }
+      return await publishFullIndex(build, source?.songPage ?? getCatalogSongPage, listing);
+    } catch (error) {
+      await handle.runAsync("DELETE FROM tracks WHERE generation=? AND generation<>COALESCE((SELECT generation FROM state WHERE id=1),'')", generation).catch(() => {});
+      throw error;
+    } finally { lease.release(); }
+  })();
+  builds.set(key, { sequence, work });
+  try { return await work; } finally { if (builds.get(key)?.sequence === sequence) builds.delete(key); }
 }
 const like = (value: string) => `%${value.replace(/[\\%_]/g, '\\$&')}%`;
 function indexedResults(songs: Song[]): SearchResult {
@@ -169,7 +313,11 @@ export async function readListeningIntent(intent: ListeningIntentKey, identity =
 export async function clearMusicDiscoveryProfile(profile: string) {
   const state = retired.get(profile) ?? { accounts: new WeakSet<object>(), noAuth: false };
   const auth = useAuthStore.getState().auth; if (auth) state.accounts.add(auth); else state.noAuth = true; retired.set(profile, state);
-  for (const key of builds.keys()) if (key.startsWith(`${profile}|`)) builds.delete(key);
+  const cancelled = [];
+  for (const [key, build] of builds) if (key.startsWith(`${profile}|`)) {
+    builds.delete(key); cancelled.push(build.work);
+  }
+  await Promise.allSettled(cancelled);
   const prefix = `${hashKey(profile)}-`;
   for (const [key, connection] of open) if (key.startsWith(prefix)) {
     open.delete(key); const handle = await connection.promise.catch(() => undefined); await handle?.closeAsync().catch(() => {});

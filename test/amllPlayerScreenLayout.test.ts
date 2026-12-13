@@ -44,7 +44,7 @@ function harness() {
   const song: Song = { id: 'song', title: 'Title', artist: 'Artist', duration: 277 };
   const player = { song: song as Song | null, isPlaying: false, isBuffering: false, durationSec: 277, shuffle: false, repeat: 'off',
     toggle() {}, next() {}, previous() {}, toggleShuffle() {}, cycleRepeat() {} };
-  const settings = { showAudioQuality: false, showSystemVolume: false, fitCoverArt: false, marqueeTitles: false };
+  const settings = { showAudioQuality: false, showSystemVolume: false, fitCoverArt: false, marqueeTitles: false, fullScreenArtwork: false };
   const dimensions = { width: 384, height: 832, fontScale: 1 };
   const safeArea = { top: 24, bottom: 16, left: 0, right: 0 };
   const values: Mutable[] = [];
@@ -115,7 +115,7 @@ function harness() {
     '@/store/upnp': { useUpnp: (select: (state: object) => unknown) => select({ connected: false, devices: [] }) },
     '../../modules/liquid-glass': { PlayerSurfaceClipView: 'SurfaceClip', isNativePlayerSurfaceClipAvailable: true },
   };
-  for (const name of ['AmllPlayerBackground', 'AmllSlider', 'AudioQualityBadge', 'Cover', 'MarqueeText', 'OutputSheet',
+  for (const name of ['AmllPlayerBackground', 'AmllSlider', 'AudioQualityBadge', 'Cover', 'FullScreenPlayerArtwork', 'MarqueeText', 'OutputSheet',
     'PlayerAudioQualitySheet', 'PlayerAudioSpectrum', 'PlayerSystemVolume', 'SeekBar', 'SpeedSheet']) {
     dependencies[`@/components/${name}`] = { [name]: name };
   }
@@ -200,6 +200,23 @@ test('the screen forwards the existing volume preference and safe-area geometry 
   assert.equal(backgroundClip.props.children.type, 'AmllPlayerBackground');
   h.transition.entryReady = false;
   assert.equal(find(h.render(), 'Controls')[0].props.active, false, 'entry preparation cannot expose interactive controls');
+});
+
+test('the optional full-screen image takes over only after it paints and keeps the cover gesture and controls', () => {
+  const h = harness();
+  h.settings.fullScreenArtwork = true;
+  let tree = h.render();
+  const full = find(tree, 'FullScreenPlayerArtwork')[0];
+  assert.ok(full);
+  assert.equal(find(tree, 'AmllPlayerBackground').length, 1);
+  full.props.onPaint(full.props.uri, true);
+  tree = h.render();
+  assert.equal(find(tree, 'AmllPlayerBackground').length, 0);
+  const coverGesture = find(tree, 'Pressable').find((node) => node.props.accessibilityLabel === 'Lyrics');
+  assert.equal(typeof coverGesture?.props.onPress, 'function');
+  assert.equal(find(tree, 'Controls')[0].props.active, true);
+  full.props.onPaint(full.props.uri, false);
+  assert.equal(find(h.render(), 'AmllPlayerBackground').length, 1);
 });
 
 test('the actual player pauses only decorative title and cover clocks for menus, including long paused-song titles', () => {

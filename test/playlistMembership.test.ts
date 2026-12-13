@@ -119,7 +119,7 @@ function harness(initial: string[] = ['a', 'b', 'a'], localApi: Record<string, u
       setPlaylist: (id: string, patch: object) => { queueData.playlists[id] = { ...queueData.playlists[id], ...patch }; },
     }) } },
     '@/store/settings': { useSettings: { getState: () => ({ hideUnavailableOffline: true }) } },
-    '@/lib/query': { queryClient: { invalidateQueries: (value: unknown) => invalidates.push(value),
+    '@/lib/query': { queryClient: { getQueryData: () => undefined, invalidateQueries: (value: unknown) => invalidates.push(value),
       setQueryData: (key: unknown, update: (value: unknown) => unknown) => cached.push([key, update([playlist])]) } },
     './backend': backend,
     '@/lib/playlistMembership': rules,
@@ -129,7 +129,9 @@ function harness(initial: string[] = ['a', 'b', 'a'], localApi: Record<string, u
   };
   for (const name of ['@/lib/localLibrary', '@/lib/perfLog', '@/lib/storage', '@/store/lastPlayed',
     '@/store/playHistory', './netGate', '@/lib/localLyrics', './navidrome', './subsonic', '@/lib/mediaCacheDb',
-    'expo-file-system/legacy', '@/lib/netBudget', '@/store/songCache', '@/lib/lyricsLookupError', '@/lib/lyricLibraryDb', '@/lib/lyricOwner', '@/lib/lyricAudioUri']) dependencies[name] = {};
+    'expo-file-system/legacy', '@/store/songCache', '@/lib/lyricsLookupError', '@/lib/lyricLibraryDb', '@/lib/lyricOwner', '@/lib/lyricAudioUri']) dependencies[name] = {};
+  dependencies['@/lib/netBudget'] = { withSpeculativeSlot: (current: () => boolean, work: () => Promise<unknown>) => current() ? work() : Promise.resolve() };
+  dependencies['@/lib/playbackLoadGate'] = { playbackLoadGate: {} };
   const api = load('api/data.ts', dependencies);
   return { api, state, originalAuth, mirror, queueData, stored, versions, calls, saves, invalidates, cached, snapshot,
     ids: () => tracklist.map((value) => value.id),
@@ -239,6 +241,39 @@ test('offline server edits preserve raw outbox IDs including missing files and e
   h.setPlaylist({ readonly: true });
   await assert.rejects(h.api.removeSongsFromPlaylist('p', ['x']), /cannot be edited/);
   assert.deepEqual(plain(h.queueData.playlists.p.songIds), ['unknown-file', 'x', 'b']);
+});
+
+test('playlist search only reads cached tracklists and respects versions and offline edits', async () => {
+  const h = harness();
+  h.versions.p = 'old';
+  const [stale, current] = [{ id: 'p', name: 'Road', changed: 'new' }, { id: 'p', name: 'Road', changed: 'old' }];
+  assert.equal((await h.api.cachedPlaylistTracklists([stale])).has('p'), false);
+  assert.deepEqual([...(await h.api.cachedPlaylistTracklists([current])).get('p')], ['a', 'b', 'a']);
+
+  h.state.offline = true;
+  h.queueData.playlists.p = { songIds: ['offline'] };
+  assert.deepEqual([...(await h.api.cachedPlaylistTracklists([stale])).get('p')], ['offline']);
+  assert.equal(h.calls.length, 0);
+  const previous = h.api.cachedPlaylistTracklists([stale]);
+  h.setProfile('another');
+  await assert.rejects(previous, /Playlist profile changed/);
+});
+
+test('warming search tracklists publishes only while the profile is still active', async () => {
+  const h = harness();
+  const aborter = new AbortController();
+  const result: unknown[] = [];
+  const playlists = [h.snapshot().playlist];
+  await h.api.warmPlaylistTracklists(playlists, 'one', aborter.signal, (batch: Map<unknown, unknown>) => result.push([...batch]));
+  assert.deepEqual(plain(result), [[['p', ['a', 'b', 'a']]]]);
+  const getting = deferred<ReturnType<typeof h.snapshot>>();
+  h.setReader(() => getting.promise);
+  const pending = h.api.warmPlaylistTracklists(playlists, 'one', aborter.signal, () => assert.fail('stale playlist reported'));
+  await tick();
+  h.setProfile('off');
+  getting.resolve(h.snapshot());
+  await pending;
+  assert.equal(h.saves.length, 1);
 });
 
 test('membership previews use raw cached or fresh IDs, bound request concurrency and ignore stale owners', async () => {

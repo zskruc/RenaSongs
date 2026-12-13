@@ -58,7 +58,10 @@ export function transcodeTarget(
   return { bitRate, format };
 }
 
-export function qualityLabel(
+export type AudioQualityTier = 'standard' | 'lossless' | 'hiRes';
+export type AudioQualityBadgeStyle = 'text' | 'icon' | 'iconAndText';
+
+export function audioQualityDetails(
   song: Song,
   maxBitRate: number,
   dlUri: string | undefined,
@@ -70,24 +73,26 @@ export function qualityLabel(
    * file on the server while something else entirely was arriving.
    */
   streamFormat = '',
-): string | null {
+): { label: string | null; tier: AudioQualityTier } {
   // Without format there's nothing to show. Previously it was also hidden with
   // `localUri` (local/offline), but a downloaded song does have specs to
   // display: the real file format on disk (by its extension, via `dlUri`)
   // plus the server data. Offline is precisely when it matters most.
-  if (!song.suffix) return null;
+  if (!song.suffix) return { label: null, tier: 'standard' };
   const fmt = song.suffix.toUpperCase();
   if (dlUri) {
     // Downloaded → plays from disk: the streaming limit doesn't apply. If it was
     // downloaded transcoded (the extension no longer matches the original), the
     // original file specs no longer apply either.
     const ext = dlUri.split('.').pop()?.toLowerCase();
-    if (ext && ext !== song.suffix.toLowerCase()) {
+    if (dlBitRate || (ext && ext !== song.suffix.toLowerCase())) {
       // `dlBitRate` = bitrate requested when transcoding the download (only
       // carried by newer downloads; older ones lack the number).
-      return dlBitRate
-        ? `${fmt} → ${ext.toUpperCase()} ${dlBitRate} kbps`
-        : `${fmt} → ${ext.toUpperCase()}`;
+      const codec = ext && song.suffix.toLowerCase() !== ext ? ext.toUpperCase() : '';
+      return {
+        label: `${fmt} → ${[codec, dlBitRate ? `${dlBitRate} kbps` : ''].filter(Boolean).join(' ')}`,
+        tier: codec && LOSSLESS.has(codec.toLowerCase()) ? 'lossless' : 'standard',
+      };
     }
   } else if (!song.url && !song.localUri && maxBitRate > 0) {
     // The same rule the player uses to decide a stream is being made on the
@@ -108,7 +113,7 @@ export function qualityLabel(
       // that has not changed.
       const named = streamFormat && streamFormat.toLowerCase() !== song.suffix.toLowerCase();
       const codec = named ? `${streamFormat.toUpperCase()} ` : '';
-      return `${fmt} → ${codec}${maxBitRate} kbps`;
+      return { label: `${fmt} → ${codec}${maxBitRate} kbps`, tier: 'standard' };
     }
   }
   const parts: string[] = [fmt];
@@ -120,5 +125,15 @@ export function qualityLabel(
   const sample = sampleLabel(song);
   if (sample) parts.push(sample);
 
-  return parts.join(' · ');
+  const extension = song.suffix.toLowerCase();
+  const lossless = LOSSLESS.has(extension) || (EITHER.has(extension) && (song.bitDepth ?? 0) > 0);
+  const hiRes = (song.samplingRate ?? 0) > 48_000 && (song.bitDepth ?? 0) > 16;
+  return {
+    label: parts.join(' · '),
+    tier: lossless ? hiRes ? 'hiRes' : 'lossless' : 'standard',
+  };
+}
+
+export function qualityLabel(...args: Parameters<typeof audioQualityDetails>): string | null {
+  return audioQualityDetails(...args).label;
 }

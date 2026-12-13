@@ -5,7 +5,7 @@
      `src/i18n/context.jsonc`, and where a string shows up is read off the
      code, so both are fixed at the source and this page follows. -->
 
-Every string the app can show, under the screen it shows up on. 2303 of them.
+Every string the app can show, under the screen it shows up on. 2356 of them.
 The second column is only filled in where the English is ambiguous on its own
 If one tripped you up and the column is empty, that is worth telling us, and
 the answer goes into `src/i18n/context.jsonc` where the next translator of the
@@ -116,6 +116,7 @@ you are actually typing into, which is easier than reading it here.
 | `Offline lyric translation` |  |
 | `On` | An enabled switch, shown in the readable summary of glass parameters |
 | `Open settings` | Its confirm button: goes to Android's own settings, not the app's |
+| `Organize playlist` |  |
 | `Pick a date…` | Opens the calendar to choose the day the link stops working |
 | `Pin to top` | Keep this at the top of its list, above everything else. `Unpin` undoes it |
 | `Play all episodes` |  |
@@ -445,6 +446,7 @@ you are actually typing into, which is easier than reading it here.
 | String | What it is |
 | --- | --- |
 | `Albums by era` |  |
+| `All playlists` |  |
 | `Couldn't create the playlist` | Toast: the server refused |
 | `Couldn't load artists.` | Error on the screen, with a Retry button |
 | `Couldn't load playlists.` | Error on the screen, with a Retry button |
@@ -454,6 +456,7 @@ you are actually typing into, which is easier than reading it here.
 | `Episode` |  |
 | `Favorite shows or episodes to see them here.` |  |
 | `Grid view` | Show the list as cards in a grid |
+| `Hidden playlists` |  |
 | `List view` | Show it as rows, one under the other |
 | `No favorite albums` | Empty state heading on the favourites tab |
 | `No favorite artists` | Empty state heading on the favourites tab |
@@ -461,7 +464,9 @@ you are actually typing into, which is easier than reading it here.
 | `No playlists yet` | Empty state heading |
 | `Nothing here yet` |  |
 | `Only downloaded` |  |
+| `Organize playlists` |  |
 | `Playlist` | A list saved on the server. Not the queue |
+| `Playlist group already exists` |  |
 | `Podcast` |  |
 | `Public` |  |
 | `Recently added` | A sort order, and a section: newest first (in Favorites, last favorited first) |
@@ -546,7 +551,6 @@ you are actually typing into, which is easier than reading it here.
 | `Media server` | The type subtitle under Jellyfin |
 | `Music on your device` | Signing in to nothing at all and playing the phone's own files |
 | `Only the music in the folder you choose.` | The line under `Choose a folder (recommended)` |
-| `Password` | The password field, on the login screen and wherever the server asks again |
 | `Plain-text password authentication` |  |
 | `Remove profile?` | Dialog title: take a saved account off this phone |
 | `Requires a server with OpenSubsonic API key support.` |  |
@@ -999,6 +1003,29 @@ you are actually typing into, which is easier than reading it here.
 | `We need permission to read your device music.` | Android has not granted access to the phone's files yet |
 | `Where should we get your music?` | Heading when choosing where the phone's own music is read from |
 
+## Openlist
+
+| String | What it is |
+| --- | --- |
+| `{n} OpenList tracks indexed` |  |
+| `Add OpenList source` |  |
+| `Browse and stream music from OpenList. The search index stores filenames and paths on this device.` |  |
+| `Cancel indexing` |  |
+| `Connect` |  |
+| `Connect as guest` |  |
+| `Could not connect to OpenList. Check the address, login and folder.` |  |
+| `Index OpenList music` |  |
+| `Indexing failed. Your previous complete index has been kept.` |  |
+| `Load more` |  |
+| `Music folder path` |  |
+| `No indexed tracks found` |  |
+| `No music in this folder` |  |
+| `OpenList music` |  |
+| `Remove OpenList source?` |  |
+| `Search indexed OpenList music` |  |
+| `Server address` |  |
+| `Username` | The username field |
+
 ## Playback range
 
 | String | What it is |
@@ -1048,6 +1075,7 @@ you are actually typing into, which is easier than reading it here.
 | `Playback stopped` | The mini player when there is nothing playing any more |
 | `PLAYING FROM` | Small label above the cover, followed by the name of the album, playlist or mix it is playing from, or by `Queue` while the song is one that was added to the queue by hand. Written in capitals by the design, so it can be capitals in your language too, or not, whichever reads right |
 | `Quality & playback` |  |
+| `Quality badge preview` |  |
 | `Quality follows the source and playback settings; the output device may process audio separately.` |  |
 | `Remote volume` |  |
 | `Remove from the group` | The − beside `Add to the group`, and the same in reverse: it takes that room out of the group so it stops playing along. Read out by the screen reader, never shown, and Sonos only |
@@ -1094,8 +1122,7 @@ you are actually typing into, which is easier than reading it here.
 | `Delete playlist` | Menu action, in red |
 | `Description` | The playlist's own description: what whoever made it wrote about it |
 | `Edit playlist` | Menu action, and the title of the sheet it opens |
-| `Name` | The Name field when editing a playlist or a station |
-| `Password` | The password field, on the login screen and wherever the server asks again |
+| `Organize playlist` |  |
 | `Playlist` | A list saved on the server. Not the queue |
 | `Playlist deleted` | Toast, with an undo button |
 | `Playlist import and export` |  |
@@ -1116,6 +1143,28 @@ you are actually typing into, which is easier than reading it here.
 | `Your password is needed to upload images and will be stored securely.` | The line explaining why the password is asked for again |
 | `Your server doesn't support playlist covers` | The server is too old, or is not Navidrome |
 | `Your server doesn't support radio covers` | The server is too old, or is not Navidrome |
+
+## Playlist organization
+
+| String | What it is |
+| --- | --- |
+| `{name} · Hidden` |  |
+| `Couldn't load playlists.` | Error on the screen, with a Retry button |
+| `Group name` |  |
+| `Hidden playlists` |  |
+| `Hide playlist` |  |
+| `Hide playlist group` |  |
+| `New playlist group` |  |
+| `No group` | One of the values of “Playlist group” |
+| `No hidden playlists` |  |
+| `Playlist group` |  |
+| `Playlist group already exists` |  |
+| `Playlist groups` |  |
+| `Playlists in this group will be kept.` |  |
+| `Remove playlist group` |  |
+| `Rename playlist group` |  |
+| `Restore playlist` |  |
+| `Restore playlist group` |  |
 
 ## Podcast
 
@@ -1236,7 +1285,6 @@ you are actually typing into, which is easier than reading it here.
 | `In progress` | One of the values of “Listening status” |
 | `Listening status` |  |
 | `Maximum duration (minutes)` |  |
-| `Name` | The Name field when editing a playlist or a station |
 | `New` |  |
 | `New smart list` |  |
 | `Newest first` | One of the values of “Sort by” |
@@ -1351,13 +1399,12 @@ you are actually typing into, which is easier than reading it here.
 | `Edit station` | Title of the same sheet when changing one |
 | `Find a station` | The search box's placeholder on the radio screen |
 | `Invalid artist catalogue` |  |
-| `Name` | The Name field when editing a playlist or a station |
 | `No permission` |  |
 | `No radio stations` | Empty state heading |
 | `No saved password` |  |
 | `Organise folders and tags` |  |
-| `Password` | The password field, on the login screen and wherever the server asks again |
 | `Pin to top` | Keep this at the top of its list, above everything else. `Unpin` undoes it |
+| `Radio track history` |  |
 | `Remove “{name}” from your server?` | Dialog title: stations live on the server, so this deletes it for everybody |
 | `Remove cover` | Screen reader label for the small x on a chosen picture |
 | `Server error ({status})` |  |
@@ -1394,6 +1441,15 @@ you are actually typing into, which is easier than reading it here.
 | `United States` |  |
 | `Worldwide` |  |
 
+## Radio history
+
+| String | What it is |
+| --- | --- |
+| `Export CSV` |  |
+| `No radio tracks yet` |  |
+| `Only stations that broadcast track information appear here.` |  |
+| `Radio track history` |  |
+
 ## Recommendations
 
 | String | What it is |
@@ -1420,7 +1476,9 @@ you are actually typing into, which is easier than reading it here.
 | `Acoustic and ambient genre tags, or a slower tagged tempo.` |  |
 | `Ambient, classical and instrumental genre tags, or a moderate tagged tempo.` |  |
 | `Back to the nineties` |  |
+| `Check more playlists` |  |
 | `Clear search history?` |  |
+| `Contains “{title}”` |  |
 | `Could not search cached lyrics. Try again.` |  |
 | `Dance, electronic and rock genre tags, or a faster tagged tempo.` |  |
 | `Familiar favourites` |  |
@@ -1556,16 +1614,21 @@ you are actually typing into, which is easier than reading it here.
 | `Buttons` | Which player buttons to show |
 | `Buttons next to play` |  |
 | `Centered` | One of the values of “Lyrics alignment” |
+| `Color badges by quality` |  |
 | `Cover color` | The colour taken from the cover art |
 | `Customize player` |  |
 | `Customize player menu` |  |
 | `Devices` | The audio output devices to cast to |
 | `Disable online search` | A value of `Lyrics source`: only ever use the ones that came with the file |
 | `Elements` | Which player elements to show |
+| `Fill the player with cover art and shade the controls for readability.` |  |
 | `Fit cover art` | Show the whole cover even if it is not square, instead of cropping it to fill |
 | `Floating popup glass` |  |
+| `Full-screen artwork` |  |
 | `Go to album` | Leave this sheet and open the album the song is on |
 | `Grouped in the middle` | One of the values of “Arrangement” |
+| `Icon and text` | One of the values of “Quality badge style” |
+| `Icon only` | One of the values of “Quality badge style” |
 | `Keep paused when skipping` |  |
 | `Left` | One of the values of “Lyrics alignment” |
 | `Light font weight` | One of the values of “Lyrics weight” |
@@ -1595,6 +1658,7 @@ you are actually typing into, which is easier than reading it here.
 | `Previous and next` | One of the values of “Buttons next to play” |
 | `Previous appearance` | One of the values of “Floating popup glass” |
 | `Previous button` | What the previous button does when a song is already playing. Its values are the two lines below it |
+| `Quality badge style` |  |
 | `Regular font weight` | One of the values of “Lyrics weight” |
 | `Reset player appearance?` |  |
 | `Resonus layout` |  |
@@ -1622,6 +1686,7 @@ you are actually typing into, which is easier than reading it here.
 | `Sources, fonts, blur and lyric backgrounds.` |  |
 | `Spread across the width` | One of the values of “Arrangement” |
 | `Swap favorite and menu` | Exchange the places of those two buttons in the player, for whichever hand you hold the phone in |
+| `Text only` | One of the values of “Quality badge style” |
 | `This also resets the bottom row order.` |  |
 | `Timing, translation and lyric editing for the selected song.` |  |
 | `Untinted glass` | One of the values of “Floating popup glass” |
@@ -2038,6 +2103,7 @@ you are actually typing into, which is easier than reading it here.
 | `Music folders` | Settings > Local music: the list of phone folders the local profile reads its music from |
 | `Not checked yet` |  |
 | `Only the music in the folder you choose.` | The line under `Choose a folder (recommended)` |
+| `OpenList music` |  |
 | `Rescan` | Trigger the server's library scan again |
 | `Rescanning your music…` | The phone is going through its own files again, offline |
 | `Scan` | Trigger the server's library scan |
@@ -2431,6 +2497,7 @@ you are actually typing into, which is easier than reading it here.
 | `Music search index` |  |
 | `Not yet indexed` |  |
 | `Previously played tracks, ordered by the fewest reported plays.` |  |
+| `Rebuild full music index` |  |
 | `Release years from 1990 to 1999.` |  |
 | `Save search history` |  |
 | `Search history` |  |
@@ -2651,13 +2718,18 @@ you are actually typing into, which is easier than reading it here.
 | `Bottom row` |  |
 | `Buttons` | Which player buttons to show |
 | `Buttons next to play` |  |
+| `Color badges by quality` |  |
 | `Cover color` | The colour taken from the cover art |
 | `Customize player` |  |
 | `Customize player menu` |  |
 | `Elements` | Which player elements to show |
+| `Fill the player with cover art and shade the controls for readability.` |  |
 | `Fit cover art` | Show the whole cover even if it is not square, instead of cropping it to fill |
 | `Floating popup glass` |  |
+| `Full-screen artwork` |  |
 | `Go to album` | Leave this sheet and open the album the song is on |
+| `Icon and text` | One of the values of “Quality badge style” |
+| `Icon only` | One of the values of “Quality badge style” |
 | `Keep paused when skipping` |  |
 | `Live audio spectrum` |  |
 | `Mini player` |  |
@@ -2678,6 +2750,7 @@ you are actually typing into, which is easier than reading it here.
 | `Previous and next` | One of the values of “Buttons next to play” |
 | `Previous appearance` | One of the values of “Floating popup glass” |
 | `Previous button` | What the previous button does when a song is already playing. Its values are the two lines below it |
+| `Quality badge style` |  |
 | `Resonus layout` |  |
 | `Restart, then previous track` | A value of `Previous button`: the first press goes back to the start of this song, the second to the one before |
 | `Same as bottom bar` | One of the values of “Floating popup glass” |
@@ -2695,6 +2768,7 @@ you are actually typing into, which is easier than reading it here.
 | `Skip buttons` | The seek forward / back buttons setting |
 | `Sources, fonts, blur and lyric backgrounds.` |  |
 | `Swap favorite and menu` | Exchange the places of those two buttons in the player, for whichever hand you hold the phone in |
+| `Text only` | One of the values of “Quality badge style” |
 | `Untinted glass` | One of the values of “Floating popup glass” |
 
 ## Settings › Player buttons
@@ -2898,6 +2972,8 @@ you are actually typing into, which is easier than reading it here.
 | `Favor frequently played songs` |  |
 | `Favor rarely played artists` |  |
 | `Favor rarely played songs` |  |
+| `Follow saved transitions` |  |
+| `Keep a saved track pair together when shuffling. Songs you queue manually go first.` | The line under “Follow saved transitions”, explaining it |
 | `Listening counts combine this profile’s local history with the counts provided by your music server. Artist weighting uses the songs being shuffled.` |  |
 | `Shuffle preferences` |  |
 | `Smart shuffle` |  |
@@ -3215,6 +3291,7 @@ you are actually typing into, which is easier than reading it here.
 | `Continue music, podcasts, radio and audiobooks separately` |  |
 | `Continuous playback` |  |
 | `Could not connect to the server` |  |
+| `Could not open the OpenList audio stream.` |  |
 | `Could not save changes. Please try again.` |  |
 | `Couldn't add to the playlist` | Toast: the server refused |
 | `Couldn't complete the action` | What the app says when it does not know what went wrong. Deliberately vague |
@@ -3266,6 +3343,7 @@ you are actually typing into, which is easier than reading it here.
 | `Favorites` | The songs, albums and artists you starred |
 | `Find in playlist` | Placeholder of the search box hidden above a tracklist, for finding a song within it |
 | `Font` |  |
+| `Go online to browse or play OpenList music.` |  |
 | `History` | The listening history: what was played and when |
 | `Hold to go back to {tab}` | The hint on holding the back arrow. `{tab}` is Home, Search or Library |
 | `Home` | The first tab, and a folder in the car |
@@ -3306,6 +3384,7 @@ you are actually typing into, which is easier than reading it here.
 | `More` | A "see more" action, and the third button of the selection bar, the one that opens the rest of what it can do |
 | `More options` | Read out by the screen reader for the three-dot button, which is ⋮ on a song row and in the player and ⋯ in a screen's header |
 | `Music` | The name given to the server's folder when it does not have one of its own, browsing by folder |
+| `Name` | The Name field when editing a playlist or a station |
 | `Network error ({status})` |  |
 | `New playlist` | Row at the top of the playlist picker, and the button on an empty library: make one |
 | `New releases` | Home shelf and album sort: albums by the year they came out, newest first. Not "Recently added", which is when the server got hold of them |
@@ -3321,8 +3400,10 @@ you are actually typing into, which is easier than reading it here.
 | `Off` | A setting value meaning disabled (crossfade, normalization…) |
 | `Offline` | The toast shown when the app falls into offline mode by itself, and the badge that says it is in it |
 | `Open website` |  |
+| `OpenList music plays on this device.` |  |
 | `Organize & explore` |  |
 | `Output device` |  |
+| `Password` | The password field, on the login screen and wherever the server asks again |
 | `Pause` | Read out by the screen reader for the pause button. A verb |
 | `paused` |  |
 | `pending` |  |

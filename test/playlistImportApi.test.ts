@@ -30,7 +30,7 @@ type Call = { action: string; owner?: SubsonicAuth; id?: string; ids?: string[];
 function harness() {
   const owner = { serverUrl: 'https://original.test', username: 'me', token: 'test-token', salt: 'test-salt' } as SubsonicAuth;
   const state = { auth: owner as SubsonicAuth | null, offline: false };
-  const calls: Call[] = [], invalidations: unknown[] = [];
+  const calls: Call[] = [], invalidations: unknown[] = [], organizationChanges: unknown[] = [];
   let profile = 'original', helperCalls = 0;
   const server = { existing: [{ id: 'old', name: 'Imported', owner: 'me' }] as Playlist[],
     createdId: 'new', metadata: { id: 'new', name: 'Imported', owner: 'me', readonly: false } as Playlist,
@@ -43,7 +43,7 @@ function harness() {
   const queued = { playlists: {} as Record<string, any>, favs: {}, ratings: {}, plays: [] };
   const queue = { data: queued, loadedFile: outboxFile(owner), load: async () => {}, isEmpty: () => false,
     flushPersistence: async () => {},
-    checkpointPlaylistCreated: async (temp: string, id: string, edit: any) => { const real = { ...edit, created: false, needsInitialVerification: true, createdName: edit.name }; delete queued.playlists[temp]; queued.playlists[id] = real; return real; },
+    checkpointPlaylistCreated: async (temp: string, id: string, edit: any) => { const real = { ...edit, created: false, needsInitialVerification: true, createdName: edit.name, createdFrom: temp }; delete queued.playlists[temp]; queued.playlists[id] = real; return real; },
     acknowledgePlaylist(id: string, expected: any) { if (queued.playlists[id] === expected) { delete queued.playlists[id]; calls.push({ action: 'acknowledge', id }); } },
     clearPlaylists() { calls.push({ action: 'clear-outbox' }); queued.playlists = {}; },
     setPlaylist(id: string, edit: object) { calls.push({ action: 'retain-outbox', id }); queued.playlists[id] = plain(edit); },
@@ -73,13 +73,15 @@ function harness() {
     queryClient: { invalidateQueries: (key: unknown) => { invalidations.push(plain(key)); } },
     enabledFolderIds: (auth: SubsonicAuth) => { assert.equal(auth, owner); return folder.ids; }, outboxFileFor: outboxFile,
     bump: () => {}, setTimeout, clearTimeout,
-    require(name: string) { const customization = defaultCustomizationBoundary(name); if (customization) return customization; assert.equal(name, '@/lib/navidromeRepair'); return { repairIfMigrated: async () => {} }; } };
+    require(name: string) { const customization = defaultCustomizationBoundary(name); if (customization) return customization;
+      if (name === '@/store/playlistOrganization') return { organizePlaylist: async (...args: unknown[]) => organizationChanges.push(plain(args)) };
+      assert.equal(name, '@/lib/navidromeRepair'); return { repairIfMigrated: async () => {} }; } };
   runInNewContext(dataExecutable, context);
   const realFresh = context.createFreshServerPlaylist;
   context.createFreshServerPlaylist = (...args: unknown[]) => { helperCalls++; return realFresh(...args); };
   const mutations = () => calls.filter((call) => ['reorder', 'update', 'delete'].includes(call.action));
   const check = () => { if (state.auth !== owner || state.offline || profile !== 'original') throw new Error('Playlist profile changed'); };
-  return { api: context.exports as Record<string, any>, context, owner, state, server, folder, queued, queue, calls, mutations, invalidations,
+  return { api: context.exports as Record<string, any>, context, owner, state, server, folder, queued, queue, calls, mutations, invalidations, organizationChanges,
     check, helperCalls: () => helperCalls, file: outboxFile(owner), setProfile: (value: string) => { profile = value; } };
 }
 
@@ -167,6 +169,7 @@ test('reconnect creates offline imports through the same guard, then applies met
   assert.deepEqual(h.calls.map((call) => call.action), ['list', 'create', 'get', 'reorder', 'get', 'update', 'acknowledge']);
   assert.deepEqual(h.mutations().map((call) => [call.action, call.id]), [['reorder', 'new'], ['update', 'new']]);
   assert.deepEqual(h.server.ids, edit.songIds); assert.deepEqual(h.queued.playlists, {});
+  assert.deepEqual(h.organizationChanges, [['original', { type: 'remapPlaylist', from: 'tmp_local', to: 'new' }]]);
 });
 
 test('outbox legacy-ID collisions and invalid fresh playlists retain the complete retryable edit without writing old tracks or metadata', async () => {
@@ -180,7 +183,8 @@ test('outbox legacy-ID collisions and invalid fresh playlists retain the complet
     if (variant === 'verification') h.server.transform = (ids) => [...new Set(ids)];
     await h.api.flush(h.owner, h.file);
     assert.equal(h.helperCalls(), 1, variant);
-    assert.deepEqual(h.queued.playlists, variant === 'legacy' ? { tmp_local: edit } : { new: { ...edit, created: false, needsInitialVerification: true, createdName: edit.name } }, variant);
+    assert.deepEqual(h.queued.playlists, variant === 'legacy' ? { tmp_local: edit } : { new: { ...edit, created: false, needsInitialVerification: true, createdName: edit.name, createdFrom: 'tmp_local' } }, variant);
+    assert.deepEqual(h.organizationChanges, []);
     assert.equal(h.calls.some((call) => call.action === 'update'), false, variant);
     assert.equal(h.mutations().length, variant === 'verification' ? 1 : 0, variant);
   }

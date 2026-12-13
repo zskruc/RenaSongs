@@ -198,6 +198,7 @@ interface Props {
   onMissingPress?: () => void;
   currentId?: string;
   locateCurrentTrack?: boolean;
+  focusSongId?: string;
   /** Numbers the tracks (useful on albums). */
   numbered?: boolean;
   /**
@@ -292,6 +293,7 @@ export function TrackListView({
   onMissingPress,
   currentId,
   locateCurrentTrack,
+  focusSongId,
   numbered,
   discHeaders,
   favorite,
@@ -688,6 +690,21 @@ export function TrackListView({
   const locateIndex = useMemo(() => currentIndex < 0 ? -1 : shownRows.findIndex((row) => row.origIndex === currentIndex),
     [currentIndex, shownRows]);
   const showLocate = !selecting && locateIndex >= 0;
+  const focusIndex = useMemo(() => focusSongId ? shownRows.findIndex((row) => !row.missing && row.song.id === focusSongId) : -1,
+    [focusSongId, shownRows]);
+  const [listLoaded, setListLoaded] = useState(false);
+  const shownFocus = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!listLoaded || !focusSongId || focusIndex < 0 || shownFocus.current === focusSongId) return;
+    const frame = requestAnimationFrame(() => {
+      const list = listRef.current;
+      if (!list) return;
+      shownFocus.current = focusSongId;
+      void list.scrollToIndex({ index: focusIndex, viewPosition: .42, animated: false });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focusIndex, focusSongId, listLoaded]);
+  const rowState = useMemo(() => ({ selectedIds, focusIndex }), [selectedIds, focusIndex]);
 
   function cancelSearch() {
     Keyboard.dismiss();
@@ -799,6 +816,7 @@ export function TrackListView({
         // describe a recycler and must not be carried over.
         getItemType={(row) => row.missing ? 'missing' : !filtered && discHeaders?.[row.origIndex] ? 'disc' : 'track'}
         data={shownRows}
+        onLoad={focusSongId ? () => setListLoaded(true) : undefined}
         // The row's own key, not the song's: the same song can be in the list
         // twice and React was being handed the same key for both.
         keyExtractor={(row) => row.rowKey}
@@ -1219,7 +1237,7 @@ export function TrackListView({
             </GlassPressable> : null}
           </View>
         }
-        extraData={selectedIds}
+        extraData={rowState}
         renderItem={({ item, index }) => {
           // The occurrence owns its positions; FlashList's result index is
           // irrelevant to play, remove and numbering, including while filtered.
@@ -1246,6 +1264,7 @@ export function TrackListView({
               // usual (only the artist's Popular shows number + cover).
               position={numbered && !showArtwork ? song.track ?? origIndex + 1 : undefined}
               isCurrent={locateCurrentTrack ? currentIndex === origIndex : currentId === song.id}
+              highlighted={index === focusIndex}
               showArtwork={showArtwork}
               menuContext={
                 playlistId

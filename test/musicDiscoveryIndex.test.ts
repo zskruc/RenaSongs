@@ -14,7 +14,7 @@ function execute(source: string, imports: Record<string, unknown>, values: Recor
     { exports, console, URL, setTimeout, clearTimeout, ...values, require(name: string) { const customization = defaultCustomizationBoundary(name); if (customization) return customization; assert.ok(Object.hasOwn(imports, name), name); return imports[name]; } });
   return exports;
 }
-function harness(page: (count: number, offset: number, source: number) => Promise<unknown>) {
+function harness(page: (count: number, offset: number, source: number) => Promise<unknown>, albumSource: () => unknown = () => null) {
   const auth = createStore(() => ({ auth: { name: 'A' }, offline: false, autoOffline: false, offlineSource: 'local' }));
   const folders = { disabled: [] }, databases = new Map<string, DatabaseSync>();
   const authModule = { useAuthStore: auth, profileScopeId: () => auth.getState().auth.name };
@@ -30,7 +30,7 @@ function harness(page: (count: number, offset: number, source: number) => Promis
   const mod = execute(readFileSync(new URL('../src/lib/musicDiscoveryIndex.ts', import.meta.url), 'utf8'), {
     'expo-sqlite': sql, 'expo-file-system/legacy': { cacheDirectory: 'file:///cache/', makeDirectoryAsync: async () => {} }, 'pinyin-pro': { pinyin }, '@/api/data': { getCatalogSongPage: page }, '@/store/playCounts': { ownedPlayCounts: () => ({}) },
     '@/store/auth': authModule, '@/store/libraries': { useLibraries: { getState: () => folders } }, '@/lib/localLibrary': { hashKey: (text: string) => Buffer.from(text).toString('hex') }, '@/lib/lyricOwner': owner,
-    './albumEdition': { trackAlbumEdition },
+    './albumEdition': { trackAlbumEdition }, './musicIndexAlbumCatalog': { musicIndexAlbumSource: albumSource },
   });
   return { mod, close() { databases.forEach((db) => db.close()); }, roundTrip() { const before = auth.getState().auth; auth.setState({ auth: { name: 'B' } }); auth.setState({ auth: before }); } };
 }
@@ -54,6 +54,154 @@ test('real SQLite index handles capped pages, Chinese full pinyin/initials/mixed
     assert.deepEqual(Array.from(await h.mod.readListeningIntent('focus'), (song: any) => song.id), ['focus']);
     assert.deepEqual(Array.from(await h.mod.readListeningIntent('nineties'), (song: any) => song.id), ['beyond']);
     assert.deepEqual(Array.from(await h.mod.readListeningIntent('favorites'), (song: any) => song.id), ['focus']);
+  } finally { h.close(); }
+});
+
+const track = (id: string, albumId: string, title: string) => ({ id, albumId, title });
+const manifest = (albums: Record<string, [signature: string, count: number]>) => ({ kind: 'navidrome', albums: new Map(
+  Object.entries(albums).map(([id, [signature, count]]) => [id, { id, signature, count }]),
+) });
+
+test('album delta keeps unchanged rows, refetches changed details, and reconciles verified server deletions', async () => {
+  let catalog = manifest({ a: ['v1', 2], b: ['v1', 1], c: ['v1', 1] });
+  const requested: string[] = [];
+  let fullPages = 0;
+  const source = {
+    scanRevision: async () => 'scanOne', listing: async () => catalog,
+    songPage: async (_count: number, offset: number) => {
+      fullPages++;
+      return { songs: offset ? [] : [track('one', 'a', 'Removed track'), track('two', 'a', 'Old title'),
+        track('three', 'b', 'Unchanged track'), track('four', 'c', 'Removed album')], sourceCount: 1 };
+    },
+    album: async (id: string) => {
+      requested.push(id);
+      if (id === 'c') return null;
+      return { album: { songCount: 1 }, songs: [track('two', 'a', 'New title')] };
+    },
+  };
+  const h = harness(source.songPage, () => source);
+  try {
+    assert.equal(await h.mod.rebuildMusicIndex(), 4);
+    assert.equal(await h.mod.rebuildMusicIndex(), 4);
+    assert.equal(fullPages, 2);
+    assert.deepEqual(requested, []);
+    catalog = manifest({ a: ['v2', 1], b: ['v1', 1] });
+    assert.equal(await h.mod.rebuildMusicIndex(), 2);
+    assert.deepEqual(requested, ['c', 'a']);
+    assert.equal(fullPages, 2);
+    assert.equal((await h.mod.musicIndexStatus()).count, 2);
+    assert.equal((await h.mod.searchMusicIndex('Removed')).songs.length, 0);
+    assert.equal((await h.mod.searchMusicIndex('Old title')).songs.length, 0);
+    assert.equal((await h.mod.searchMusicIndex('New title')).songs[0].id, 'two');
+    assert.equal((await h.mod.searchMusicIndex('Unchanged')).songs[0].id, 'three');
+  } finally { h.close(); }
+});
+
+test('a partial delta keeps the old index on network failure, cancellation and a changed scan revision', async () => {
+  let catalog = manifest({ a: ['v1', 1], b: ['v1', 1] }), mode = 'network', revision = 'scanOne';
+  const controller = new AbortController();
+  const source = {
+    scanRevision: async () => revision, listing: async () => catalog,
+    songPage: async (_count: number, offset: number) => ({ songs: offset ? [] : [track('one', 'a', 'Old first'), track('two', 'b', 'Old second')], sourceCount: 1 }),
+    album: async (id: string) => {
+      if (id === 'b') {
+        if (mode === 'network') throw new Error('Server disconnected');
+        if (mode === 'cancel') controller.abort();
+        if (mode === 'revision') revision = 'scanTwo';
+      }
+      return { album: { songCount: 1 }, songs: [track(id === 'a' ? 'one' : 'two', id, `New ${id}`)] };
+    },
+  };
+  const h = harness(source.songPage, () => source);
+  try {
+    await h.mod.rebuildMusicIndex();
+    catalog = manifest({ a: ['v2', 1], b: ['v2', 1] });
+    await assert.rejects(h.mod.rebuildMusicIndex(), /disconnected/);
+    mode = 'cancel';
+    await assert.rejects(h.mod.rebuildMusicIndex(undefined, controller.signal), /cancelled/);
+    mode = 'revision';
+    await assert.rejects(h.mod.rebuildMusicIndex(), /catalogue changed/);
+    assert.equal((await h.mod.musicIndexStatus()).count, 2);
+    assert.equal((await h.mod.searchMusicIndex('Old first')).songs[0].id, 'one');
+    assert.equal((await h.mod.searchMusicIndex('New')).songs.length, 0);
+  } finally { h.close(); }
+});
+
+test('albums absent only in the listing trigger full page fallback without removing their tracks', async () => {
+  let catalog = manifest({ a: ['v1', 1] }), fullPages = 0, detailCalls = 0;
+  const song = track('one', 'a', 'Still there');
+  const source = {
+    scanRevision: async () => undefined, listing: async () => catalog,
+    songPage: async (_count: number, offset: number) => {
+      fullPages++;
+      return { songs: offset ? [] : [song], sourceCount: 1 };
+    },
+    album: async () => { detailCalls++; return { album: { songCount: 1 }, songs: [song] }; },
+  };
+  const h = harness(source.songPage, () => source);
+  try {
+    await h.mod.rebuildMusicIndex();
+    catalog = manifest({});
+    assert.equal(await h.mod.rebuildMusicIndex(), 1);
+    assert.equal(detailCalls, 1);
+    assert.equal(fullPages, 4);
+    assert.equal((await h.mod.searchMusicIndex('Still there')).songs[0].id, 'one');
+  } finally { h.close(); }
+});
+
+test('album catalogue uses Navidrome modification stamps and falls back to the enabled Subsonic folders', async () => {
+  const auth = { serverType: 'navidrome', ndPassword: 'fixture' };
+  let updatedAt = '2026-12-12T20:00:01Z', native = true;
+  const standardPages: [string, number][] = [];
+  const { musicIndexAlbumSource } = execute(readFileSync(new URL('../src/lib/musicIndexAlbumCatalog.ts', import.meta.url), 'utf8'), {
+    '@/api/navidrome': { listCatalogAlbums: async (_owner: unknown, _count: number, offset: number, folders: string[]) => {
+      assert.deepEqual(folders, ['music', 'soundtracks']);
+      if (!native) return null;
+      return offset === 0 ? [{ id: 'album', name: 'Music', songCount: 1, updatedAt }] : [];
+    } },
+    '@/api/subsonic': { getCatalogAlbumPage: async (_owner: unknown, _count: number, offset: number, folder: string) => {
+      standardPages.push([folder, offset]);
+      return offset === 0 ? [{ id: folder, name: folder, songCount: 1 }] : [];
+    } },
+    '@/store/libraries': { enabledFolderIds: () => ['music', 'soundtracks'] },
+    '@/store/auth': { useAuthStore: { getState: () => ({ auth, offline: false }) } },
+  });
+  const source = musicIndexAlbumSource();
+  const before = await source.listing(() => {});
+  assert.equal(before.kind, 'navidrome');
+  updatedAt = '2026-12-12T20:00:02Z';
+  const after = await source.listing(() => {});
+  assert.notEqual(before.albums.get('album').signature, after.albums.get('album').signature);
+  assert.deepEqual(standardPages, []);
+  native = false;
+  const fallback = await source.listing(() => {});
+  assert.equal(fallback.kind, 'subsonic');
+  assert.deepEqual(Array.from(fallback.albums.keys()), ['music', 'soundtracks']);
+  assert.deepEqual(standardPages, [['music', 0], ['music', 1], ['soundtracks', 0], ['soundtracks', 1]]);
+});
+
+test('a track moved from an apparently unchanged album falls back to the complete catalogue', async () => {
+  let catalog = manifest({ a: ['v1', 1], b: ['v1', 1] });
+  let songs = [track('one', 'a', 'Moved song'), track('two', 'b', 'Old track')];
+  let fullPages = 0;
+  const source = {
+    scanRevision: async () => undefined, listing: async () => catalog,
+    songPage: async (_count: number, offset: number) => {
+      fullPages++;
+      return { songs: offset ? [] : songs, sourceCount: 1 };
+    },
+    album: async () => ({ album: { songCount: 1 }, songs: [songs[1]] }),
+  };
+  const h = harness(source.songPage, () => source);
+  try {
+    await h.mod.rebuildMusicIndex();
+    catalog = manifest({ a: ['v1', 1], b: ['v2', 1] });
+    songs = [track('three', 'a', 'New track'), track('one', 'b', 'Moved song')];
+    assert.equal(await h.mod.rebuildMusicIndex(), 2);
+    assert.equal(fullPages, 4);
+    assert.equal((await h.mod.searchMusicIndex('Moved song')).songs[0].albumId, 'b');
+    assert.equal((await h.mod.searchMusicIndex('New track')).songs[0].id, 'three');
+    assert.equal((await h.mod.searchMusicIndex('Old track')).songs.length, 0);
   } finally { h.close(); }
 });
 test('cancelled/repeated pages never publish a partial index and A → B → same A is rejected', async () => {

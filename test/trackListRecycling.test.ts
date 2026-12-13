@@ -91,6 +91,8 @@ function load(path: string, react: object, imports: Record<string, unknown>) {
   } });
   const exports: Record<string, any> = {};
   runInNewContext(compiled.outputText, { exports, queueMicrotask,
+    requestAnimationFrame: (step: () => void) => setTimeout(step, 0),
+    cancelAnimationFrame: clearTimeout,
     require(name: string) { const customization = defaultCustomizationBoundary(name); if (customization) return customization;
       if (name === 'react') return react;
       if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx, Fragment: 'Fragment' };
@@ -439,6 +441,23 @@ function row() {
 }
 
 describe('recycled shared playlist rendering and positions', () => {
+  it('scrolls once to the requested song after the recycler is ready and highlights its first occurrence', async () => {
+    const h = list();
+    h.render({ focusSongId: songA.id, songs: [songB, songA, songA], missingRows: [
+      { key: 'gap', before: 1, track: { title: 'Missing song' } },
+    ] });
+    assert.equal(h.row(2).props.highlighted, true);
+    assert.equal(h.row(3).props.highlighted, false);
+    assert.deepEqual(h.scrolls, []);
+    h.recycler().props.onLoad();
+    h.render();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.deepEqual(JSON.parse(JSON.stringify(h.scrolls)), [{ index: 2, viewPosition: .42, animated: false }]);
+    h.render({ songs: [songA, songB] });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(h.scrolls.length, 1);
+  });
+
   it('locates the playing duplicate by its visible row index and leaves active search intact', () => {
     const h = list();
     const songs = [songA, songB, songA];

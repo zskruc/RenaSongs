@@ -8,22 +8,24 @@ import ts from 'typescript';
 const source = readFileSync(new URL('../src/store/player.ts', import.meta.url), 'utf8');
 const ast = ts.createSourceFile('player.ts', source, ts.ScriptTarget.Latest, true);
 const functions = new Set(['safeKey', 'queueStorageKey', 'queueRequestOwner', 'ownsQueueRequest', 'savedSpeed', 'isRepeatMode',
-  'queueSnapshotMatches', 'commitQueuePayload', 'savePositionCheckpoint', 'saveQueueLocal', 'clearQueueLocal']);
+  'queueSnapshotMatches', 'commitQueuePayload', 'savePositionCheckpoint', 'saveQueueLocal', 'clearQueueLocal',
+  'isOpenListTrack', 'currentSong', 'reloadCurrent']);
 const variables = new Set(['queueDirty', 'queueContentVersion', 'queueSaveContext', 'queueWriteTails', 'lastPositionCheckpointAt',
-  'localSavedAt', 'loadToken', 'resumeSeekGeneration', 'speedIntentGeneration']);
+  'localSavedAt', 'loadToken', 'resumeSeekGeneration', 'speedIntentGeneration', 'listeningIntent', 'chapterStoppedLoad']);
 const declarations = ast.statements.filter((node) => ts.isFunctionDeclaration(node) && functions.has(node.name?.text ?? '')
   || ts.isVariableStatement(node) && node.declarationList.declarations.some((item) => variables.has(item.name.getText(ast))))
   .map((node) => node.getText(ast)).join('\n');
-let restore = '', dirty = '';
+let restore = '', dirty = '', toggle = '';
 function visit(node: ts.Node) {
   if (ts.isPropertyAssignment(node) && node.name.getText(ast) === 'restoreFromStorage') restore = node.initializer.getText(ast);
+  if (ts.isPropertyAssignment(node) && node.name.getText(ast) === 'toggle') toggle = node.initializer.getText(ast);
   if (ts.isIfStatement(node) && node.thenStatement.getText(ast).includes('queueDirty = true;')
     && node.thenStatement.getText(ast).includes('queueContentVersion++')) dirty = node.getText(ast);
   ts.forEachChild(node, visit);
 }
-visit(ast); assert.ok(restore && dirty);
+visit(ast); assert.ok(restore && dirty && toggle);
 const executable = ts.transpileModule(`${declarations}\nexports.save=saveQueueLocal;exports.clear=clearQueueLocal;
-exports.restore=${restore};exports.observe=(st,prev)=>{${dirty}};
+exports.restore=${restore};exports.toggle=${toggle};exports.observe=(st,prev)=>{${dirty}};
 exports.current=()=>queueSaveContext?.current();exports.savedAt=()=>localSavedAt;
 exports.cancel=()=>{loadToken++;};exports.seekIntent=()=>{resumeSeekGeneration++;};
 exports.flush=async()=>{await Promise.allSettled([...queueWriteTails.values()]);};`, {
@@ -40,6 +42,7 @@ function harness() {
   let now = 1_000_000, hold: Promise<unknown> | undefined, fail = false, checkpointRead: Promise<any> | undefined;
   const app = { currentState: 'background' }, disk = new Map<string, string>();
   const writes: any[] = [], checkpoints: any[] = [], positions = new Map<string, any>(), loads: string[] = [], seeks: number[] = [];
+  const loadAutoplay: boolean[] = [];
   const api: any = {}, noop = () => {}, profileScopeId = () => auth.getState().auth.serverUrl;
   const authModule = { useAuthStore: auth, profileScopeId };
   function load(path: string, imports: Record<string, any>) {
@@ -74,11 +77,17 @@ function harness() {
     },
     clearPlaybackCheckpoint: async (profile: string, key: string) => { positions.delete(profile + key); },
     attachAppState: noop, queueOrigin: '',
-    loadIndex: async (index: number) => { api.cancel(); loads.push(state.getState().queue[index].id); return true; },
+    cancelPlaybackRecovery: noop, endBootQuiet: noop, remoteKind: () => null, isManualOffline: () => false,
+    loadIndex: async (index: number, autoplay: boolean) => {
+      api.cancel();
+      loads.push(state.getState().queue[index].id);
+      loadAutoplay.push(autoplay);
+      return true;
+    },
     seekActive: (position: number) => seeks.push(position),
   };
   runInNewContext(executable, host); state.subscribe(api.observe);
-  return { api, state, auth, a, b, app, disk, writes, checkpoints, positions, loads, seeks,
+  return { api, state, auth, a, b, app, disk, writes, checkpoints, positions, loads, loadAutoplay, seeks,
     advance(ms: number) { now += ms; }, hold(promise: Promise<unknown>) { hold = promise; },
     fail(value: boolean) { fail = value; }, checkpointRead(value: Promise<any>) { checkpointRead = value; },
     async flush() { await api.flush(); await tick(); },
@@ -107,6 +116,33 @@ test('a long queue saves the actual selected occurrence inside500 entries and re
   assert.equal(h.checkpoints[0].identity.index, 250); assert.equal(h.checkpoints[0].identity.songId, 'song-750');
   h.state.setState({ queue: [], index: 0, positionSec: 0 }); assert.equal(await h.api.restore(), true);
   assert.deepEqual(h.loads, ['song-750']); assert.deepEqual(h.seeks, [77]); assert.equal(h.state.getState().positionSec, 77);
+});
+
+test('an OpenList queue cold-restores the checkpoint without loading a source until Play', async () => {
+  const h = harness();
+  const queue = [{ id: 'openlist-track', title: 'Test song', duration: 220, vod: true,
+    url: 'openlist:12345678-1234-4123-8123-123456789abc:%2Fmusic%2Ftest.flac' }];
+  h.state.setState({ queue, index: 0, positionSec: 12 });
+  h.api.save(true); await h.flush();
+  h.advance(120_000);
+  h.state.setState({ positionSec: 74 });
+  h.api.save(); await h.flush();
+  h.state.setState({ queue: [], index: 0, positionSec: 0 });
+
+  let restored = 0;
+  assert.equal(await h.api.restore(() => { restored++; }), true);
+  assert.equal(restored, 1);
+  assert.equal(h.state.getState().queue.length, 1);
+  assert.equal(h.state.getState().queue[0].id, queue[0].id);
+  assert.equal(h.state.getState().positionSec, 74);
+  assert.equal(h.state.getState().isPlaying, false);
+  assert.deepEqual(h.loads, []);
+  assert.deepEqual(h.seeks, []);
+
+  h.api.toggle(); await tick();
+  assert.deepEqual(h.loads, [queue[0].id]);
+  assert.deepEqual(h.loadAutoplay, [true]);
+  assert.deepEqual(h.seeks, [74]);
 });
 
 test('queued full writes serialize, account ABA revokes ownership, and old completions cannot create a checkpoint', async () => {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { SettingsPage, SettingRow, SettingsGroup, SwitchList, settingsStyles } from '@/components/SettingsUI';
 import { DockScrollView } from '@/components/DockScrollView';
 import { useT } from '@/i18n';
@@ -27,11 +27,15 @@ function MusicSearchSettingsContent() {
   const [clearOwner, setClearOwner] = useState<string | null>(null);
   const [count, setCount] = useState(0), [building, setBuilding] = useState(false), [error, setError] = useState(false);
   const status = useQuery({ queryKey: ['musicDiscoveryIndex', identity.profile, identity.source], queryFn: () => musicIndexStatus(identity) });
+  const queryClient = useQueryClient();
   useEffect(() => () => { controller.current?.abort(); controller.current = null; }, [identity.profile, identity.source]);
-  async function rebuild() {
+  async function rebuild(forceFull = false) {
     if (controller.current) return;
     const request = new AbortController(); controller.current = request; setBuilding(true); setError(false); setCount(0);
-    try { await rebuildMusicIndex(identity, request.signal, (value) => { if (controller.current === request) setCount(value); }); await status.refetch(); }
+    try {
+      await rebuildMusicIndex(identity, request.signal, (value) => { if (controller.current === request) setCount(value); }, forceFull);
+      await Promise.all([status.refetch(), queryClient.invalidateQueries({ queryKey: ['indexedMusicSearch', identity.profile, identity.source] })]);
+    }
     catch { if (!request.signal.aborted) setError(true); }
     finally { if (controller.current === request) { controller.current = null; setBuilding(false); } }
   }
@@ -44,7 +48,9 @@ function MusicSearchSettingsContent() {
     <Text style={settingsStyles.sectionDescription}>{t('Build a device-only metadata index for full pinyin, initials, file paths and listening intentions. No audio or artwork is downloaded. Rebuild after changing your library.')}</Text>
     <SettingsGroup><SettingRow label={t('Indexed songs')} right={String(status.data?.count ?? 0)} />
       <SettingRow label={t('Last indexed')} right={status.data?.updatedAt ? new Date(status.data.updatedAt).toLocaleString() : t('Not yet indexed')} />
-      <SettingRow label={t(building ? 'Cancel indexing' : 'Build or refresh index')} onPress={() => building ? controller.current?.abort() : void rebuild()} /></SettingsGroup>
+      <SettingRow label={t(building ? 'Cancel indexing' : 'Build or refresh index')} onPress={() => building ? controller.current?.abort() : void rebuild()} />
+      {status.data?.updatedAt ? <SettingRow label={t('Rebuild full music index')} disabled={building} onPress={() => void rebuild(true)} /> : null}
+    </SettingsGroup>
     {building ? <View style={{ flexDirection: 'row', gap: 12 }}><ActivityIndicator color={colors.accent} /><Text style={{ color: colors.text }}>{t('Reading library: {n} songs', { n: count })}</Text></View> : null}
     {error ? <Text style={{ color: colors.text }}>{t('Indexing failed. Your previous complete index has been kept.')}</Text> : null}
     <Text style={settingsStyles.sectionDescription}>{t('Examples: zhoujielun or zjl finds 周杰伦. Paths only match metadata exposed by your music source. Searches use the last complete index and never a partial build.')}</Text>

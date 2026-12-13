@@ -38,14 +38,17 @@ import { Cover } from '@/components/Cover';
 import { EmptyState } from '@/components/EmptyState';
 import { Message } from '@/components/Message';
 import { PlaylistCard } from '@/components/PlaylistCard';
+import { PlaylistGroupFilter, PlaylistOrganizationLinks } from '@/components/PlaylistGroupingControls';
 import { useGridColumns } from '@/hooks/useGridColumns';
 import { useLiquidDockScrollHandler } from '@/hooks/useLiquidDock';
+import { usePlaylistOrganization } from '@/store/playlistOrganization';
 import { useScreenBottomPadding } from '@/hooks/useScreenBottomPadding';
 import { useListPadding } from '@/hooks/useScreenSize';
 import { songsLabel, useT } from '@/i18n';
 import { haptic } from '@/lib/haptics';
 import { SORT_LABELS, byCodepoint, matches, normQ, sortItems } from '@/lib/librarySort';
 import { listPerf } from '@/lib/listPerf';
+import { assignedPlaylistGroup } from '@/lib/playlistOrganization';
 import { useAuthStore } from '@/store/auth';
 import { useLastPlayed } from '@/store/lastPlayed';
 import { useMediaMenu } from '@/store/mediaMenu';
@@ -78,6 +81,10 @@ export function PlaylistsBrowser({ embedded, actionRef, searchOpen, downloaded, 
   const openMenu = useMediaMenu((s) => s.open);
   const times = useLastPlayed((s) => s.times);
   const [query, setQuery] = useState('');
+  const organization = usePlaylistOrganization();
+  const [chosenGroup, setChosenGroup] = useState<{ profile: string; group: string }>();
+  const group = chosenGroup?.profile === organization.profile && organization.data.groups.some((item) => item.id === chosenGroup.group && !item.hidden)
+    ? chosenGroup.group : undefined;
   const sort = useSettings((s) => s.browsePlaylistsSort);
   const setSort = useSettings((s) => s.setBrowsePlaylistsSort);
   const layout = useSettings((s) => s.browsePlaylistsLayout);
@@ -112,6 +119,7 @@ export function PlaylistsBrowser({ embedded, actionRef, searchOpen, downloaded, 
     const q = normQ(query.trim());
     return sortItems(
       (data ?? []).filter((p) => (!favoriteIds || favoriteIds.has(p.id))
+        && !organization.hidden.has(p.id) && (!group || assignedPlaylistGroup(organization.data, p.id) === group)
         && (!downloaded || complete?.has(p.id)) && matches(q, p.name)),
       sort,
       (p) => p.name,
@@ -121,18 +129,23 @@ export function PlaylistsBrowser({ embedded, actionRef, searchOpen, downloaded, 
       // Code point so "+"-prefixed playlists pin to the top like on the server.
       byCodepoint,
     );
-  }, [data, query, sort, times, downloaded, complete, favoriteIds]);
+  }, [data, query, sort, times, downloaded, complete, favoriteIds, group, organization.data, organization.hidden]);
+  const organizationLinks = !query.trim() ? <PlaylistOrganizationLinks
+    hasHidden={!!data?.some((item) => organization.hidden.has(item.id)) || organization.data.groups.some((item) => item.hidden)} /> : null;
 
-  const body = isLoading || (downloaded && downloadedState.isPending) ? (
+  const body = isLoading || organization.loading || (downloaded && downloadedState.isPending) ? (
     <ActivityIndicator style={{ marginTop: spacing.xl }} color={colors.accent} />
   ) : downloaded && downloadedState.isError && !complete ? (
     <Message text={t("Couldn't load playlists.")} onRetry={() => downloadedState.refetch()} />
   ) : isError && !data ? (
     <Message text={t("Couldn't load playlists.")} onRetry={() => refetch()} />
   ) : shown.length === 0 ? (
-    <EmptyState icon="list-outline" title={query.trim() ? t('No results') : favoriteIds
-      ? (downloaded ? t('No downloaded favorites') : t('No favorites yet'))
-      : downloaded ? t('Nothing here is downloaded') : t('No playlists yet')} />
+    <>
+      <EmptyState icon="list-outline" title={query.trim() ? t('No results') : favoriteIds
+        ? (downloaded ? t('No downloaded favorites') : t('No favorites yet'))
+        : downloaded ? t('Nothing here is downloaded') : t('No playlists yet')} />
+      <View style={{ paddingHorizontal: listPad }}>{organizationLinks}</View>
+    </>
   ) : (
     <Animated.FlatList
       onScroll={dockScroll}
@@ -142,6 +155,7 @@ export function PlaylistsBrowser({ embedded, actionRef, searchOpen, downloaded, 
       // measurements otherwise, and rows measured as cards scroll wrong.
       key={`${layout}-${columns}`}
       data={shown}
+      ListFooterComponent={organizationLinks}
       keyExtractor={(item: Playlist) => item.id}
       keyboardShouldPersistTaps="handled"
       {...(grid
@@ -225,6 +239,8 @@ export function PlaylistsBrowser({ embedded, actionRef, searchOpen, downloaded, 
       {/* No play pair: the list is playlists, and "play all of them" is not a
           thing anyone asked for. Same shape as browsing all artists. */}
       <BrowseToolbar options={SORTS} value={sort} onChange={setSort} />
+      {!organization.loading ? <PlaylistGroupFilter groups={organization.data.groups} group={group} padding={listPad}
+        onChange={(value) => setChosenGroup(value ? { profile: organization.profile, group: value } : undefined)} /> : null}
 
       {body}
       {gridSheet}

@@ -34,7 +34,7 @@ function visit(node: ts.Node) {
 }
 visit(playerSource);
 assert.ok(action);
-const production = `${declarations(playerSource, ['loadIndex', 'loadIndexSource', 'remoteLoadIndex', 'jukeboxUpcoming'])}\nexports.play=${action};`;
+const production = `let openListLoad;\n${declarations(playerSource, ['loadIndex', 'loadIndexSource', 'isOpenListTrack', 'remoteLoadIndex', 'jukeboxUpcoming'])}\nexports.play=${action};`;
 
 function deferred() {
   let release!: () => void;

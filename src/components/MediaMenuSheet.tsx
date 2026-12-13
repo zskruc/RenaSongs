@@ -433,6 +433,10 @@ function MediaMenuContent({ item, session }: { item: MediaMenuItem; session: num
             {playlist && local ? (
               <Action icon="document-text-outline" label={t('Export as M3U')} onPress={() => void exportM3u()} />
             ) : null}
+            {playlist ? <Action icon="folder-outline" label={t('Organize playlist')} onPress={() =>
+              dismissAction(() => {
+                if (metadataOwner()) router.push({ pathname: '/playlist-organization', params: { playlistId: playlist.id } });
+              })} /> : null}
             {/* Moved here from the header row, which had grown to four icons for
                 something used now and then. Covers the long press on a card too,
                 which never had it. */}

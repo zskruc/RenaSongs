@@ -304,7 +304,7 @@ export default function PlaylistScreen() {
   // Repaints on a change of appearance or accent: a stack keeps this screen
   // mounted while you are on another one, out of reach of anything else.
   useTheme();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, focusSongId } = useLocalSearchParams<{ id: string; focusSongId?: string }>();
   const router = useRouter();
   const auth = useAuthStore((s) => s.auth);
   const offline = useAuthStore((s) => s.offline);
@@ -734,6 +734,7 @@ export default function PlaylistScreen() {
       <TrackListView
         playlistPresentation
         locateCurrentTrack
+        focusSongId={typeof focusSongId === 'string' && focusSongId ? focusSongId : undefined}
         primuseAlbumPresentation={playlistStyle === 'primuse'
           ? { sourceHref: `/playlist/${id}`, meta: metaParts.slice(1).join(' · ') } : undefined}
         title={data.playlist.name}
@@ -852,6 +853,12 @@ export default function PlaylistScreen() {
       <SheetModal openRef={menuRef}>
         {(close) => (
           <>
+            <MenuMorphItem style={({ pressed }) => [styles.action, pressed && { opacity: .6 }]}
+              onPress={() => close(() => {
+                if (currentOrderScope()) router.push({ pathname: '/playlist-organization', params: { playlistId: id } });
+              })}>
+              <Icon name="folder-outline" size={24} color={colors.text} /><Text style={styles.actionText}>{t('Organize playlist')}</Text>
+            </MenuMorphItem>
             <MenuMorphItem style={({ pressed }) => [styles.action, pressed && { opacity: .6 }]} onPress={() => close(() => router.push({ pathname: '/settings/playlist-recovery', params: { playlistId: id } }))}>
               <Icon name="refresh-outline" size={24} color={colors.text} /><Text style={styles.actionText}>{t('Playlist recovery')}</Text>
             </MenuMorphItem>

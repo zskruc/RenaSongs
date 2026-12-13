@@ -437,6 +437,7 @@ export type NdAlbumSort =
 /** The fields of an album this app has any use for. */
 interface NdAlbum {
   id: string;
+  libraryId?: string | number;
   name?: string;
   albumArtist?: string;
   albumArtistId?: string;
@@ -445,7 +446,11 @@ interface NdAlbum {
   maxYear?: number;
   minYear?: number;
   songCount?: number;
+  duration?: number;
   createdAt?: string;
+  updatedAt?: string;
+  importedAt?: string;
+  missing?: boolean;
   playCount?: number;
   playDate?: string;
   genre?: string;
@@ -495,6 +500,12 @@ export async function listAlbums(
   dir?: SortDirection,
 ): Promise<Album[]> {
   const order = (dir ?? naturalAlbumDir(sort)) === 'asc' ? 'ASC' : 'DESC';
+  const rows = await ndAlbumPage(auth, sort, order, count, offset, libraryIds, genreId);
+  return Array.isArray(rows) ? rows.map(toAlbum) : [];
+}
+
+async function ndAlbumPage(auth: SubsonicAuth, sort: NdAlbumSort | 'id', order: 'ASC' | 'DESC', count: number, offset: number,
+  libraryIds?: string[], genreId?: string): Promise<NdAlbum[] | null> {
   const q = new URLSearchParams({
     _sort: sort,
     _order: order,
@@ -503,8 +514,17 @@ export async function listAlbums(
   });
   for (const id of libraryIds ?? []) q.append('library_id', id);
   if (genreId) q.set('genre_id', genreId);
-  const rows = await ndJson<NdAlbum[]>(auth, `/api/album?${q.toString()}`);
-  return Array.isArray(rows) ? rows.map(toAlbum) : [];
+  return ndJson<NdAlbum[] | null>(auth, `/api/album?${q.toString()}`);
+}
+
+/** Album stamps include edits to individual tags that are absent from OpenSubsonic's summary. */
+export async function listCatalogAlbums(auth: SubsonicAuth, count: number, offset: number, libraryIds?: string[]) {
+  const rows = await ndAlbumPage(auth, 'id', 'ASC', count, offset, libraryIds);
+  if (rows === null) return [];
+  if (!Array.isArray(rows) || rows.some((album) => !album?.id || !Number.isFinite(Date.parse(album.updatedAt ?? '')))) return null;
+  if (libraryIds?.length && rows.some((album) => !libraryIds.includes(String(album.libraryId)))) return null;
+  return rows.map((album) => ({ ...toAlbum(album), updatedAt: album.updatedAt, importedAt: album.importedAt,
+    duration: album.duration, missing: album.missing }));
 }
 
 /** A genre as this server names it. The id is what its own filters take. */

@@ -16,6 +16,7 @@ function screenHarness(route: 'player' | 'lyrics' | 'playback') {
     playerPresentation: 'amll', showSystemVolume: true, showOutputDevice: false, playerArtworkPalette: true,
     showAudioQuality: true, showRating: true, showAlbumInfo: false, swapPlayerButtons: false, showPlayedInQueue: true,
     playerBackground: 'cover', fitCoverArt: false, animatedCoverBackground: true, blurMiniPlayer: true,
+    fullScreenArtwork: false, audioQualityBadgeStyle: 'text', audioQualityBadgeColors: false,
     miniPlayerButtons: 'favorite', showArtistCard: true, coverTapAction: 'none', coverDoubleTapAction: 'screen',
     marqueeTitles: true, seekButtonsSec: 10, previousButtonMode: 'restart', keepPausedOnSkip: true,
     lyricsSize: 24, lyricsWeight: '500', lyricsAlign: 'center', blurInactiveLyrics: true,
@@ -40,6 +41,7 @@ function screenHarness(route: 'player' | 'lyrics' | 'playback') {
       useLocalSearchParams: () => context.params, Redirect: 'Redirect' },
     '@/components/DockScrollView': { DockScrollView: 'DockScrollView' },
     '@/components/BarBlur': { canBlurBars: true },
+    '@/components/AudioQualityBadge': { AudioQualityBadgePreview: 'AudioQualityBadgePreview' },
     '@/components/SettingsUI': { ...ui, settingsStyles: { content: {} } },
     '@/hooks/useLocalProfile': { useLocalProfile: () => context.local },
     '@/i18n': { useT: () => (key: string) => key },
@@ -105,6 +107,9 @@ test('player groups keep appearance and gesture controls, navigate to lyrics, an
     assert.equal(h.rows('SelectList', 'On cover double tap')[0].props.value, 'screen');
     assert.equal(h.rows('SelectList', 'Lyrics source').length, 0, 'lyrics editing has one dedicated destination');
     assert.ok(h.toggles().some((row) => row.label === 'Show rating'));
+    assert.equal(h.toggles().find((row) => row.label === 'Full-screen artwork').value, false);
+    assert.equal(h.rows('SelectList', 'Quality badge style')[0].props.value, 'text');
+    assert.equal(h.rows('AudioQualityBadgePreview').length, 1);
     await act(async () => {
       h.rows('SettingRow', 'Customize player')[0].props.onPress();
       h.rows('SettingRow', 'Lyrics')[0].props.onPress();

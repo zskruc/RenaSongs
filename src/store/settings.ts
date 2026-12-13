@@ -1,5 +1,6 @@
 import { DEFAULT_EXPLORE_SECTIONS, DEFAULT_LIBRARY_CHIPS, normalizeExploreSections, normalizeLibraryChips, type ExploreSection, type ExploreSectionKey, type LibraryChip, type LibraryChipKey } from '@/lib/browseChips';
 /** App settings (persisted): streaming quality and language. */
+import type { AudioQualityBadgeStyle } from '@/lib/audioQuality';
 import { Platform } from 'react-native';
 import { create } from 'zustand';
 
@@ -834,6 +835,8 @@ interface SettingsState extends Omit<AutoSetters, CustomSetter> {
   language: Language;
   /** Show format/bitrate/Hi-Res label (player only). */
   showAudioQuality: boolean;
+  audioQualityBadgeStyle: AudioQualityBadgeStyle;
+  audioQualityBadgeColors: boolean;
   /** Optional AM++ companion features, confined to the full player. */
   showSystemVolume: boolean;
   showOutputDevice: boolean;
@@ -992,6 +995,7 @@ interface SettingsState extends Omit<AutoSetters, CustomSetter> {
   /** Player background: flat, cover color, or blurred cover art. */
   playerBackground: ScreenBackground;
   playerPresentation: PlayerPresentation;
+  fullScreenArtwork: boolean;
   /**
    * When the cover art is animated (GIF, animated WebP, APNG), use it as
    * the fullscreen player background and show a small static copy beside
@@ -1245,6 +1249,8 @@ const DEFAULTS = {
   songCacheLimitGb: 4,
   language: 'en' as Language,
   showAudioQuality: false,
+  audioQualityBadgeStyle: 'text' as AudioQualityBadgeStyle,
+  audioQualityBadgeColors: false,
   showSystemVolume: true,
   showOutputDevice: true,
   playerArtworkPalette: false,
@@ -1304,6 +1310,7 @@ const DEFAULTS = {
   batteryWarning: true,
   playerBackground: 'cover' as ScreenBackground,
   playerPresentation: 'amll' as PlayerPresentation,
+  fullScreenArtwork: false,
   animatedCoverBackground: false,
   fitCoverArt: false,
   miniPlayerColorBackground: true,
@@ -1526,6 +1533,9 @@ function applySaved(raw: unknown, set: (partial: Partial<SettingsState>) => void
     set({ showAudioQuality: true });
   } else if (parsed.showAudioQuality === 'off') {
     set({ showAudioQuality: false });
+  }
+  if (parsed.audioQualityBadgeStyle === 'text' || parsed.audioQualityBadgeStyle === 'icon' || parsed.audioQualityBadgeStyle === 'iconAndText') {
+    set({ audioQualityBadgeStyle: parsed.audioQualityBadgeStyle });
   }
   if (isPauseFadeMs(parsed.pauseFadeMs)) set({ pauseFadeMs: parsed.pauseFadeMs });
   if (typeof parsed.crossfadeSec === 'number' && parsed.crossfadeSec >= 0) {
@@ -2086,15 +2096,15 @@ export const useSettings = create<SettingsState>((set, get) => ({
 /** Restores the preview's visual options in one per-profile write. */
 export function resetPlayerAppearance(): void {
   const {
-    playerPresentation, playerBackground, playerArtworkPalette, playerSpectrum, showSystemVolume, showOutputDevice,
-    showAlbumInfo, showAudioQuality, showRating, marqueeTitles, showArtistCard,
+    playerPresentation, playerBackground, fullScreenArtwork, playerArtworkPalette, playerSpectrum, showSystemVolume, showOutputDevice,
+    showAlbumInfo, showAudioQuality, audioQualityBadgeStyle, audioQualityBadgeColors, showRating, marqueeTitles, showArtistCard,
     fitCoverArt, animatedCoverBackground, blurMiniPlayer, miniPlayerButtons, swapPlayerButtons,
     playerButtonsLayout, showPlayedInQueue, lyricsSize, lyricsWeight, lyricsAlign, blurInactiveLyrics,
     lyricsBackground, lyricsCardBackground, showLyricsCard,
   } = DEFAULTS;
   useSettings.setState({
-    playerPresentation, playerBackground, playerArtworkPalette, playerSpectrum, showSystemVolume, showOutputDevice,
-    showAlbumInfo, showAudioQuality, showRating, marqueeTitles, showArtistCard,
+    playerPresentation, playerBackground, fullScreenArtwork, playerArtworkPalette, playerSpectrum, showSystemVolume, showOutputDevice,
+    showAlbumInfo, showAudioQuality, audioQualityBadgeStyle, audioQualityBadgeColors, showRating, marqueeTitles, showArtistCard,
     fitCoverArt, animatedCoverBackground, blurMiniPlayer, miniPlayerButtons, swapPlayerButtons,
     playerButtonsLayout, showPlayedInQueue, lyricsSize, lyricsWeight, lyricsAlign, blurInactiveLyrics,
     lyricsBackground, lyricsCardBackground, showLyricsCard,

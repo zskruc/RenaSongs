@@ -37,6 +37,8 @@ import { SearchResultGrid } from '@/components/SearchResultGrid';
 import { TrackRow } from '@/components/TrackRow';
 import { useDebounce } from '@/hooks/useDebounce';
 import { useCachedLyricSearch } from '@/hooks/useCachedLyricSearch';
+import { usePlaylistOrganization } from '@/store/playlistOrganization';
+import { usePlaylistSongSearch } from '@/hooks/usePlaylistSongSearch';
 import { songsLabel, useT } from '@/i18n';
 import { haptic } from '@/lib/haptics';
 import { onTabReselect, takeSearchFocus } from '@/lib/tabOrigin';
@@ -222,19 +224,20 @@ export default function SearchScreen() {
   const isError = queryMatches && (filter === 'lyrics' ? lyricSearch.isError : queryError && !(indexed.data?.songs.length || indexed.data?.artists.length || indexed.data?.albums.length));
 
   const openMediaMenu = useMediaMenu((s) => s.open);
-  // Playlists: Subsonic's search3 doesn't return them, so they're filtered by
-  // name client-side (the full list is already cached by other screens).
-  const { data: playlists } = useQuery({
+  // search3 returns songs, albums and artists; match playlists against both
+  // their name and the songs found in their saved tracklists.
+  const playlistSection = filter === 'playlists' || filter === 'all'
+    && presentation.data.search.sections.some((row) => row.key === 'playlists' && row.enabled);
+  const { hidden, loading: loadingOrganization } = usePlaylistOrganization();
+  const { data: playlists, dataUpdatedAt: listVersion } = useQuery({
     queryKey: ['playlists'],
     queryFn: () => getPlaylists(),
     enabled: canSearch && filter !== 'lyrics' && debouncedQuery.length > 1,
   });
-  const playlistMatches =
-    queryMatches && debouncedQuery.length > 1
-      ? (playlists ?? []).filter((p) =>
-          p.name.toLowerCase().includes(debouncedQuery.toLowerCase()),
-        )
-      : [];
+  const { matches: playlistMatches, checkRemaining, checking: checkingPlaylists } = usePlaylistSongSearch({
+    playlists, songs: data?.songs, query: debouncedQuery, listVersion, profile, offline, hidden,
+    enabled: canSearch && !loadingOrganization && playlistSection && queryMatches && debouncedQuery.length > 1,
+  });
   // Stations, filtered the same way and for the same reason. Server only:
   // Jellyfin doesn't manage them and offline there's nothing to stream.
   /** Whether this account has stations at all, which is also whether the chip
@@ -290,7 +293,7 @@ export default function SearchScreen() {
   ) : isError ? (
     <Message text={t(filter === 'lyrics' ? 'Could not search cached lyrics. Try again.' : "Couldn't reach the server. Check your connection.")}
       onRetry={() => { if (filter === 'lyrics') void lyricSearch.refetch(); else void refetch(); }} />
-  ) : (data || filter === 'lyrics') && shownCount === 0 && !lyricSearch.indexing && query.trim().length > 1 ? (
+  ) : (data || filter === 'lyrics') && shownCount === 0 && !lyricSearch.indexing && !checkRemaining && !checkingPlaylists && query.trim().length > 1 ? (
     <EmptyState icon="search-outline" title={t('No results')}
       subtitle={t('No results for “{q}”', { q: debouncedQuery })} />
   ) : null;
@@ -422,11 +425,11 @@ export default function SearchScreen() {
             ))}
           </View>
         ) : null}</>,
-    playlists: <>{shows('playlists') && playlistMatches.length > 0 ? (
+    playlists: <>{shows('playlists') && (playlistMatches.length > 0 || checkRemaining || checkingPlaylists) ? (
           <View style={styles.section}>
             <Text style={[styles.sectionTitle, appleMusic && appleMusicStyles.sectionTitle]}>{t('Playlists')}</Text>
-            {playlistMatches.map((p) => (
-              <Link key={p.id} href={`/playlist/${p.id}`} asChild>
+            {playlistMatches.map(({ playlist: p, song }) => (
+              <Link key={p.id} href={{ pathname: '/playlist/[id]', params: song ? { id: p.id, focusSongId: song.id } : { id: p.id } }} asChild>
                 <Pressable
                   style={styles.recentRow}
                   onLongPress={() => { haptic('light'); openMediaMenu({ kind: 'playlist', playlist: p }); }}
@@ -436,7 +439,9 @@ export default function SearchScreen() {
                     <Text style={styles.recentTitle} numberOfLines={1}>
                       {p.name}
                     </Text>
-                    {p.songCount != null ? (
+                    {song ? (
+                      <Text style={styles.recentSub} numberOfLines={1}>{t('Contains “{title}”', { title: song.title })}</Text>
+                    ) : p.songCount != null ? (
                       <Text style={styles.recentSub}>
                         {songsLabel(p.songCount, lang)}
                       </Text>
@@ -445,6 +450,12 @@ export default function SearchScreen() {
                 </Pressable>
               </Link>
             ))}
+            {checkingPlaylists ? <ActivityIndicator color={accent} /> : checkRemaining ? (
+              <Pressable accessibilityRole="button" style={styles.recentRow} onPress={() => void checkRemaining()}>
+                <Icon name="search-outline" size={22} color={colors.textSecondary} />
+                <Text style={styles.recentTitle}>{t('Check more playlists')}</Text>
+              </Pressable>
+            ) : null}
           </View>
         ) : null}</>,
     radio: <>{shows('radio') && stationMatches.length > 0 ? (

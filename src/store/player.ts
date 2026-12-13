@@ -63,10 +63,14 @@ import { transcodeTarget } from '@/lib/audioQuality';
 import {
   BACKGROUND_RETRY_FIRST_MS,
   BACKGROUND_RETRY_MS,
+  RADIO_RECONNECT_DELAYS,
   PlaybackOutage,
+  isLiveRadio,
   playbackIsRunning,
+  retryableRadioError,
   type PlaybackRecoveryTicket,
 } from '@/lib/backgroundPlayback';
+import { isManualOffline } from '@/api/netGate';
 import { favoriteLabel, favoriteState, onFavoritesChange, toggleFavorite } from '@/lib/remoteFavorite';
 import { musicAffinity, musicGenreTags } from '@/lib/musicAffinity';
 import type { Remap } from '@/lib/navidromeRemap';
@@ -107,7 +111,7 @@ import { podcastFile, usePodcastDownloads } from './podcastDownloads';
 import { profileScopeId, useAuthStore } from './auth';
 import { getShuffleMode } from './shufflePreferences';
 import { shuffleByRecentListening, spreadShuffleGroups, weightedShuffle } from '@/lib/weightedShuffle';
-import { trackTransitionKey, validTrackTransition, type TrackTransition } from '@/lib/trackTransition';
+import { savedShuffleTransitions, shuffleAfterManualTracks, trackTransitionKey, validTrackTransition, type TrackTransition } from '@/lib/trackTransition';
 import { savedListeningSong, sessionSpace, shuffleLinkedGroups, expandShuffleLinks, type ListeningSession, type ListeningSpace, type LocalChapter } from '@/lib/listeningTools';
 import { chapterEnd, chapterStopReached, type ChapterStop } from '@/lib/localChapters';
 import { checkpointListeningSession, currentListeningSource, listeningSourceKey, mutateListeningSource, useListeningTools } from './listeningTools';
@@ -885,13 +889,19 @@ function parseStreamInfo(info: { title?: string; artist?: string }): StreamInfo 
  * file, and a download would suddenly rename itself to whatever is inside it.
  */
 function onStreamMetadata(info: { title?: string; artist?: string }) {
-  const song = currentSong(usePlayerStore.getState());
+  const state = usePlayerStore.getState(), song = currentSong(state);
   // Between two tracks a stream can go quiet, and that is not a reason to keep
   // showing the one before, so an empty announcement is applied like any other.
-  const next = song?.url ? parseStreamInfo(info) : null;
-  const prev = usePlayerStore.getState().streamInfo;
+  const next = isLiveRadio(song) ? parseStreamInfo(info) : null;
+  const prev = state.streamInfo;
   if (prev?.title === next?.title && prev?.artist === next?.artist) return;
   usePlayerStore.setState({ streamInfo: next });
+  if (song && next && state.isPlaying) {
+    const scope = profileScopeId();
+    void import('@/lib/radioHistory').then(({ recordRadioTrack }) => {
+      if (scope === profileScopeId()) return recordRadioTrack(scope, song.id, song.title, next.title, next.artist);
+    }).catch(() => {});
+  }
   // The notification and the car read the same thing, and this is the only
   // moment they get to hear about it.
   const p = activePlayer();
@@ -1093,6 +1103,11 @@ interface SuggestedQueueStart {
   current: () => boolean;
 }
 
+let openListLoad: AbortController | undefined;
+function isOpenListTrack(song: Song | null | undefined): boolean {
+  return song?.url?.startsWith('openlist:') === true;
+}
+
 async function loadIndex(index: number, autoplay: boolean, recoveryTicket?: PlaybackRecoveryTicket,
   startPosition?: StartPosition, suggested?: SuggestedQueueStart): Promise<boolean> {
   const owner = useAuthStore.getState().auth;
@@ -1120,6 +1135,7 @@ async function loadIndexSource(index: number, autoplay: boolean, recoveryTicket?
   const stillCurrent = startPosition?.current ?? suggested?.current;
   if (stillCurrent && !stillCurrent()) return false;
   if (recoveryTicket && recoveryTargetIndex(recoveryTicket) === null) return false;
+  openListLoad?.abort();
   const token = ++loadToken;
   const progressScope = profileScopeId();
   const progressCandidate = suggested ? suggested.queue[index] : currentSong({ ...usePlayerStore.getState(), index });
@@ -1164,6 +1180,10 @@ async function loadIndexSource(index: number, autoplay: boolean, recoveryTicket?
     consumeQueuedOnIndexChange(index);
   }
   if (remoteKind()) {
+    if (isOpenListTrack(progressCandidate)) {
+      useToast.getState().show(tg('OpenList music plays on this device.'));
+      return false;
+    }
     // A failed remote command may already have replaced the server's source.
     // It cannot prove the old song still plays, so do not roll back to it.
     const ok = await remoteLoadIndex(index, autoplay, 0, suggested);
@@ -1206,6 +1226,27 @@ async function loadIndexSource(index: number, autoplay: boolean, recoveryTicket?
   const position = startPosition?.seconds ?? 0;
   const fromOffset = position > 0 && startPosition?.requestOffset ? await ensureTranscodeOffsetSupport() : false;
   if (token !== loadToken || (stillCurrent && !stillCurrent())) return false;
+  let streamUri: string | undefined;
+  if (isOpenListTrack(song)) {
+    const controller = new AbortController();
+    openListLoad = controller;
+    const canLoad = () => !controller.signal.aborted && token === loadToken && requestOwner === useAuthStore.getState().auth
+      && progressScope === profileScopeId() && !(requestOwner && isManualOffline())
+      && !remoteKind() && (!stillCurrent || stillCurrent())
+      && (suggested?.queue ?? usePlayerStore.getState().queue)[index] === song;
+    try {
+      if (!canLoad()) return false;
+      const { resolveOpenListStream } = await import('@/lib/openListLibrary');
+      if (!canLoad()) return false;
+      streamUri = await resolveOpenListStream(progressScope, song.url!, controller.signal);
+      if (!canLoad()) return false;
+    } catch {
+      if (canLoad()) useToast.getState().show(tg('Could not open the OpenList audio stream.'));
+      return false;
+    } finally {
+      if (openListLoad === controller) openListLoad = undefined;
+    }
+  }
   const p = ensurePlayer(activeIdx);
   if (autoplay) maybeAnalyzeMissingLoudness(song);
   const waitsForStream = !!requestOwner && !useAuthStore.getState().offline && autoplay
@@ -1222,7 +1263,8 @@ async function loadIndexSource(index: number, autoplay: boolean, recoveryTicket?
     // Replaced native sources can inherit playWhenReady from the old one.
     // Keep this source silent until its resume seek and ownership check finish.
     if (startPosition) p.volume = 0;
-    replaceSource(p, sourceFor(song, fromOffset ? position : 0));
+    replaceSource(p, streamUri ? { uri: streamUri, metadata: itemMetadataFor(song), mediaId: song.id }
+      : sourceFor(song, fromOffset ? position : 0));
   } catch (e) {
     if (startPosition) p.volume = effectiveVolume(currentSong(usePlayerStore.getState()));
     if (suggested) scheduleNextSource(true);
@@ -3021,6 +3063,7 @@ function checkSilentResume(player: AudioPlayer, previousPosition: number) {
 }
 
 function cancelPlaybackRecovery() {
+  if (openListLoad) { openListLoad.abort(); loadToken++; }
   cancelSilentResume();
   if (playbackOutage.pending) loadToken++;
   playbackOutage.cancel();
@@ -3032,9 +3075,18 @@ function recoveryContext() {
   return {
     songId: st.queue[st.index]?.id ?? null,
     isPlaying: st.isPlaying,
-    background: AppState.currentState !== 'active',
+    background: AppState.currentState !== 'active' || isLiveRadio(currentSong(st)),
     remote: !!remoteKind(),
   };
+}
+
+function reconnectRadio(song: Song, wasPlaying: boolean): boolean {
+  if (!wasPlaying || !isLiveRadio(song) || remoteKind() || isManualOffline()) return false;
+  if (playbackOutage.remember(song.id, 0, Date.now(), true, RADIO_RECONNECT_DELAYS.length)) {
+    scheduleBackgroundRetry(RADIO_RECONNECT_DELAYS[0]);
+  }
+  usePlayerStore.setState({ isPlaying: true, isBuffering: true });
+  return true;
 }
 
 function rememberPlaybackOutage(songId: string, positionSec: number, background: boolean) {
@@ -3054,10 +3106,16 @@ function scheduleBackgroundRetry(delay: number) {
 async function retryInBackground() {
   const wasWaiting = playbackOutage.waiting;
   const context = recoveryContext();
+  if (isLiveRadio(currentSong(usePlayerStore.getState())) && isManualOffline()) {
+    cancelPlaybackRecovery();
+    stopFailedPlayback();
+    return;
+  }
   const ticket = playbackOutage.retry(context);
   if (!ticket) {
     if (wasWaiting && playbackOutage.pending && context.background && context.isPlaying && !context.remote) {
       stopFailedPlayback();
+      if (isLiveRadio(currentSong(usePlayerStore.getState()))) useToast.getState().show(tg("Couldn't play the song"));
     }
     return;
   }
@@ -3068,11 +3126,15 @@ async function retryInBackground() {
     // A later round can retry; explicit controls invalidate this ticket.
   }
   if (playbackOutage.waiting && playbackOutage.owns(ticket)) {
-    scheduleBackgroundRetry(BACKGROUND_RETRY_MS);
+    const delay = isLiveRadio(currentSong(usePlayerStore.getState()))
+      ? RADIO_RECONNECT_DELAYS[playbackOutage.rounds] ?? RADIO_RECONNECT_DELAYS[3]
+      : BACKGROUND_RETRY_MS;
+    scheduleBackgroundRetry(delay);
   }
 }
 
 async function resumeAfterNetworkReturn() {
+  if (isLiveRadio(currentSong(usePlayerStore.getState())) && isManualOffline()) return;
   const ticket = playbackOutage.networkReturned(recoveryContext(), Date.now());
   if (!ticket) return;
   clearBackgroundRetryTimer();
@@ -3111,6 +3173,13 @@ function onPlaybackError(message: string, wasPlaying: boolean): void {
   const song = st.queue[st.index];
   bump(`player · playback error (${errorTag(message)})`);
   if (!song) return;
+  if (retryableRadioError(message) && reconnectRadio(song, wasPlaying)) return;
+  if (isLiveRadio(song) && (isManualOffline() || !retryableRadioError(message))) {
+    cancelPlaybackRecovery();
+    stopFailedPlayback();
+    useToast.getState().show(tg("Couldn't play the song"));
+    return;
+  }
   if (errorTrackId !== song.id) {
     errorTrackId = song.id;
     errorAttempts = 0;
@@ -3163,7 +3232,7 @@ function onPlaybackError(message: string, wasPlaying: boolean): void {
       failedSource.set(song.id, 'stream');
     }
   }
-  void reloadCurrent(st.positionSec, wasPlaying);
+  void reloadCurrent(isLiveRadio(song) ? 0 : st.positionSec, wasPlaying);
 }
 
 /** Installs the current track again, at the second it had got to. */
@@ -3360,6 +3429,8 @@ function onStatus(status: AudioStatus & { playWhenReady?: boolean }, live = fals
     onPlaybackError(status.error, intendPlay);
     return;
   }
+  const liveStation = currentSong(prev);
+  if (status.didJustFinish && liveStation && reconnectRadio(liveStation, intendPlay)) return;
   releaseLoadedSpeculation(status);
   // Sound: whatever it took, this track is not the failing one any more.
   if (playbackIsRunning(status) && errorTrackId) {
@@ -4099,7 +4170,7 @@ function attachAppState() {
     // Not for a trip to another app and back, though: changing players takes
     // longer than that, and this is a request.
     if (Date.now() - wentAway > 30_000) void adoptNewerServerQueue();
-    if (playbackOutage.leaveBackground()) {
+    if (!isLiveRadio(currentSong(usePlayerStore.getState())) && playbackOutage.leaveBackground()) {
       clearBackgroundRetryTimer();
       stopFailedPlayback();
       useToast.getState().show(tg("Couldn't play the song"));
@@ -4473,7 +4544,14 @@ export function dealPlayerSongs(songs: Song[], lead?: Song, leadIndex?: number):
   if (mode === 'smart' && playHistoryMatchesProfile()) for (const { song, playedAt } of usePlayHistory.getState().entries) recent.set(song.id, playedAt);
   const shuffle = (items: Song[]) => mode === 'smart' ? shuffleByRecentListening(items, recent, recentSkips())
     : mode === 'uniform' ? dealt(items) : weightedShuffle(items, mode, ownedPlayCounts());
-  return shuffleLinkedGroups(songs, currentListeningSource()?.links ?? [], shuffle, lead, leadIndex,
+  const explicitLinks = currentListeningSource()?.links ?? [];
+  const adaptations = !remoteKind() ? scopedPlaybackAdaptations() : undefined;
+  const automaticLinks = adaptations?.followTransitionsOnShuffle
+    ? savedShuffleTransitions(songs, adaptations.transitions,
+      (song) => !song.unavailable && !adaptations.disliked.has(song.id) && transitionMusic(song))
+    : [];
+  // Explicit queue preferences take a conflicting slot before an inferred link.
+  return shuffleLinkedGroups(songs, [...explicitLinks, ...automaticLinks], shuffle, lead, leadIndex,
     mode === 'smart' ? spreadShuffleGroups : undefined);
 }
 
@@ -4677,6 +4755,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
   playQueue: async (songs, startIndex = 0, source, sourceHref, opts) => {
     if (songs.length === 0) return false;
+    if (remoteKind() && songs.some(isOpenListTrack)) {
+      useToast.getState().show(tg('OpenList music plays on this device.'));
+      return false;
+    }
     if (songs.some(cueDeletionBlocked)) { useToast.getState().show(tg('CUE audio is being cleared')); return false; }
     listeningIntent++;
     rememberListeningState(get());
@@ -4971,6 +5053,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
         remotePlay();
         set({ isPlaying: true });
       }
+      return;
+    }
+    if (!get().isPlaying && isOpenListTrack(currentSong(get()))) {
+      if (useAuthStore.getState().auth && isManualOffline()) {
+        useToast.getState().show(tg('Go online to browse or play OpenList music.'));
+        return;
+      }
+      void reloadCurrent(get().positionSec, true);
       return;
     }
     const p = activePlayer();
@@ -5320,7 +5410,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
   toggleShuffle: () => {
     listeningIntent++;
-    const { shuffle, queue, index, originalQueue, source, sourceHref } = get();
+    const { shuffle, queue, index, originalQueue, source, sourceHref, queuedCount } = get();
     const current = queue[index];
     const upnpActive = remoteKind() === 'upnp';
     // Same reasoning as starting a list again (see `forgetHistoryOf`): the
@@ -5332,15 +5422,20 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     if (key) forgetHistoryOf(key);
 
     if (!shuffle) {
+      const canLink = current && !current.url && !current.podcastChannelId && !isAudiobookTrack(current);
+      const followsTransitions = canLink && !remoteKind() && scopedPlaybackAdaptations()?.followTransitionsOnShuffle;
+      const ordered = followsTransitions
+        ? shuffleAfterManualTracks(queue, index, queuedCount, dealPlayerSongs)
+        : currentListeningSource()?.links.length && !upnpActive && canLink
+          ? { queue: dealPlayerSongs(queue, current, index), index: 0 }
+          : shuffleOn(queue, index, upnpActive, dealPlayerSongs);
       // `originalQueue` keeps the marks that shuffling takes off.
       set({
         shuffle: true,
         queueDealt: true,
         originalQueue: queue,
-        ...(currentListeningSource()?.links.length && !upnpActive && current && !current.url && !current.podcastChannelId && !isAudiobookTrack(current)
-          ? { queue: dealPlayerSongs(queue, current, index), index: 0 }
-          : shuffleOn(queue, index, upnpActive, dealPlayerSongs)),
         queuedCount: 0,
+        ...ordered,
       });
     } else if (originalQueue && current) {
       set({
@@ -5537,6 +5632,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       repeat: isRepeatMode(saved.repeat) ? saved.repeat : 'off',
       ...(speedIntentGeneration === speedIntent ? { speed: savedSpeed(saved) } : {}),
     });
+    // Signed provider links are resolved when playback is requested, so a
+    // cold start can display the saved file even when OpenList is unreachable.
+    if (isOpenListTrack(saved.queue[index])) {
+      onRestored?.();
+      return true;
+    }
     const loading = loadIndex(index, false), installation = queueRequestOwner();
     await loading;
     // Same as the server restore above: only if this queue is still the one.

@@ -13,6 +13,19 @@ preserved upstream history.
 Releases before 0.2.1 are only listed on the
 [GitHub releases page](https://github.com/juananzzz/resonus/releases).
 
+## [0.8.11.1-preview.2] - 2026-12-13
+
+Android 测试版 / Android preview · versionCode `212` · ARM64
+
+- 搜歌时显示收录曲目的歌单，点入后定位并高亮歌曲。歌单分组、隐藏和恢复设置按账号保存在本机。
+- Show matching playlists in song searches and highlight the song when the playlist opens. Store playlist groups and visibility per profile on this device.
+- 网络电台断流后限次重连，有广播曲目信息时保存历史并支持 CSV 导出。
+- Retry interrupted live radio streams and export announced tracks to CSV.
+- 音质徽标支持图标、文字与分档配色。可选全屏封面，以及随机时优先使用已保存的转场。
+- Choose audio-quality badge styles, full-screen artwork, and whether shuffle follows saved transitions.
+- 音乐搜索索引支持按专辑刷新。新增 OpenList 音乐源，可连接账号或用游客身份分页浏览、搜索索引和串流播放。
+- Refresh the music search index by album. Connect to OpenList as a guest or with credentials to browse, index, search, and stream files.
+
 ## [0.8.11.1-preview.1] - 2026-12-12
 
 Android 测试版 / Android preview · versionCode `211` · ARM64

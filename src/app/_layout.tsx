@@ -424,6 +424,7 @@ export default function RootLayout() {
                 <Stack.Screen name="(tabs)" />
                 <Stack.Screen name="album/[id]" />
                 <Stack.Screen name="playlist/[id]" />
+                <Stack.Screen name="playlist-organization" />
                 <Stack.Screen name="artist/[id]" />
                 <Stack.Screen name="artist/discography/[id]" />
                 <Stack.Screen name="browse/albums" />
@@ -437,6 +438,8 @@ export default function RootLayout() {
                 <Stack.Screen name="genres" />
                 <Stack.Screen name="genre/[name]" />
                 <Stack.Screen name="radio" />
+                <Stack.Screen name="radio-history" />
+                <Stack.Screen name="openlist" />
                 <Stack.Screen name="artist-radio" />
                 <Stack.Screen name="favorites" />
                 <Stack.Screen name="favorites-add" />

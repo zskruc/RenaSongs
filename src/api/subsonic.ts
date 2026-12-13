@@ -793,6 +793,17 @@ export async function getAlbumList(
   return res.albumList2?.album ?? [];
 }
 
+/** A catalogue walker must distinguish an empty page from an unrecognized response. */
+export async function getCatalogAlbumPage(auth: SubsonicAuth, size: number, offset: number, musicFolderId?: string): Promise<Album[] | null> {
+  const result = await request<{ status?: string; albumList2?: { album?: Album[] } }>(auth, 'getAlbumList2.view', {
+    type: 'alphabeticalByName', size, offset, musicFolderId,
+  });
+  const page = result.albumList2;
+  if (result.status !== 'ok' || !page || typeof page !== 'object' || Array.isArray(page)) return null;
+  if (page.album == null) return [];
+  return Array.isArray(page.album) ? page.album : null;
+}
+
 /** A server library (Navidrome exposes each "library" as a folder). */
 export interface MusicFolder {
   id: string;
@@ -948,6 +959,21 @@ export async function getAlbum(
     { id },
   );
   const { song, ...album } = res.album;
+  return { album, songs: song ?? [] };
+}
+
+/** An explicit missing response is the only error that confirms album removal. */
+export async function getCatalogAlbumDetail(auth: SubsonicAuth, id: string): Promise<{ album: Album; songs: Song[] } | null> {
+  const result = await request<{ status?: string; album?: Album & { song?: Song[] } }>(auth, 'getAlbum.view', { id }, false, true)
+    .catch((error: unknown) => {
+      if (error instanceof SubsonicRequestError && error.code === ERR_NOT_FOUND) return null;
+      throw error;
+    });
+  if (result === null) return null;
+  if (result.status !== 'ok' || result.album?.id !== id || (result.album.song != null && !Array.isArray(result.album.song))) {
+    throw new Error(tg('Unexpected server response'));
+  }
+  const { song, ...album } = result.album;
   return { album, songs: song ?? [] };
 }
 
@@ -1279,12 +1305,13 @@ export async function getSongList(
   count = 50,
   offset = 0,
   musicFolderId?: string,
+  strictCatalogue = false,
 ): Promise<Song[]> {
   // The one order Subsonic does have, and it doesn't paginate: a page of new
   // random songs is what "more" means here. The orders it has no endpoint for
   // are built a layer up, out of the albums it can sort (see `data.ts`).
   if (sort === 'random') return getRandomSongs(auth, count, undefined, musicFolderId);
-  const res = await request<{ searchResult3?: { song?: Song[] } }>(auth, 'search3.view', {
+  const res = await request<{ status?: string; searchResult3?: { song?: Song[] } }>(auth, 'search3.view', {
     query: '',
     songCount: count,
     songOffset: offset,
@@ -1292,6 +1319,12 @@ export async function getSongList(
     artistCount: 0,
     ...(musicFolderId ? { musicFolderId } : {}),
   });
+  if (strictCatalogue) {
+    const page = res.searchResult3;
+    if (res.status !== 'ok' || !page || typeof page !== 'object' || Array.isArray(page) || (page.song != null && !Array.isArray(page.song))) {
+      throw new Error(tg('Unexpected server response'));
+    }
+  }
   return res.searchResult3?.song ?? [];
 }
 

@@ -228,9 +228,10 @@ function RadioBrowserContent({ embedded, actionRef, searchOpen }: BrowserProps) 
         </View>
       )}
 
-      <View style={{ flexDirection: 'row', gap: 12, paddingHorizontal: listPad, marginBottom: 12 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, paddingHorizontal: listPad, marginBottom: 12 }}>
         <GlassPressable onPress={() => router.push('/radio-discover')} style={{ paddingVertical: 10, paddingHorizontal: 14, borderRadius: 18, backgroundColor: colors.surfaceHighlight }}><Text style={{ color: colors.accent }}>{t('Discover radio')}</Text></GlassPressable>
         <GlassPressable onPress={() => setEditForm({ station: null, local: true })} style={{ paddingVertical: 10, paddingHorizontal: 14 }}><Text style={{ color: colors.accent }}>{t('Add local station')}</Text></GlassPressable>
+        <GlassPressable onPress={() => router.push('/radio-history')} style={{ paddingVertical: 10, paddingHorizontal: 14 }}><Text style={{ color: colors.accent }}>{t('Radio track history')}</Text></GlassPressable>
       </View>
       <MediaCollectionFilter kind="radio" value={collection} onChange={setCollection} />
       {(embedded ? boxOpen : showSearch) ? (

@@ -1,6 +1,6 @@
 /** Uses the same source-selection rule as playback; metadata is not a DAC measurement. */
 import type { Song } from '@/api/subsonic';
-import { qualityLabel, transcodeTarget } from '@/lib/audioQuality';
+import { audioQualityDetails, transcodeTarget } from '@/lib/audioQuality';
 import { useAuthStore } from '@/store/auth';
 import { useDownloads } from '@/store/downloads';
 import { localSourceFor } from '@/store/player';
@@ -25,15 +25,16 @@ export function usePlaybackQuality(song: Song) {
   useSettings((s) => s.preferDownloads);
   useAuthStore((s) => s.offline);
   const source = localSourceFor(song);
-  const fromDownload = !!dlUri && !!source;
   // The cache's copy is only the one playing when the player picked it.
-  const fromCache = !fromDownload && !!cached && source === cached.uri;
-  const label = qualityLabel(
+  const fromCache = !!cached && source === cached.uri;
+  // A server item restored offline can already carry the local path.
+  const fromDownload = !!dlUri && source === dlUri;
+  const details = audioQualityDetails(
     song,
     target.bitRate,
-    fromDownload ? dlUri : fromCache ? cached.uri : undefined,
+    fromDownload || fromCache ? source : undefined,
     fromCache ? cached.bitRate : dlBitRate,
     target.format,
   );
-  return { label, source: fromDownload ? 'download' as const : fromCache ? 'cache' as const : song.localUri ? 'local' as const : 'stream' as const };
+  return { ...details, source: fromDownload ? 'download' as const : fromCache ? 'cache' as const : song.localUri ? 'local' as const : 'stream' as const };
 }

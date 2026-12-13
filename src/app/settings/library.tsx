@@ -5,6 +5,7 @@ import Icon from '@/components/Icon';
 import { MenuGlassCardFrame, MenuGlassCardHeader } from '@/components/MenuGlassCard';
 import { useQuery } from '@tanstack/react-query';
 import { Image } from 'expo-image';
+import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Modal, ScrollView, Text, View } from 'react-native';
 
@@ -228,6 +229,9 @@ export default function LibrarySettings() {
           </>
         )}
 
+        <SettingsGroup>
+          <SettingRow icon="cloud-outline" label={t('OpenList music')} chevron onPress={() => router.push('/openlist')} />
+        </SettingsGroup>
         <SettingsGroup title={t('Storage')}>
           <SettingRow icon="trash-outline" label={t('Clear cache')}
             description={t('Clears browsing data, artwork and temporary exports. Your downloads stay on this device.')}

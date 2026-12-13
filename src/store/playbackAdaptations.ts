@@ -20,7 +20,8 @@ let hydrated: { key: string; task: Promise<void> } | undefined;
 let observed = '';
 
 interface DislikedSong { id: string; title: string; artist?: string }
-type Option = 'autoCover' | 'lyricTimingPrompt';
+const DEFAULT_OPTIONS = { autoCover: false, lyricTimingPrompt: false, followTransitionsOnShuffle: false };
+type Option = keyof typeof DEFAULT_OPTIONS;
 type RecordType = 'disliked' | 'transition' | 'option';
 interface PlaybackAdaptations {
   key: string;
@@ -29,6 +30,7 @@ interface PlaybackAdaptations {
   transitions: ReadonlyMap<string, TrackTransition>;
   autoCover: boolean;
   lyricTimingPrompt: boolean;
+  followTransitionsOnShuffle: boolean;
   hydrate(): Promise<void>;
   setDisliked(song: DislikedSong, on: boolean): Promise<void>;
   setTransition(from: Song, to: Song, value?: TrackTransition): Promise<void>;
@@ -48,7 +50,7 @@ async function database(profile: string) {
 }
 
 export const usePlaybackAdaptations = create<PlaybackAdaptations>((set, get) => ({
-  key: '', ready: false, disliked: emptyDislikes, transitions: emptyTransitions, autoCover: false, lyricTimingPrompt: false,
+  key: '', ready: false, disliked: emptyDislikes, transitions: emptyTransitions, ...DEFAULT_OPTIONS,
   hydrate() {
     const scope = customizationScope(), key = scopeKey(scope), owns = captureCustomizationOwner(scope);
     if (get().key === key && get().ready || !owns() || clearing.has(scope.profile)) return Promise.resolve();
@@ -60,11 +62,11 @@ export const usePlaybackAdaptations = create<PlaybackAdaptations>((set, get) => 
       const rows = await db.getAllAsync<{ kind: RecordType; id: string; value: string }>(`SELECT kind,id,value FROM ${table} WHERE source=?`, scope.source);
       if (!owns() || hydrated !== item) return;
       const disliked = new Map<string, DislikedSong>(), transitions = new Map<string, TrackTransition>();
-      const options = { autoCover: false, lyricTimingPrompt: false };
+      const options = { ...DEFAULT_OPTIONS };
       for (const { id, kind, value } of rows) {
         if (kind === 'disliked') disliked.set(id, JSON.parse(value));
         else if (kind === 'transition') transitions.set(id, JSON.parse(value));
-        else if (id === 'autoCover' || id === 'lyricTimingPrompt') options[id] = value === 'true';
+        else if (Object.hasOwn(DEFAULT_OPTIONS, id)) options[id as Option] = value === 'true';
       }
       set({ key, ready: true, disliked, transitions, ...options });
     }).finally(() => { if (hydrated === item) hydrated = undefined; });
@@ -117,7 +119,7 @@ export function initializePlaybackAdaptations(): void {
       observed = key;
       skipTimes.clear();
       hydrated = undefined;
-      usePlaybackAdaptations.setState({ key: '', ready: false, disliked: emptyDislikes, transitions: emptyTransitions, autoCover: false, lyricTimingPrompt: false });
+      usePlaybackAdaptations.setState({ key: '', ready: false, disliked: emptyDislikes, transitions: emptyTransitions, ...DEFAULT_OPTIONS });
     }
     void usePlaybackAdaptations.getState().hydrate().catch(() => {});
   };
@@ -150,7 +152,7 @@ export async function clearPlaybackAdaptationsProfile(profile: string): Promise<
   if (customizationScope().profile === profile) {
     hydrated = undefined;
     skipTimes.clear();
-    usePlaybackAdaptations.setState({ key: '', ready: false, disliked: emptyDislikes, transitions: emptyTransitions, autoCover: false, lyricTimingPrompt: false });
+    usePlaybackAdaptations.setState({ key: '', ready: false, disliked: emptyDislikes, transitions: emptyTransitions, ...DEFAULT_OPTIONS });
   }
   const job = pending.catch(() => {}).then(async () => { const db = await database(profile); await db.runAsync(`DELETE FROM ${table}`); });
   pending = job;

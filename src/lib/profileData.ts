@@ -82,7 +82,7 @@ export async function deleteProfileData(auth: SubsonicAuth): Promise<void> {
 
   // These modules read active-account state; importing them eagerly here would
   // make auth -> profileData -> tools -> auth a startup dependency cycle.
-  const [musicTools, silenceTrim, longAudio, podcasts, customizations, discovery, listeningTools, recovery, musicIndex, pendingMarks, recoveryJournals, pins, personalPlayback] = await Promise.all([
+  const [musicTools, silenceTrim, longAudio, podcasts, customizations, discovery, listeningTools, recovery, musicIndex, pendingMarks, recoveryJournals, pins, personalPlayback, playlistOrganization, openList, radioHistory] = await Promise.all([
     import('./listeningDb'),
     import('@/store/silenceTrim'),
     import('@/store/longAudio'),
@@ -96,6 +96,9 @@ export async function deleteProfileData(auth: SubsonicAuth): Promise<void> {
     import('@/store/playlistRecoveryJournal'),
     import('@/store/pins'),
     import('./personalPlaybackBackup'),
+    import('@/store/playlistOrganization'),
+    import('./openListLibrary'),
+    import('./radioHistory'),
   ]);
   await Promise.all([
     musicTools.clearMusicToolsProfile(rawScope),
@@ -111,6 +114,9 @@ export async function deleteProfileData(auth: SubsonicAuth): Promise<void> {
     recoveryJournals.clearRecoveryJournalsProfile(rawScope),
     pins.clearPinsProfile(rawScope),
     personalPlayback.clearPersonalPlaybackProfile(rawScope, auth),
+    playlistOrganization.clearPlaylistOrganizationProfile(rawScope),
+    openList.clearOpenListProfile(rawScope),
+    radioHistory.clearRadioHistory(rawScope),
   ]);
 
   const [{ clearMetadataProfile }, { clearRecentlyDeletedProfile }, { drainListeningExtrasProfile }, { clearCueProfile }] = await Promise.all([

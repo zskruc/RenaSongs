@@ -41,6 +41,8 @@ interface QueuePlaylist {
   /** Real id already allocated; verify new-list identity before retrying fill. */
   needsInitialVerification?: boolean;
   createdName?: string;
+  /** Previous local ID, kept until the server playlist and device metadata agree. */
+  createdFrom?: string;
   /** Marked for deletion. */
   deleted?: boolean;
   name?: string;
@@ -227,7 +229,7 @@ export const useOfflineQueue = create<QueueState>((set) => {
       const entry = updateEntry(target, (data) => {
         const previous = data.playlists?.[temporary];
         value = { ...(previous ?? fallback), created: false, needsInitialVerification: true,
-          createdName: fallback.name ?? '', ...(!previous ? { deleted: true } : {}) };
+          createdName: fallback.name ?? '', createdFrom: temporary, ...(!previous ? { deleted: true } : {}) };
         const playlists = { ...data.playlists }; delete playlists[temporary]; playlists[real] = value;
         return { ...data, playlists };
       });

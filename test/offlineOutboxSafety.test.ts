@@ -45,6 +45,7 @@ test('created playlist real-ID checkpoint is durable and acknowledgements do not
   const h = harness(); h.q().setPlaylist('tmp_p', { created: true, name: 'List', songIds: ['a'] }); await h.q().flushPersistence();
   const initial = h.q().data.playlists.tmp_p; const expected = await h.q().checkpointPlaylistCreated('tmp_p', 'real', initial);
   assert.equal(h.disk(h.a).playlists.tmp_p, undefined); assert.equal(h.disk(h.a).playlists.real.created, false);
+  assert.equal(h.disk(h.a).playlists.real.createdFrom, 'tmp_p');
   h.q().setPlaylist('real', { name: 'Changed during upload' }); h.q().acknowledgePlaylist('real', expected); await h.q().flushPersistence();
   assert.equal(h.disk(h.a).playlists.real.name, 'Changed during upload');
 });
@@ -61,7 +62,8 @@ function flushHarness() {
       reorderPlaylist: async (_a: unknown, _p: string, value: string[]) => { reorders++; if (failFill) throw new Error('Disconnected'); ids = [...value]; },
       updatePlaylist: async () => {}, setRating: async () => { ratingCalls++; throw new RequestError(70); },
       star: async () => { throw new RequestError(70); } },
-    require: (key: string) => { assert.equal(key, '@/lib/navidromeRepair'); return { repairIfMigrated: async () => { if (repairFailure) throw new Error('Repair unverified'); } }; } };
+    require: (key: string) => { if (key === '@/store/playlistOrganization') return { organizePlaylist: async () => {} };
+      assert.equal(key, '@/lib/navidromeRepair'); return { repairIfMigrated: async () => { if (repairFailure) throw new Error('Repair unverified'); } }; } };
   runInNewContext(ts.transpileModule(functions + '\nexports.flush=flushOutbox', { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, context);
   return { ...h, flush: () => context.exports.flush(h.a, h.api.outboxFileFor(h.a)), counts: () => ({ creates, reorders, ratingCalls }), repairFailure: () => { repairFailure = true; }, allowFill: () => { failFill = false; }, onCreate: (fn: () => Promise<void>) => { afterCreate = fn; } };
 }

@@ -61,8 +61,11 @@ test('actual album, playlist, artist, discover and podcast shelf components sele
   const ShelfContext = React.createContext<any>(undefined), AppleHomeContext = React.createContext(false), card = { id: 'one', name: 'Album', title: 'Title' };
   const rows = Array.from({ length: 12 }, (_, i) => ({ ...card, id: `item-${i}`, episode: { id: `episode-${i}`, title: 'Episode' }, channel: { id: 'show', title: 'Show' } }));
   let query: any, fetches: any[] = [];
+  let hidden = new Set<string>();
+  let loadingOrganization = false;
   const values = { ...React, ShelfContext, AppleHomeContext, spacing, styles: { rowContent: {} }, voltaStyles: {},
     useAuthStore: Object.assign((select: any) => select({ auth: {}, offline: true }), { getState: () => ({ auth: {}, offline: true }) }), useScreenSize: () => ({ width: 400, wide: false }),
+    usePlaylistOrganization: () => ({ hidden, loading: loadingOrganization }),
     useQuery: (options: any) => { query = options; return { data: rows, isLoading: false }; },
     getAlbumList: async (...args: any[]) => { fetches.push(args); return rows; }, getPlaylists: async () => rows, listRecentEpisodes: async () => rows, getArtists: async () => rows,
     FlatList: nativeList, View: 'View', TrackRow: 'TrackRow', songListStyles: { page: {} },
@@ -80,6 +83,20 @@ test('actual album, playlist, artist, discover and podcast shelf components sele
     assert.equal(tree.root.findAllByType(expected as any).length, 7, `${name}: each configured item mounts once across three columns`);
     await act(async () => { tree.unmount(); });
   }
+  let playlistTree!: ReactTestRenderer;
+  const playlistShelf = () => React.createElement(ShelfContext.Provider, { value: { layout: 'grid', rows: 3, size: 'small', limit: 7 } },
+    React.createElement(exports.screens.PlaylistsSection, { title: 'Playlists' }));
+  loadingOrganization = true;
+  await act(async () => { playlistTree = create(playlistShelf()); });
+  assert.equal(playlistTree.root.findAllByType('PlaylistCard' as any).length, 0);
+  assert.equal(playlistTree.root.findAllByType('Skeleton' as any).length, 1);
+  loadingOrganization = false;
+  hidden = new Set(['item-0', 'item-5']);
+  await act(async () => { playlistTree.update(playlistShelf()); });
+  const playlistCards = playlistTree.root.findAllByType('PlaylistCard' as any);
+  assert.deepEqual(playlistCards.map((node) => node.props.playlist.id),
+    ['item-1', 'item-2', 'item-3', 'item-4', 'item-6', 'item-7', 'item-8']);
+  await act(async () => { playlistTree.unmount(); });
   let defaultTree!: ReactTestRenderer;
   await act(async () => { defaultTree = create(React.createElement(exports.screens.AlbumSection, { title: 'Albums', type: 'newest' })); });
   await query.queryFn(); assert.deepEqual(fetches.at(-1), ['newest', undefined]);

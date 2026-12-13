@@ -1698,6 +1698,12 @@ async function flushOutbox(auth: Subsonic.SubsonicAuth, file: string): Promise<v
         }
         if (edit.songIds) { await Subsonic.reorderPlaylist(auth, id, edit.songIds); check(); }
       }
+      if (expected.createdFrom && !expected.deleted) {
+        const { organizePlaylist } = await import('@/store/playlistOrganization');
+        check();
+        await organizePlaylist(profileScopeId(), { type: 'remapPlaylist', from: expected.createdFrom, to: activeId });
+        check();
+      }
       q.acknowledgePlaylist(activeId, expected);
     } catch {
       // Leave the exact current intention queued. A real id is persisted before
@@ -2259,6 +2265,74 @@ function playlistEditContext() {
 }
 let playlistEditQueue: import('@/lib/playlistMembership').PlaylistEditQueue | undefined;
 
+/** Search can read saved memberships without starting a request for every playlist. */
+export async function cachedPlaylistTracklists(lists: readonly Subsonic.Playlist[]) {
+  const context = playlistEditContext();
+  if (context.offline && !context.owner) {
+    const stored = await Local.playlistTracklists();
+    context.check();
+    return stored;
+  }
+  await loadMirror();
+  context.check();
+  const mirror = useLibraryMirror.getState();
+  const [stored, versions] = await Promise.all([mirror.playlistSongIds(), mirror.playlistVersions()]);
+  context.check();
+  const edits = context.offline ? useOfflineQueue.getState().data.playlists ?? {} : {};
+  const result = new Map<string, string[]>();
+  for (const playlist of lists) {
+    const edit = edits[playlist.id];
+    if (edit?.deleted) continue;
+    if (edit?.songIds) {
+      result.set(playlist.id, edit.songIds);
+    } else {
+      const detail = queryClient.getQueryData<Awaited<ReturnType<typeof getPlaylist>>>(['playlist', playlist.id]);
+      const matchesVersion = (version?: string) => context.offline || !playlist.changed || playlist.changed === version;
+      if (detail?.playlist.id === playlist.id && matchesVersion(detail.playlist.changed)) {
+        result.set(playlist.id, detail.songs.map((song) => song.id));
+      } else if (stored.has(playlist.id) && matchesVersion(versions[playlist.id])) {
+        result.set(playlist.id, stored.get(playlist.id)!);
+      }
+    }
+  }
+  return result;
+}
+
+async function readPlaylistMembershipTracks(owner: Subsonic.SubsonicAuth, id: string, current: () => boolean) {
+  if (!current()) return undefined;
+  const result = await Subsonic.getPlaylist(owner, id);
+  if (!current() || result.playlist.id !== id) return undefined;
+  useLibraryMirror.getState().savePlaylistDetail(id, result.playlist, result.songs);
+  return result.songs.map((song) => song.id);
+}
+
+/** Warm only the missing tracklists, in two request slots, independent of the text being typed. */
+export async function warmPlaylistTracklists(
+  lists: readonly Subsonic.Playlist[], profile: string, signal: AbortSignal,
+  report: (batch: ReadonlyMap<string, string[]>) => void,
+) {
+  const context = playlistEditContext();
+  const owner = context.owner;
+  if (!owner || context.offline || context.profile !== profile) return;
+  const { playbackLoadGate } = await import('@/lib/playbackLoadGate');
+  const current = () => context.current() && !signal.aborted;
+  for (let index = 0; index < lists.length && current(); index += 2) {
+    const batch = new Map<string, string[]>();
+    let unreachable = false;
+    await Promise.all(lists.slice(index, index + 2).map(async (playlist) => {
+      try {
+        const ids = await withSpeculativeSlot(current, () => readPlaylistMembershipTracks(owner, playlist.id, current),
+          undefined, playbackLoadGate);
+        if (ids) batch.set(playlist.id, ids);
+      } catch (error) {
+        if (error instanceof Subsonic.SubsonicRequestError && error.network) unreachable = true;
+      }
+    }));
+    if (current() && batch.size) report(batch);
+    if (unreachable) break;
+  }
+}
+
 /** Cached marks are only a preview; every edit reads a fresh, unfiltered tracklist. */
 export async function playlistMembership(
   lists: Subsonic.Playlist[], songIds: string[],
@@ -2296,11 +2370,8 @@ export async function playlistMembership(
     await Promise.all(stale.slice(index, index + 3).map(async (playlist) => {
       if (!current()) return;
       try {
-        const result = await Subsonic.getPlaylist(context.owner!, playlist.id);
-        if (!current()) return;
-        if (result.playlist.id !== playlist.id) return;
-        mirror.savePlaylistDetail(playlist.id, result.playlist, result.songs);
-        publish(playlist.id, result.songs.map((song) => song.id));
+        const ids = await readPlaylistMembershipTracks(context.owner!, playlist.id, current);
+        if (ids) publish(playlist.id, ids);
       } catch { publish(playlist.id, stored.get(playlist.id) ?? []); }
     }));
   }

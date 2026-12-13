@@ -21,6 +21,7 @@ import { AmllPlayerBackground } from '@/components/AmllPlayerBackground';
 import { AmllSlider } from '@/components/AmllSlider';
 import { AudioQualityBadge } from '@/components/AudioQualityBadge';
 import { Cover } from '@/components/Cover';
+import { FullScreenPlayerArtwork } from '@/components/FullScreenPlayerArtwork';
 import { AmllPlayerControls, AmllPlayerBottomActions, AmllPlayerFavoriteButton, AmllPlayerMoreButton } from '@/components/AmllPlayerControls';
 import { SyncedLyricsView } from '@/components/LyricsCard';
 import { MarqueeText } from '@/components/MarqueeText';
@@ -78,6 +79,7 @@ export function AmllPlayerScreen() {
   const showQuality = useSettings((state) => state.showAudioQuality);
   const showVolume = useSettings((state) => state.showSystemVolume);
   const fitCover = useSettings((state) => state.fitCoverArt);
+  const fullScreenArtwork = useSettings((state) => state.fullScreenArtwork);
   const marquee = useSettings((state) => state.marqueeTitles);
   const upnpConnected = useUpnp((state) => state.connected);
   const upnpDevice = useUpnp((state) => state.connected
@@ -95,6 +97,7 @@ export function AmllPlayerScreen() {
   const [showLyrics, setShowLyrics] = useState(false);
   const [lyricsMounted, setLyricsMounted] = useState(false);
   const [outputOpen, setOutputOpen] = useState(false);
+  const [paintedArtwork, setPaintedArtwork] = useState<string>();
   const openQuality = useRef<() => void>(() => {});
   const openSpeed = useRef<() => void>(() => {});
   const columnScroll = useRef<ScrollView>(null);
@@ -140,6 +143,11 @@ export function AmllPlayerScreen() {
   const interactive = active && !transition.closing && transition.entryReady;
   const decorativeActive = interactive && !menuActive;
   const cover = song ? songCoverUrl(song, COVER.card) : undefined;
+  const fullCover = fullScreenArtwork && song ? songCoverUrl(song, COVER.full) : undefined;
+  const artFillsScreen = !!fullCover && paintedArtwork === fullCover;
+  const onArtworkPaint = useCallback((uri: string, visible: boolean) => {
+    setPaintedArtwork((shown) => visible ? uri : shown === uri ? undefined : shown);
+  }, []);
   const coverTint = useCoverTint(cover);
   // Read the current artwork directly: a background crossfade must never hold
   // the progress or volume color one song behind.
@@ -210,6 +218,7 @@ export function AmllPlayerScreen() {
     left: horizontal ? interpolate(lyricProgress.value, [0, 1], [layout.centeredColumnLeft, 0]) : 0,
   }));
   const compactMetaStyle = useAnimatedStyle(() => ({ opacity: lyricProgress.value }));
+  const squareArtStyle = useAnimatedStyle(() => ({ opacity: artFillsScreen ? lyricProgress.value : 1 }));
   const bigMetaStyle = useAnimatedStyle(() => ({ opacity: horizontal ? 1 : 1 - lyricProgress.value }));
   const lyricsStyle = useAnimatedStyle(() => ({
     opacity: lyricProgress.value,
@@ -325,7 +334,7 @@ export function AmllPlayerScreen() {
                 <Animated.View ref={artworkFrameRef} collapsable={false} pointerEvents="box-none" onLayout={transition.onArtworkLayout}
                   style={{ position: 'absolute', left: layout.coverFrame.x, top: layout.coverFrame.y,
                     width: layout.coverFrame.size, height: layout.coverFrame.size }} />
-                <Animated.View style={[styles.cover, coverStyle, transition.artworkStyle]}>
+                <Animated.View style={[styles.cover, coverStyle, transition.artworkStyle, (!artFillsScreen || showLyrics) && styles.coverFrame]}>
                   <Pressable accessibilityRole="button" accessibilityLabel={showLyrics ? t('Show cover') : t('Lyrics')}
                     accessibilityActions={[{ name: 'dismiss', label: t('Close') }]}
                     onAccessibilityAction={(event) => {
@@ -333,9 +342,12 @@ export function AmllPlayerScreen() {
                     }}
                     onAccessibilityEscape={closeAccessiblePlayer}
                     onPress={switchLyrics} onLongPress={showMenu} style={styles.coverPressable}>
-                    <Cover uri={cover} size={layout.largeCover.size} transition={0}
-                      contentFit={fitCover ? 'contain' : 'cover'} autoplay={decorativeActive && playing} preferStatic={false}
-                      style={{ width: '100%', height: '100%', borderRadius: 0 }} />
+                    <Animated.View style={[StyleSheet.absoluteFill, squareArtStyle]}>
+                      <Cover uri={cover} size={layout.largeCover.size} transition={0}
+                        contentFit={fitCover ? 'contain' : 'cover'} autoplay={decorativeActive && playing && !artFillsScreen}
+                        preferStatic={artFillsScreen}
+                        style={{ width: '100%', height: '100%', borderRadius: 0 }} />
+                    </Animated.View>
                     <PlayerAudioSpectrum active={decorativeActive && !showLyrics} />
                   </Pressable>
                 </Animated.View>
@@ -375,7 +387,7 @@ export function AmllPlayerScreen() {
                     progress={<SeekBar duration={durationSec || song?.duration || 0} active={controlsActive} tint={trackTint}
                       textTint={SECONDARY} mutedTrackTint={TRACK} sliderComponent={AmllSlider}
                       centerAccessory={showQuality && song
-                        ? <AudioQualityBadge song={song} compact onPress={() => openQuality.current()} color={SECONDARY} /> : undefined}
+                        ? <AudioQualityBadge song={song} compact dark onPress={() => openQuality.current()} color={SECONDARY} /> : undefined}
                       style={{ height: layout.seekHeight }} />}
                     volume={showVolume ? <PlayerSystemVolume tint={INK} trackTint={trackTint} active={controlsActive}
                       mutedTrackTint={TRACK} sliderComponent={AmllSlider} showLabel={false}
@@ -393,13 +405,18 @@ export function AmllPlayerScreen() {
       </GestureDetector>
   );
 
+  const standardBackground = <AmllPlayerBackground uri={cover} active={interactive && playing && !fullCover} />;
+  const artworkBackground = fullCover ? <>
+    {!artFillsScreen ? standardBackground : null}
+    <FullScreenPlayerArtwork uri={fullCover} lyrics={showLyrics} onPaint={onArtworkPaint} />
+  </> : standardBackground;
   return (
     <Animated.View style={[styles.screen, transition.rootStyle]}>
       {focused ? <><StatusBar style="light" /><NavigationBar style="light" /></> : null}
       {isNativePlayerSurfaceClipAvailable ? <PlayerSurfaceClipView style={StyleSheet.absoluteFill}
         onClipHostReady={transition.onClipHostReady}>
-        <AmllPlayerBackground uri={cover} active={interactive && playing} />
-      </PlayerSurfaceClipView> : <AmllPlayerBackground uri={cover} active={interactive && playing} />}
+        {artworkBackground}
+      </PlayerSurfaceClipView> : artworkBackground}
       {isNativePlayerSurfaceClipAvailable ? <PlayerSurfaceClipView interactive style={StyleSheet.absoluteFill}
         onClipHostReady={transition.onContentClipHostReady}>{playerContent}</PlayerSurfaceClipView> : playerContent}
       <OutputSheet visible={outputOpen && focused} onClose={() => setOutputOpen(false)} />
@@ -413,8 +430,8 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: 'transparent' },
   safe: { flex: 1 },
   column: { position: 'absolute', top: 0 },
-  cover: { position: 'absolute', top: 0, left: 0, transformOrigin: 'top left', overflow: 'hidden', backgroundColor: 'rgba(255,255,255,0.06)',
-    boxShadow: '0px 12px 24px rgba(0,0,0,0.22)' },
+  cover: { position: 'absolute', top: 0, left: 0, transformOrigin: 'top left', overflow: 'hidden' },
+  coverFrame: { backgroundColor: 'rgba(255,255,255,0.06)', boxShadow: '0px 12px 24px rgba(0,0,0,0.22)' },
   coverPressable: { flex: 1 },
   metadata: { position: 'absolute', justifyContent: 'center' },
   metadataRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },

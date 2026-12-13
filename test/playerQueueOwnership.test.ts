@@ -9,7 +9,7 @@ import ts from 'typescript';
 // boundaries, so a delayed account A response can be delivered after B opens.
 const source = readFileSync(new URL('../src/store/player.ts', import.meta.url), 'utf8');
 const ast = ts.createSourceFile('player.ts', source, ts.ScriptTarget.Latest, true);
-const names = new Set(['queueRequestOwner', 'ownsQueueRequest', 'safeKey', 'queueStorageKey', 'savedSpeed',
+const names = new Set(['queueRequestOwner', 'ownsQueueRequest', 'safeKey', 'queueStorageKey', 'savedSpeed', 'isOpenListTrack',
   'jukeboxUpcoming', 'syncJukeboxUpcoming', 'serverQueueIsSomeoneElses', 'markWeOwnServerQueue', 'markPlayedHere', 'clearPlayedHere', 'syncQueueNow', 'adoptNewerServerQueue']);
 const variables = new Set(['loadToken', 'resumeSeekGeneration', 'speedIntentGeneration', 'lastOwnerCheck', 'OWNER_CHECK_TTL',
   'playedHere', 'playedSavedQueueId', 'installingSavedQueueId', 'localSavedAt', 'lastAdoptCheck']);

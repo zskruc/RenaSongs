@@ -3,6 +3,17 @@ export const BACKGROUND_RETRY_FIRST_MS = 15_000;
 export const BACKGROUND_RETRY_MS = 60_000;
 export const BACKGROUND_RETRY_ROUNDS = 30;
 export const NETWORK_RESUME_WINDOW_MS = 15 * 60 * 1000;
+export const RADIO_RECONNECT_DELAYS = [4_000, 10_000, 20_000, 40_000] as const;
+
+/** The decoder may report either an I/O error or a live stream ending early. */
+export function isLiveRadio(song: { url?: string; vod?: boolean; cueSourceId?: string } | null | undefined): boolean {
+  return !!song?.url && !song.vod && !song.cueSourceId && /^https?:\/\//i.test(song.url);
+}
+
+export function retryableRadioError(message: string): boolean {
+  if (/parsing|unsupported|malformed|cleartext|certificate|file_not_found|\b(?:400|401|403|404|410)\b/i.test(message)) return false;
+  return /network|socket|timeout|timed out|connection|\bio[ _-]|error_code_io_|http|unexpected end|source error|unable to connect/i.test(message);
+}
 
 interface RecoveryContext {
   songId: string | null;
@@ -32,18 +43,19 @@ export function playbackIsRunning(status: PlaybackStatus): boolean {
 /** No native objects or timers: a canceled attempt can never regain ownership. */
 export class PlaybackOutage {
   private generation = 0;
-  private failure: { songId: string; positionSec: number; at: number; rounds: number } | null = null;
+  private failure: { songId: string; positionSec: number; at: number; rounds: number; maxRounds: number } | null = null;
   waiting = false;
   private recovering = false;
 
   get pending(): boolean {
     return !!this.failure;
   }
+  get rounds(): number { return this.failure?.rounds ?? 0; }
 
-  remember(songId: string, positionSec: number, now: number, background: boolean): boolean {
+  remember(songId: string, positionSec: number, now: number, background: boolean, maxRounds = BACKGROUND_RETRY_ROUNDS): boolean {
     if (this.failure?.songId !== songId) {
       this.generation++;
-      this.failure = { songId, positionSec, at: now, rounds: 0 };
+      this.failure = { songId, positionSec, at: now, rounds: 0, maxRounds };
     }
     const started = background && !this.waiting;
     this.waiting ||= background;
@@ -97,7 +109,7 @@ export class PlaybackOutage {
       this.cancel();
       return null;
     }
-    if (++this.failure.rounds > BACKGROUND_RETRY_ROUNDS) {
+    if (++this.failure.rounds > this.failure.maxRounds) {
       this.leaveBackground();
       return null;
     }

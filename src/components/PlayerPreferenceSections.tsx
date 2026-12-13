@@ -4,6 +4,8 @@ import { Platform } from 'react-native';
 import { usePlayerGlass } from '@/store/playerGlass';
 import { type PlayerGlassRecipe } from '@/theme/playerGlassRecipes';
 import { useToast } from '@/store/toast';
+import { AudioQualityBadgePreview } from '@/components/AudioQualityBadge';
+import type { AudioQualityBadgeStyle } from '@/lib/audioQuality';
 
 import { canBlurBars } from '@/components/BarBlur';
 import {
@@ -73,6 +75,10 @@ export function PlayerPreferenceSections({ section = 'all' }: { section?: 'all' 
   const canRate = hasAccount && serverType !== 'jellyfin';
   const showAudioQuality = useSettings((s) => s.showAudioQuality);
   const setShowAudioQuality = useSettings((s) => s.setShowAudioQuality);
+  const qualityStyle = useSettings((s) => s.audioQualityBadgeStyle);
+  const setQualityStyle = useSettings((s) => s.setAudioQualityBadgeStyle);
+  const qualityColors = useSettings((s) => s.audioQualityBadgeColors);
+  const setQualityColors = useSettings((s) => s.setAudioQualityBadgeColors);
   const showRating = useSettings((s) => s.showRating);
   const setShowRating = useSettings((s) => s.setShowRating);
   const showAlbumInfo = useSettings((s) => s.showAlbumInfo);
@@ -83,6 +89,8 @@ export function PlayerPreferenceSections({ section = 'all' }: { section?: 'all' 
   const setShowPlayedInQueue = useSettings((s) => s.setShowPlayedInQueue);
   const playerBackground = useSettings((s) => s.playerBackground);
   const setPlayerBackground = useSettings((s) => s.setPlayerBackground);
+  const fullScreenArtwork = useSettings((s) => s.fullScreenArtwork);
+  const setFullScreenArtwork = useSettings((s) => s.setFullScreenArtwork);
   const fitCoverArt = useSettings((s) => s.fitCoverArt);
   const setFitCoverArt = useSettings((s) => s.setFitCoverArt);
   const animatedCoverBackground = useSettings((s) => s.animatedCoverBackground);
@@ -129,6 +137,8 @@ export function PlayerPreferenceSections({ section = 'all' }: { section?: 'all' 
             value={playerBackground} onChange={setPlayerBackground}
           />
           <SwitchList options={[
+            { label: t('Full-screen artwork'), description: t('Fill the player with cover art and shade the controls for readability.'),
+              value: fullScreenArtwork, onChange: setFullScreenArtwork },
             { label: t('Artwork palette in full player'), value: playerArtworkPalette, onChange: setPlayerArtworkPalette },
             ...(Platform.OS === 'android' ? [{ label: t('Live audio spectrum'),
               description: t('Show frequency bars on the cover while the player is visible.'),
@@ -252,6 +262,15 @@ export function PlayerPreferenceSections({ section = 'all' }: { section?: 'all' 
                 ]),
           ]}
         />
+        {showAudioQuality ? <>
+          <SelectList<AudioQualityBadgeStyle> label={t('Quality badge style')} options={[
+            { value: 'text', label: t('Text only') },
+            { value: 'icon', label: t('Icon only') },
+            { value: 'iconAndText', label: t('Icon and text') },
+          ]} value={qualityStyle} onChange={setQualityStyle} />
+          <SwitchList options={[{ label: t('Color badges by quality'), value: qualityColors, onChange: setQualityColors }]} />
+          <AudioQualityBadgePreview />
+        </> : null}
         </SettingsGroup>
       )}
 

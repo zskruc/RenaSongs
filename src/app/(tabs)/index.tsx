@@ -48,6 +48,7 @@ import { FavoritesArt } from '@/components/FavoritesArt';
 import { Message } from '@/components/Message';
 import { OfflineIndicator } from '@/components/OfflineIndicator';
 import { PlaylistCard } from '@/components/PlaylistCard';
+import { usePlaylistOrganization } from '@/store/playlistOrganization';
 import { PodcastEpisodeCard } from '@/components/PodcastEpisodeCard';
 import { NextPodcastEpisodeShelf } from '@/components/podcast/NextPodcastEpisodeShelf';
 import { TrackRow } from '@/components/TrackRow';
@@ -212,6 +213,7 @@ function QuickGrid() {
   const withFavorites = useSettings((s) => s.quickGridFavorites);
   const withAlbums = useSettings((s) => s.quickGridAlbums);
   const withPlaylists = useSettings((s) => s.quickGridPlaylists);
+  const { hidden, loading: loadingOrganization } = usePlaylistOrganization();
   const size = useSettings((s) => s.quickGridSize);
   const { data: playlists } = useQuery({
     queryKey: ['playlists'],
@@ -234,8 +236,8 @@ function QuickGrid() {
   const dynamicCount = Math.max(0, size - (withFavorites ? 1 : 0));
   const tiles = useMemo(() => {
     type Item = { key: string; href: string; name: string; cover?: string; subtitle?: string; ts: number };
-    const pl: Item[] = withPlaylists
-      ? (playlists ?? []).map((p) => {
+    const pl: Item[] = withPlaylists && !loadingOrganization
+      ? (playlists ?? []).filter((p) => !hidden.has(p.id)).map((p) => {
           const href = `/playlist/${p.id}`;
           return {
             key: href,
@@ -275,14 +277,14 @@ function QuickGrid() {
         const [, kind, id] = href.split('/');
         const name = names[href];
         if (!name || !id) return null;
-        if (kind === 'album' ? !withAlbums : kind === 'playlist' ? !withPlaylists : true) {
+        if (kind === 'album' ? !withAlbums : kind === 'playlist' ? !withPlaylists || loadingOrganization || hidden.has(id) : true) {
           return null;
         }
         return { key: href, href, name, cover: coverArtUrl(id, COVER.thumb), ts };
       })
       .filter((it): it is Item => it !== null);
     return [...al, ...pl, ...played].sort((x, y) => y.ts - x.ts).slice(0, dynamicCount);
-  }, [playlists, albums, times, names, withPlaylists, withAlbums, dynamicCount]);
+  }, [playlists, albums, times, names, withPlaylists, withAlbums, dynamicCount, hidden, loadingOrganization]);
 
   // Without active sources there's nothing to show (the master toggle still
   // decides if the block mounts; this covers "all off" from here).
@@ -582,15 +584,17 @@ function PlaylistsSection({ title }: { title: string }) {
   const canFetch = useAuthStore((s) => !!s.auth || s.offline);
   const card = useShelfCard();
   const preference = useContext(ShelfContext);
+  const { hidden, loading: loadingOrganization } = usePlaylistOrganization();
   const { data: sourceData, isLoading } = useQuery({
     queryKey: ['playlists'],
     queryFn: () => getPlaylists(),
     enabled: canFetch,
   });
-  const data = useShelfItems(sourceData);
+  const visible = useMemo(() => sourceData?.filter((item) => !hidden.has(item.id)), [sourceData, hidden]);
+  const data = useShelfItems(visible);
   const rows = useShelfRows();
 
-  if (isLoading) {
+  if (isLoading || loadingOrganization) {
     return (
       <HomeShelf>
         <HomeShelfTitle>{title}</HomeShelfTitle>

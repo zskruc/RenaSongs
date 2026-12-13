@@ -13,6 +13,10 @@ class AmllBackgroundModule : Module() {
     OnActivityEntersForeground { ArtworkBackgroundViews.setForeground(true) }
     OnActivityEntersBackground { ArtworkBackgroundViews.setForeground(false) }
     OnDestroy { ArtworkBackgroundViews.setForeground(false) }
+    AsyncFunction("readPlayerArtworkFocus") Coroutine { localUri: String ->
+      val context = appContext.reactContext?.applicationContext ?: return@Coroutine null
+      withContext(Dispatchers.Default) { PlayerArtworkFocus.read(context, localUri) }
+    }
     AsyncFunction("prepareArtistArtwork") Coroutine { localUri: String, heroAspectRatio: Double, extensionRatio: Double ->
       val context = appContext.reactContext?.applicationContext ?: return@Coroutine null
       withContext(Dispatchers.Default) {

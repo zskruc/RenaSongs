@@ -10,6 +10,7 @@ import { unshuffleQueue } from '../src/lib/unshuffleQueue';
 import { weightedShuffle, type ShuffleMode } from '../src/lib/weightedShuffle';
 import type { Song } from '../src/api/subsonic';
 import { sessionSpace, shuffleLinkedGroups } from '../src/lib/listeningTools';
+import { savedShuffleTransitions, shuffleAfterManualTracks, trackTransitionKey, type TrackTransition } from '../src/lib/trackTransition';
 
 const source = readFileSync(new URL('../src/store/player.ts', import.meta.url), 'utf8');
 const ast = ts.createSourceFile('player.ts', source, ts.ScriptTarget.Latest, true);
@@ -23,7 +24,7 @@ visit(ast);
 const code = ts.transpileModule(`${deal}\nexports.deal=dealPlayerSongs;exports.play=${actions.playQueue};exports.toggle=${actions.toggleShuffle};`, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
 }).outputText;
-function harness(mode: ShuffleMode, disliked = new Set<string>()) {
+function harness(mode: ShuffleMode, disliked = new Set<string>(), transitions?: ReadonlyMap<string, TrackTransition>) {
   const state: any = { queue: [], index: 0, shuffle: false, originalQueue: null, source: null, sourceHref: null, queuedCount: 0 };
   const policies: ShuffleMode[] = [], local = { one: 100 };
   const noop = () => {};
@@ -37,6 +38,8 @@ function harness(mode: ShuffleMode, disliked = new Set<string>()) {
     getShuffleMode: () => mode, ownedPlayCounts: () => local, isAudiobookTrack: (song: Song | null) => song?.genre === 'audiobook',
     rememberListeningState: noop, currentListeningSource: () => undefined, sessionSpace, currentSong: (value: any) => value.queue[value.index] ?? null, shuffleLinkedGroups,
     dealt, shuffleOn, unshuffleQueue, isDislikedSong: (song: Song) => disliked.has(song.id),
+    scopedPlaybackAdaptations: () => transitions ? { followTransitionsOnShuffle: true, transitions, disliked } : undefined,
+    savedShuffleTransitions, shuffleAfterManualTracks, transitionMusic: (song: Song) => !!song.localUri,
     useToast: { getState: () => ({ show: noop }) }, tg: (value: string) => value,
     weightedShuffle: (songs: Song[], policy: ShuffleMode, counts: object) => { assert.equal(counts, local); policies.push(policy); return weightedShuffle(songs, policy, counts, () => .5); },
     remoteKind: () => null, contextKey: () => null, forgetHistoryOf: noop, pushHistory: noop, attachAppState: noop,
@@ -80,4 +83,36 @@ test('list shuffle skips a disliked choice while an explicit song tap still star
   const all = harness('rareSongs', new Set(['one', 'two']));
   assert.equal(await all.api.play(songs, 0, undefined, undefined, { shuffled: true }), false);
   assert.equal(all.state.queue.length, 0);
+});
+
+test('shuffle follows eligible saved fades and keeps manually queued tracks at the head', async () => {
+  const [a, b, c, d, e] = Array.from({ length: 5 }, (_, index): Song => ({
+    id: String(index), title: `Track ${index}`, localUri: `file:///track-${index}.flac`, duration: 90,
+  }));
+  const fade = { outgoingSec: 85, incomingSec: 2, fadeSec: 4 };
+  const transitions = new Map([
+    [trackTransitionKey(a.id, b.id), fade],
+    [trackTransitionKey(d.id, e.id), fade],
+  ]);
+  const h = harness('uniform', new Set(), transitions);
+  h.state.shuffle = true;
+  await h.api.play([c, a, d, b, e], 1);
+  assert.equal(h.state.queue[0], a);
+  assert.equal(h.state.queue[1], b);
+  assert.equal(h.state.queue.indexOf(e), h.state.queue.indexOf(d) + 1);
+
+  h.state.shuffle = false;
+  h.state.queue = [c, a, { ...d, queued: true }, b, e];
+  h.state.index = 1;
+  h.state.queuedCount = 1;
+  h.api.toggle();
+  assert.equal(h.state.queue[0], a);
+  assert.equal(h.state.queue[1].id, d.id);
+  assert.equal(h.state.queue[2], e);
+  assert.equal(h.state.queuedCount, 1);
+  assert.equal(h.state.queue.length, 5);
+
+  const absent = trackTransitionKey(a.id, 'other-source');
+  assert.deepEqual(savedShuffleTransitions([a, b], new Map([[absent, fade], [trackTransitionKey(a.id, b.id), fade]]),
+    (song) => song.id !== b.id), []);
 });

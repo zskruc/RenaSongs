@@ -1841,6 +1841,22 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "anchor": "Scan now"
   },
   {
+    "id": "/settings/library#OpenList music",
+    "route": "/settings/library",
+    "title": "OpenList music",
+    "chinese": "OpenList 音乐",
+    "section": "Library",
+    "breadcrumbs": [
+      "Library & metadata",
+      "Library"
+    ],
+    "aliases": [
+      "曲库与元数据",
+      "资料库"
+    ],
+    "anchor": "OpenList music"
+  },
+  {
     "id": "/settings/library#Clear cache",
     "route": "/settings/library",
     "title": "Clear cache",
@@ -3389,6 +3405,22 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "anchor": "Last indexed"
   },
   {
+    "id": "/settings/music-search#Rebuild full music index",
+    "route": "/settings/music-search",
+    "title": "Rebuild full music index",
+    "chinese": "完整重建音乐索引",
+    "section": "Music search index",
+    "breadcrumbs": [
+      "Library & metadata",
+      "Music search index"
+    ],
+    "aliases": [
+      "曲库与元数据",
+      "音乐搜索索引"
+    ],
+    "anchor": "Rebuild full music index"
+  },
+  {
     "id": "/settings/music-tools",
     "route": "/settings/music-tools",
     "title": "Library & metadata",
@@ -4229,6 +4261,20 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "anchor": "Player background"
   },
   {
+    "id": "/settings/player#Full-screen artwork",
+    "route": "/settings/player",
+    "title": "Full-screen artwork",
+    "chinese": "全屏封面",
+    "section": "Player & lyrics",
+    "breadcrumbs": [
+      "Player & lyrics"
+    ],
+    "aliases": [
+      "播放器与歌词"
+    ],
+    "anchor": "Full-screen artwork"
+  },
+  {
     "id": "/settings/player#Artwork palette in full player",
     "route": "/settings/player",
     "title": "Artwork palette in full player",
@@ -4467,6 +4513,40 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "播放器与歌词"
     ],
     "anchor": "Show artist card"
+  },
+  {
+    "id": "/settings/player#Quality badge style",
+    "route": "/settings/player",
+    "title": "Quality badge style",
+    "chinese": "音质徽标样式",
+    "section": "Player & lyrics",
+    "breadcrumbs": [
+      "Player & lyrics"
+    ],
+    "aliases": [
+      "播放器与歌词",
+      "Text only",
+      "仅文字",
+      "Icon only",
+      "仅图标",
+      "Icon and text",
+      "图标和文字"
+    ],
+    "anchor": "Quality badge style"
+  },
+  {
+    "id": "/settings/player#Color badges by quality",
+    "route": "/settings/player",
+    "title": "Color badges by quality",
+    "chinese": "按音质等级着色",
+    "section": "Player & lyrics",
+    "breadcrumbs": [
+      "Player & lyrics"
+    ],
+    "aliases": [
+      "播放器与歌词"
+    ],
+    "anchor": "Color badges by quality"
   },
   {
     "id": "/settings/player#Show previous tracks",
@@ -5243,6 +5323,22 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "/settings/playback#Shuffle preference",
       "/settings/player#Shuffle preference"
     ]
+  },
+  {
+    "id": "/settings/shuffle#Follow saved transitions",
+    "route": "/settings/shuffle",
+    "title": "Follow saved transitions",
+    "chinese": "沿用已保存的转场",
+    "section": "Shuffle preferences",
+    "breadcrumbs": [
+      "Playback & sound",
+      "Shuffle preferences"
+    ],
+    "aliases": [
+      "播放与声音",
+      "随机播放偏好"
+    ],
+    "anchor": "Follow saved transitions"
   },
   {
     "id": "/settings/shuffle#Could not save shuffle preferences. Retry reading saved settings.",

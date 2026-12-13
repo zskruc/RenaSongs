@@ -459,6 +459,7 @@ function servedByPhone(song: Song): boolean {
  * queue was a Sonos that played none of it.
  */
 function buildUpnpTrackUrl(song: Song): string | undefined {
+  if (song.url?.startsWith('openlist:')) return undefined;
   if (song.url) return song.url;
   return serverStreamUrl(song) ?? localFileUrl(song.localUri);
 }

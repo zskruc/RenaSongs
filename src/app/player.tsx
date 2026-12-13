@@ -35,6 +35,7 @@ import { ArtistPlayerCard } from '@/components/ArtistPlayerCard';
 import { useRouteImageLease } from '@/components/RouteImageResources';
 import { AudioQualityBadge } from '@/components/AudioQualityBadge';
 import { AmllPlayerScreen } from '@/components/AmllPlayerScreen';
+import { FullScreenPlayerArtwork } from '@/components/FullScreenPlayerArtwork';
 import { PlayerAudioQualitySheet } from '@/components/PlayerAudioQualitySheet';
 import { PlayerOutputDevice } from '@/components/PlayerOutputDevice';
 import { PlayerSystemVolume } from '@/components/PlayerSystemVolume';
@@ -403,6 +404,13 @@ function ResonusPlayerScreen() {
   const coverOf = (s?: Song | null) =>
     s ? songCoverUrl(s, COVER.card) : undefined;
   const cover = coverOf(song);
+  const fullScreenArtwork = useSettings((s) => s.fullScreenArtwork);
+  const fullCover = fullScreenArtwork && song ? songCoverUrl(song, COVER.full) : undefined;
+  const [paintedArtwork, setPaintedArtwork] = useState<string>();
+  const artFillsScreen = !!fullCover && paintedArtwork === fullCover;
+  const onArtworkPaint = useCallback((uri: string, visible: boolean) => {
+    setPaintedArtwork((shown) => visible ? uri : shown === uri ? undefined : shown);
+  }, []);
   // Spotify-style background: gradient from the cover's dominant color
   // (toggle in Settings → Theme). The color transitions smoothly on song
   // change: a flat color is animated and the gradient toward the background is
@@ -418,7 +426,7 @@ function ResonusPlayerScreen() {
   // empty, so it keeps the ordinary layout, where `Cover` knows how to read it.
   const { isAnimated: isAnimatedDetected, onCoverLoad } = useAnimatedCover(cover);
   const isAnimatedCover =
-    !paletteEnabled && animatedCoverBg && isAnimatedDetected && !!cover && !cover.startsWith(CACHED_COVER);
+    !artFillsScreen && !paletteEnabled && animatedCoverBg && isAnimatedDetected && !!cover && !cover.startsWith(CACHED_COVER);
   // The backdrop holds the previous artwork on purpose while the next decodes,
   // so on its own it cannot tell "not decoded yet" from "never will be". Coming
   // back from the background is the second case (see `useRedrawOnReturn`), and
@@ -431,7 +439,7 @@ function ResonusPlayerScreen() {
   // than the fade is long, and handing them over as they come is what made the
   // background jump back to the cover you started from.
   const backdropSource = useSettledSource(
-    background === 'cover' ? cover : undefined,
+    !artFillsScreen && background === 'cover' ? cover : undefined,
     BACKDROP_FADE,
   );
   const backdrop = useRedrawOnReturn(backdropRef, backdropSource.shown);
@@ -1067,7 +1075,7 @@ function ResonusPlayerScreen() {
               locations={[0.7, 1]}
             />
           </Animated.View>
-        ) : imageLease.active && background === 'cover' && backdropSource.shown ? (
+        ) : imageLease.active && !artFillsScreen && background === 'cover' && backdropSource.shown ? (
           <>
             {/* The artwork itself, blurred, filling the screen. No
                 `recyclingKey`: it blanks the view the moment the song changes,
@@ -1098,11 +1106,13 @@ function ResonusPlayerScreen() {
         ) : null}
         {/* Only the lower half, where the controls are: the top is left to
             the cover's colour. */}
-        {!paletteEnabled ? <LinearGradient
+        {!paletteEnabled && !artFillsScreen ? <LinearGradient
           colors={[colors.background + '00', colors.background + 'B3'] as const}
           locations={[0.45, 1]}
           style={StyleSheet.absoluteFill}
         /> : null}
+        {fullCover ? <FullScreenPlayerArtwork uri={fullCover} light={lightMode} lyrics={inlineLyrics}
+          rightControls={landscape} onPaint={onArtworkPaint} /> : null}
         {/* Insets from JS, not a native `SafeAreaView`: that one pads a frame
             late, and the page measured in that frame overwrote the remembered
             layout, so a pulled-up player was seen settling in three steps. */}
@@ -1257,7 +1267,7 @@ function ResonusPlayerScreen() {
                     <Animated.View key={k} style={[styles.coverPane, paneStyle]}>
                       {/* With lyrics in place the cover is hidden: the lyrics
                           (transparent background) sit on top of the player background. */}
-                      {paneSong && !inlineLyrics ? (
+                      {paneSong && !inlineLyrics && (!artFillsScreen || rel !== 0) ? (
                         <Cover
                           uri={paneCover}
                           size={coverSize}

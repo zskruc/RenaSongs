@@ -56,6 +56,7 @@ export function PlayerPreview({ page }: { page: PlayerPreviewPage }) {
   const palette = useCoverTint(art);
   const amll = useSettings((s) => s.playerPresentation) === 'amll';
   const artworkPalette = useSettings((s) => s.playerArtworkPalette);
+  const fullScreenArtwork = useSettings((s) => s.fullScreenArtwork) && page === 'player';
   const background = useSettings((s) => page === 'lyrics' ? s.lyricsBackground : s.playerBackground);
   const fit = useSettings((s) => s.fitCoverArt);
   const showVolume = useSettings((s) => s.showSystemVolume);
@@ -72,7 +73,7 @@ export function PlayerPreview({ page }: { page: PlayerPreviewPage }) {
   const centerLyrics = useSettings((s) => s.lyricsAlign) === 'center' && !amll;
   const blurLyrics = useSettings((s) => s.blurInactiveLyrics);
   const showPlayed = useSettings((s) => s.showPlayedInQueue);
-  const onArtwork = background !== 'none' || amll;
+  const onArtwork = fullScreenArtwork || background !== 'none' || amll;
   const ink = onArtwork ? '#FFFFFF' : colors.text;
   const muted = onArtwork ? '#FFFFFFA8' : colors.textSecondary;
   const tint = artworkPalette || amll ? palette.known ? toneOf(palette.color, 0.77, 0.66) : '#C9C6F4' : accent;
@@ -85,7 +86,11 @@ export function PlayerPreview({ page }: { page: PlayerPreviewPage }) {
 
   return (
     <View style={styles.phone} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" pointerEvents="none">
-      {background === 'cover' || amll && background !== 'color' ? (
+      {fullScreenArtwork ? <>
+        {art ? <Image source={{ uri: art }} recyclingKey={art} style={StyleSheet.absoluteFill} contentFit="cover"
+          transition={0} autoplay={false} preferStatic /> : <LinearGradient colors={SAMPLE_COLORS} style={StyleSheet.absoluteFill} />}
+        <LinearGradient colors={['#00000014', '#000000CD', '#000000EF']} locations={[0, .48, 1]} style={StyleSheet.absoluteFill} />
+      </> : background === 'cover' || amll && background !== 'color' ? (
         art ? <>
           <Image source={{ uri: art }} recyclingKey={art} style={StyleSheet.absoluteFill} contentFit="cover" blurRadius={22}
             transition={0} autoplay={false} preferStatic />
@@ -97,7 +102,7 @@ export function PlayerPreview({ page }: { page: PlayerPreviewPage }) {
 
       {page === 'player' ? (
         <>
-          <SampleArt fit={fit} uri={art} />
+          {fullScreenArtwork ? <View style={styles.artSpace} /> : <SampleArt fit={fit} uri={art} />}
           <View style={styles.titleRow}>
             <View style={styles.playerText}>
               <Text numberOfLines={1} style={[styles.title, { color: ink }]}>{song?.title ?? t('Sample track')}</Text>
@@ -189,6 +194,7 @@ const styles = themed((colors) => ({
     borderColor: colors.border, backgroundColor: colors.background,
   },
   colorBackground: { backgroundColor: '#524165' },
+  artSpace: { height: 62 },
   artBox: {
     width: 62, height: 62, alignSelf: 'center', borderRadius: 7, overflow: 'hidden',
     alignItems: 'center', justifyContent: 'center',

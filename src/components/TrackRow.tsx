@@ -67,6 +67,7 @@ interface Props {
   swipeable?: boolean;
   /** Marked in selection mode. */
   selected?: boolean;
+  highlighted?: boolean;
   onLongPress?: () => void;
   onPress: () => void;
   /** Press start (before onPress/onLongPress); used by the list to discard the
@@ -126,6 +127,7 @@ function TrackRowBase({
   selecting = false,
   swipeable = true,
   selected = false,
+  highlighted = false,
   onLongPress,
   onPress,
   onPressIn,
@@ -268,6 +270,7 @@ function TrackRowBase({
       // be added to a list even though it can't be played. One or the other:
       // the press style sets opacity too, and after `dimmed` it undid it.
       style={[styles.row, appleMusic && appleMusicStyles.mediaRow, spacious && styles.spacious,
+        highlighted && { backgroundColor: pagePalette?.controlFill ?? colors.surfaceHighlight, borderRadius: 10 },
         unavailable && !selecting ? styles.dimmed : press.style]}
       // PressIn can fire again when the same finger re-enters the press rect.
       // Native touch-down, rather than re-entry, owns a recycled row's press.
@@ -458,6 +461,7 @@ function propsEqual(a: Props, b: Props): boolean {
     a.selecting === b.selecting &&
     a.swipeable === b.swipeable &&
     a.selected === b.selected &&
+    a.highlighted === b.highlighted &&
     !!a.onLongPress === !!b.onLongPress &&
     sameMenuContext(a.menuContext, b.menuContext)
   );
