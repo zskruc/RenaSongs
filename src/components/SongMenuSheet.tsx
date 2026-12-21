@@ -37,6 +37,8 @@ import { applyStarChange, resyncFavorites } from '@/lib/favoritesCache';
 import { songAlbumHref } from '@/lib/albumHref';
 import { artistTargets } from '@/lib/artistNav';
 import { exportToFolder, shareSongFile } from '@/lib/exportSong';
+import { isOpenListUrl } from '@/lib/openListLibrary';
+import { useShareCard } from '@/store/shareCard';
 import { useSharePicker } from '@/store/sharePicker';
 import { normKey, pickFolder } from '@/lib/localLibrary';
 import { MenuRequestScope } from '@/lib/menuRequest';
@@ -334,7 +336,8 @@ function SongMenuContent({ song, session }: { song: Song; session: number }) {
   const addToQueue = usePlayerStore((s) => s.addToQueue);
   const playNext = usePlayerStore((s) => s.playNext);
   const startRadio = usePlayerStore((s) => s.startRadio);
-  const canShare = useCanShare();
+  const canShareLink = useCanShare() && !song.url;
+  const canShareImage = Platform.OS !== 'web' && (!song.url || isOpenListUrl(song.url));
   const serverType = useAuthStore((s) => s.auth?.serverType);
   const rateSong = usePlayerStore((s) => s.rateSong);
   const setSleepTimer = usePlayerStore((s) => s.setSleepTimer);
@@ -357,7 +360,7 @@ function SongMenuContent({ song, session }: { song: Song; session: number }) {
   const favIds = useFavoriteIds(!!song);
   const favorited = song ? (favIds ? favIds.has(song.id) : !!song.starred) : false;
 
-  const [mode, updateMode] = useState<'actions' | 'sleep' | 'sleepMinutes' | 'sleepSongs' | 'rating' | 'export'>(
+  const [mode, updateMode] = useState<'actions' | 'sleep' | 'sleepMinutes' | 'sleepSongs' | 'rating' | 'export' | 'share'>(
     startInSleep ? 'sleep' : 'actions',
   );
   // The action list is scrolled to the top: only then does a downward drag
@@ -396,6 +399,16 @@ function SongMenuContent({ song, session }: { song: Song; session: number }) {
     dismissAction(() => {
       router.push(path);
     });
+
+  const shareLink = () => dismissAction(() => {
+    if (ownsMenuProfile()) useSharePicker.getState().open({ id: song.id, name: song.title });
+  });
+
+  const shareImage = () => dismissAction(() => {
+    if (!ownsMenuProfile()) return;
+    const session = useShareCard.getState().open(song);
+    router.push({ pathname: '/share-card', params: { session: String(session) } });
+  });
 
   /**
    * Copies the download into a folder the user picks (#57).
@@ -612,6 +625,15 @@ function SongMenuContent({ song, session }: { song: Song; session: number }) {
                     }
                     close();
                   }} />
+              ) : mode === 'share' ? (
+                <View>
+                  <MenuMorphItem keepOpen style={actionStyle} onPress={() => setMode('actions')}>
+                    <Icon name="chevron-back" size={rowIconSize} color={colors.text} />
+                    <Text style={actionTextStyle}>{t('Share')}</Text>
+                  </MenuMorphItem>
+                  {canShareLink ? <Action icon="link-outline" label={t('Link')} onPress={shareLink} /> : null}
+                  {canShareImage ? <Action icon="image-outline" label={t('Share as image')} onPress={shareImage} /> : null}
+                </View>
               ) : mode === 'export' ? (
                 <View>
                   <MenuMorphItem keepOpen style={actionStyle} onPress={() => setMode('actions')}>
@@ -876,18 +898,12 @@ function SongMenuContent({ song, session }: { song: Song; session: number }) {
                   {visible('rating') && !!auth && serverType !== 'jellyfin' && !song.url ? (
                     <Action keepOpen icon="star-outline" label={t('Rate')} onPress={() => setMode('rating')} />
                   ) : null}
-                  {/* Only with a server that mints share links (`useCanShare`),
-                      and never for a station: its `url` is not the server's to
-                      share. */}
-                  {visible('share') && canShare && !song.url ? (
+                  {visible('share') && (canShareLink || canShareImage) ? (
                     <Action
                       icon="share-social-outline"
-                      label={t('Share')}
-                      onPress={() => {
-                        dismissAction(() => {
-                          useSharePicker.getState().open({ id: song.id, name: song.title });
-                        });
-                      }}
+                      label={t(canShareImage && !canShareLink ? 'Share as image' : 'Share')}
+                      keepOpen={canShareLink && canShareImage}
+                      onPress={canShareLink && canShareImage ? () => setMode('share') : canShareImage ? shareImage : shareLink}
                     />
                   ) : null}
                   {visible('dislike') && !audiobook && !song.url ? (

@@ -62,11 +62,13 @@ test('cold start restores EQ once before publishing it and reserving both native
     eq.getState().attach({
       audioSessionId: 0,
       ensureAudioSessionId: () => { calls.push(['reserved', sessionId]); return sessionId; },
+      configureEqualizerSoftStart: (enabled) => calls.push(['softStart', sessionId, enabled]),
     });
   }
   assert.deepEqual(calls, [
     ['capabilities'], ['read'], ['bands', [350, 900]], ['enabled', true], ['published', true, true],
-    ['reserved', 123], ['attached', 123], ['reserved', 144], ['attached', 144],
+    ['reserved', 123], ['attached', 123], ['softStart', 123, true],
+    ['reserved', 144], ['attached', 144], ['softStart', 144, true],
   ]);
 });
 
@@ -76,10 +78,13 @@ test('a disabled EQ registers real sessions without activating an effect and rej
   restore(JSON.stringify({ enabled: false, levels: [65000, -70000] }));
   await hydrate;
   eq.getState().attach({ audioSessionId: 0, ensureAudioSessionId: () => -1 });
-  eq.getState().attach({ audioSessionId: 6 });
+  eq.getState().attach({
+    audioSessionId: 6,
+    configureEqualizerSoftStart: (enabled) => calls.push(['softStart', 6, enabled]),
+  });
   assert.deepEqual(calls, [
     ['capabilities'], ['read'], ['bands', [1200, -1200]], ['enabled', false], ['published', true, false],
-    ['attached', 6],
+    ['attached', 6], ['softStart', 6, false],
   ]);
 });
 

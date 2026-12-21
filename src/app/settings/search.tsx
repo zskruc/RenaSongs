@@ -29,14 +29,17 @@ const history = createSettingsSearchHistory({ read: getItem, write: setItemStric
 export default function SettingsSearchScreen() {
   const colors = useTheme(), t = useT(), client = useQueryClient();
   const dockScroll = useLiquidDockScrollHandler(), bottom = useScreenBottomPadding(), padding = useListPadding(spacing.lg);
-  useAuthStore((state) => state.auth);
+  const hasServerAccount = useAuthStore((state) => !!state.auth);
   useAuthStore((state) => state.offlineSource);
   const scope = profileScopeId(), storageKey = `resonus.settingsSearchRecent.${hashKey(scope)}`;
   const [query, setQuery] = useState('');
   const recent = useQuery({ queryKey: ['settingsSearchRecent', scope], queryFn: () => history.load(storageKey) });
   const searching = !!query.trim();
-  const results = useMemo(() => searching ? searchSettings(entries, query)
-    : [...new Set((recent.data ?? []).flatMap((id) => byId.has(id) ? [byId.get(id)!] : []))], [searching, query, recent.data]);
+  const results = useMemo(() => {
+    const eligible = (entry: SettingsSearchEntry) => hasServerAccount || entry.route !== '/settings/account';
+    return searching ? searchSettings(entries.filter(eligible), query)
+      : [...new Set((recent.data ?? []).flatMap((id) => byId.has(id) ? [byId.get(id)!] : []))].filter(eligible);
+  }, [searching, query, recent.data, hasServerAccount]);
   function open(entry: SettingsSearchEntry, visit: string) {
     Keyboard.dismiss();
     const askedScope = scope;

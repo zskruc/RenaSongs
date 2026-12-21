@@ -1,8 +1,9 @@
+import { useQuery } from '@tanstack/react-query';
 import { Link } from 'expo-router';
 import { ActivityIndicator, Pressable, RefreshControl, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { memo, useMemo, useState } from 'react';
-import { podcastCover, queueEpisode } from '@/api/podcasts';
+import { listAddedChannels, podcastCover, queueEpisode } from '@/api/podcasts';
 import { isManualOffline } from '@/api/netGate';
 import { useFavoritePodcasts, type FavoritePodcastItem } from '@/hooks/useFavoritePodcasts';
 import { useLibraryPullRefresh } from '@/hooks/useLibraryPullRefresh';
@@ -13,6 +14,8 @@ import { useT } from '@/i18n';
 import { matches, sortItems } from '@/lib/librarySort';
 import { listPerf } from '@/lib/listPerf';
 import { hashKey } from '@/lib/localLibrary';
+import { guardDownloadedRead } from '@/lib/downloadedBrowse';
+import { downloadedPodcastChannelIds } from '@/lib/podcastDb';
 import { profileScopeId, useAuthStore } from '@/store/auth';
 import { useSettings } from '@/store/settings';
 import { getPodcastEpisodeFiles, usePodcastDownloads, usePodcastEpisodeDownloaded } from '@/store/podcastDownloads';
@@ -50,20 +53,41 @@ const FavoritePodcastRow = memo(function FavoritePodcastRow({ item, profile, off
   return episode ? row : <Link href={item.href} asChild>{row}</Link>;
 });
 
-export function PodcastLibrary({ query = '' }: { query?: string }) {
+export function PodcastLibrary({ query = '', favoritesOnly = true }: { query?: string; favoritesOnly?: boolean }) {
   useTheme(); const t = useT(), scroll = useLiquidDockScrollHandler(), bottom = useScreenBottomPadding();
   const padding = useListPadding(spacing.lg), sort = useSettings((state) => state.librarySort);
   const profile = useAuthStore(() => profileScopeId());
   const [filterProfile, setFilterProfile] = useState<string>();
   const onlyDownloaded = filterProfile === profile;
-  const favorites = useFavoritePodcasts(onlyDownloaded), pull = useLibraryPullRefresh(favorites.channels, favorites.episodes);
+  const favorites = useFavoritePodcasts(onlyDownloaded, favoritesOnly);
+  const catalog = useQuery({
+    queryKey: ['podcastChannels', profile],
+    queryFn: () => guardDownloadedRead(listAddedChannels, profile),
+    enabled: !favoritesOnly,
+  });
   const hidden = useSettings((state) => state.hideUnavailableOffline);
   const profileHash = hashKey(profile);
+  const downloads = useQuery({
+    queryKey: ['podcastDownloads', profile, 'channels'],
+    queryFn: () => guardDownloadedRead(() => downloadedPodcastChannelIds(profileHash), profile),
+    enabled: !favoritesOnly && onlyDownloaded,
+  });
+  const activeQueries = favoritesOnly ? [favorites.channels, favorites.episodes] : onlyDownloaded ? [catalog, downloads] : [catalog];
+  const pull = useLibraryPullRefresh(...activeQueries);
+  const isLoading = activeQueries.some((query) => query.isLoading);
+  const isError = activeQueries.some((query) => query.isError);
   const offline = useAuthStore((state) => state.offline && !state.autoOffline);
   const files = usePodcastDownloads((state) => hidden && offline && state.scope === profileHash ? state.files : EMPTY_FILES);
-  const rows = useMemo(() => sortItems(favorites.items.filter((item) => matches(query, item.name, item.by)
+  const catalogItems = useMemo<FavoritePodcastItem[]>(() => {
+    if (favoritesOnly) return [];
+    return (catalog.data ?? []).filter((channel) => !onlyDownloaded || downloads.data?.has(channel.id))
+      .map((channel) => ({ kind: 'podcast', id: channel.id, name: channel.title, by: channel.author,
+        href: `/podcast/${channel.id}`, recent: channel.listenedAt, added: channel.addedAt, channel }));
+  }, [favoritesOnly, catalog.data, onlyDownloaded, downloads.data]);
+  const items = favoritesOnly ? favorites.items : catalogItems;
+  const rows = useMemo(() => sortItems(items.filter((item) => matches(query, item.name, item.by)
     && !(hidden && offline && item.episode && !files[item.id])), sort, (item) => item.name,
-  (item) => sort === 'recent' ? item.recent : item.added), [favorites.items, query, sort, hidden, offline, files]);
+  (item) => sort === 'recent' ? item.recent : item.added), [items, query, sort, hidden, offline, files]);
   return <Animated.FlatList {...listPerf} data={rows} keyExtractor={(item) => `${item.kind}:${item.id}`}
     contentContainerStyle={{ paddingHorizontal: padding, paddingBottom: bottom, gap: spacing.md }}
     onScroll={scroll} scrollEventThrottle={16} keyboardShouldPersistTaps="handled"
@@ -71,13 +95,15 @@ export function PodcastLibrary({ query = '' }: { query?: string }) {
       onToggle={() => setFilterProfile(onlyDownloaded ? undefined : profile)} />}
     refreshControl={<RefreshControl {...pull} tintColor={colors.accent} />}
     renderItem={({ item }) => <FavoritePodcastRow item={item} profile={profile} offline={offline} />}
-    ListEmptyComponent={favorites.channels.isLoading || favorites.episodes.isLoading
+    ListEmptyComponent={isLoading
       ? <ActivityIndicator style={{ marginTop: spacing.lg }} color={colors.accent} />
-      : favorites.channels.isError && favorites.episodes.isError
+      : isError
         ? <Message text={t("Couldn't load your library.")} onRetry={() => void pull.onRefresh()} />
-        : onlyDownloaded ? <EmptyState icon="arrow-down-circle-outline" title={t('No downloaded favorites')} />
-        : <EmptyState icon="headset-outline" title={t('No favorite podcasts')}
-          subtitle={t('Favorite shows or episodes to see them here.')} />} />;
+        : query ? <EmptyState icon="search-outline" title={t('No results')} />
+        : onlyDownloaded ? <EmptyState icon="arrow-down-circle-outline"
+          title={favoritesOnly ? t('No downloaded favorites') : t('Nothing here is downloaded')} />
+        : <EmptyState icon="headset-outline" title={favoritesOnly ? t('No favorite podcasts') : t('No podcasts')}
+          subtitle={favoritesOnly ? t('Favorite shows or episodes to see them here.') : undefined} />} />;
 }
 const styles = themed((color) => ({
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 64 },

@@ -33,6 +33,6 @@ CP="$OUT/shim:$OUT/media3-common-$MEDIA3.jar:$OUT/media3-exoplayer-$MEDIA3.jar:$
 rm -rf "$OUT/classes"
 mkdir -p "$OUT/classes"
 "$JAVACMD" -cp "$LIBS" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -jvm-target 17 -cp "$CP" -d "$OUT/classes" \
-  "$AUDIO/PlaybackPowerPolicy.kt" "$AUDIO/BaseAudioPlayer.kt" "$AUDIO/Playable.kt" \
+  "$AUDIO/PlaybackPowerPolicy.kt" "$AUDIO/PlaybackOutputGain.kt" "$AUDIO/BaseAudioPlayer.kt" "$AUDIO/Playable.kt" \
   "$HERE/AppContext.kt" "$HERE/SharedRef.kt" "$HERE/AudioPowerHarness.kt"
 "$JAVACMD" -cp "$OUT/classes:$CP" expo.modules.audio.AudioPowerHarnessKt

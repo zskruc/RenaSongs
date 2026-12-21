@@ -15,6 +15,7 @@ import {
   carAutoAvailable,
   onCarConnected,
   onCarBrowse,
+  onCarSessionReady,
   notifyCarBrowseChanged,
   onPlay,
   onTransport,
@@ -22,6 +23,7 @@ import {
   setNowPlaying,
   setPlaybackState,
   setQueue,
+  setQueueIndex,
   type CarTrack,
 } from '@/lib/carAuto';
 import { buildBrowseTree, buildLatestRecent, handleBrowsePlay } from '@/lib/carAutoTree';
@@ -206,9 +208,14 @@ export function CarAutoSync() {
       });
       lastPositionPushAt = Date.now(); statePushes++;
     };
-    pushNowPlaying();
-    pushQueue();
-    pushState();
+    const seedPlayback = () => {
+      if (cancelled) return;
+      pushQueue();
+      pushNowPlaying();
+      pushState();
+    };
+    const sessionSub = onCarSessionReady(seedPlayback);
+    seedPlayback();
 
     const unsubPlayer = usePlayerStore.subscribe((state, prev) => {
       const positionChanged = state.positionSec !== prev.positionSec;
@@ -217,19 +224,20 @@ export function CarAutoSync() {
       // seekTo may publish recovery/chapter state before its new position.
       // Only that position event consumes the intent, regardless of source.
       if (positionChanged) lastSeekVersion = seekVersion;
-      if (state.queue !== prev.queue || state.index !== prev.index) {
-        pushNowPlaying();
+      const queueChanged = state.queue !== prev.queue;
+      const indexChanged = state.index !== prev.index;
+      if (queueChanged || (indexChanged && !setQueueIndex(state.index))) {
         pushQueue();
       }
       // A radio changes track without the queue moving: it is one item for the
       // whole broadcast, and only the stream knows when a song ends.
-      if (state.streamInfo !== prev.streamInfo) pushNowPlaying();
+      if (queueChanged || indexChanged || state.streamInfo !== prev.streamInfo) pushNowPlaying();
       if (
         state.isPlaying !== prev.isPlaying ||
         state.shuffle !== prev.shuffle ||
         state.repeat !== prev.repeat ||
-        state.queue !== prev.queue ||
-        state.index !== prev.index ||
+        queueChanged ||
+        indexChanged ||
         state.streamInfo !== prev.streamInfo ||
         state.speed !== prev.speed ||
         state.isBuffering !== prev.isBuffering ||
@@ -316,6 +324,7 @@ export function CarAutoSync() {
       unsubFavorites();
       unsubSpokenSpeed();
       connectSub?.remove();
+      sessionSub?.remove();
       browseSub?.remove();
       unsubPodcastChanges();
       playSub?.remove();

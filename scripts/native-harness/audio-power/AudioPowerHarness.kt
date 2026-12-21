@@ -17,6 +17,7 @@ private class NativePlayer {
   var playing = false
   var state = Player.STATE_IDLE
   var position = 0L
+  var volume = 1f
   var released = false
   val listeners = mutableListOf<Player.Listener>()
   val player = Proxy.newProxyInstance(ExoPlayer::class.java.classLoader, arrayOf(ExoPlayer::class.java)) { _, method, args ->
@@ -27,7 +28,8 @@ private class NativePlayer {
       "getPlaybackState" -> state
       "getCurrentPosition" -> position
       "getDuration" -> 600_000L
-      "getVolume" -> 1f
+      "getVolume" -> volume
+      "setVolume" -> { volume = args!![0] as Float; null }
       "release" -> { released = true; null }
       "toString" -> "TestExoPlayer"
       "hashCode" -> System.identityHashCode(this)
@@ -76,6 +78,55 @@ fun main() {
     check(!enabled.copy(background = false).offloadAllowed(1, false, 1f, 1f, false))
     check(!enabled.copy(allowOffload = false).offloadAllowed(1, false, 1f, 1f, false))
   }
+  verified("equalizer soft start waits past READY for the audio output to advance") {
+    val gain = EqualizerStartupGain()
+    gain.configure(true, 11, false)
+    check(gain.gain(11, false, 0) == 0f)
+    check(gain.gain(11, true, 12_000) == 0f)
+    check(gain.nextUpdateDelay(12_000) == 1_000L)
+    // The S25 may report READY well before there is audio at the output.
+    check(gain.gain(11, true, 12_160) == 0f)
+    check(gain.gain(11, true, 12_160, outputAdvancing = true) == 0f)
+    check(gain.nextUpdateDelay(12_160) == 20L)
+    check(gain.gain(11, true, 12_260, outputAdvancing = true) == 0.5f)
+    check(gain.gain(11, true, 12_360) == 1f)
+    check(gain.gain(11, false, 14_000) == 1f)
+    check(gain.gain(11, true, 16_000) == 1f)
+    check(gain.gain(13, false, 18_000) == 0f)
+    check(gain.gain(13, true, 21_000) == 0f)
+  }
+  verified("equalizer fallback waits for a fresh READY period and still fades in") {
+    val gain = EqualizerStartupGain()
+    gain.configure(true, 11, false)
+    check(gain.gain(11, true, 0) == 0f)
+    check(gain.gain(11, false, 400, outputAdvancing = true) == 0f)
+    check(gain.gain(11, true, 1_200) == 0f)
+    check(gain.gain(11, true, 2_199) == 0f)
+    check(gain.gain(11, true, 2_200) == 0f)
+    check(gain.gain(11, true, 2_300) == 0.5f)
+    check(gain.gain(11, true, 2_400) == 1f)
+  }
+  verified("an interrupted startup waits for audio again before warming the session") {
+    val gain = EqualizerStartupGain()
+    gain.configure(true, 11, false)
+    check(gain.gain(11, true, 100, outputAdvancing = true) == 0f)
+    check(gain.gain(11, true, 160) == 0.3f)
+    check(gain.gain(11, false, 170) == 0f)
+    check(gain.gain(11, true, 900) == 0f)
+    check(gain.gain(11, true, 1_100, outputAdvancing = true) == 0f)
+    check(gain.gain(11, true, 1_200) == 0.5f)
+    check(gain.gain(11, true, 1_300) == 1f)
+  }
+  verified("toggling equalizer during audible playback keeps the current gain") {
+    val gain = EqualizerStartupGain()
+    gain.configure(true, 11, true)
+    check(gain.gain(11, true, 0) == 1f)
+    gain.configure(false, 11, false)
+    check(gain.gain(11, false, 20) == 1f)
+    gain.configure(true, 11, false)
+    check(gain.gain(11, true, 40) == 1f)
+    check(playbackOutputVolume(0.8f, muted = false, ducked = true, startupGain = 0.5f) == 0.2f)
+  }
   val clock = TestCoroutineScheduler()
   val dispatcher = StandardTestDispatcher(clock)
   Dispatchers.setMain(dispatcher)
@@ -87,6 +138,23 @@ fun main() {
       clock.advanceTimeBy(60_000); clock.runCurrent(); check(probe.emitted.isEmpty())
     }
     native.state(Player.STATE_READY); native.playing(true); clock.runCurrent()
+    verified("ducking reduces audio without changing play, mute or requested volume") {
+      probe.setVolume(0.8f); clock.runCurrent()
+      probe.updateFocusDuck(true)
+      probe.updateFocusDuck(true)
+      check(native.playing && !probe.isPaused && !probe.isMuted)
+      check(probe.volume == 0.8f && native.volume == 0.4f)
+      probe.setVolume(0.6f); clock.runCurrent()
+      check(probe.volume == 0.6f && native.volume == 0.3f)
+      probe.isMuted = true
+      probe.applyOutputVolume()
+      check(native.volume == 0f)
+      probe.updateFocusDuck(false)
+      check(native.volume == 0f)
+      probe.isMuted = false
+      probe.applyOutputVolume()
+      check(probe.volume == 0.6f && native.volume == 0.6f)
+    }
     var start = probe.emitted.size
     verified("foreground actual ticker remains500ms") {
       clock.advanceTimeBy(2_000); clock.runCurrent(); check(probe.emitted.size - start == 4)

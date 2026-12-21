@@ -1720,8 +1720,25 @@ export const useDownloads = create<DownloadsState>((set, get) => {
       const owns = () => run === hydrateRun && activeServerDir() === active;
       // Only the active server account can publish a download map. Two
       // columns let the offline queue restore without opening the full catalog.
-      const files = await timed('downloads hydrate', () => Db.downloadedFiles(active)).catch(() => ({}));
+      let files: Record<string, string> | undefined;
+      for (let attempt = 1; attempt <= 2 && owns(); attempt++) {
+        try {
+          files = await timed('downloads hydrate', () => Db.downloadedFiles(active));
+          break;
+        } catch {
+          if (!owns()) return;
+          // Database errors can contain local paths or media details.
+          note(`downloads hydrate: catalog read failed (attempt ${attempt}/2)`);
+          if (attempt === 1) await new Promise<void>((resolve) => setTimeout(resolve, 1000));
+        }
+      }
       if (!owns()) return;
+      if (!files) {
+        // Release startup without replacing a previously loaded index with an
+        // empty one. A successful read of an empty catalog still sets files.
+        set({ hydrated: true });
+        return;
+      }
       set({ files, hydrated: true });
       // Not on the way in: it may fetch pictures, though only ever once.
       setTimeout(() => { if (owns()) void sweepTrackCovers(); }, 20_000);

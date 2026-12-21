@@ -58,6 +58,7 @@ let hydration: Promise<void> | undefined;
 interface EffectPlayer {
   audioSessionId: number;
   ensureAudioSessionId?: () => number;
+  configureEqualizerSoftStart?: (enabled: boolean) => void;
 }
 
 interface Stored {
@@ -144,7 +145,10 @@ export const useEqualizer = create<EqState>((set, get) => ({
     if (!native || !get().supported) return;
     try {
       const sessionId = player.ensureAudioSessionId?.() ?? player.audioSessionId;
-      if (sessionId > 0) native.attach(sessionId);
+      if (sessionId > 0) {
+        native.attach(sessionId);
+        player.configureEqualizerSoftStart?.(get().enabled);
+      }
     } catch {
       // Playback still works on outputs which reject a session effect.
     }

@@ -14,10 +14,10 @@
 export type TabSegment = 'index' | 'search' | 'library' | 'explore' | 'options';
 
 /** Route of each tab, and the label to call it by (translated where used). */
-export const TABS: { segment: TabSegment; href: string; label: string }[] = [
-  { segment: 'index', href: '/', label: 'Home' },
+export const TABS: { segment: TabSegment; href: string; label: string; shortLabel?: string }[] = [
+  { segment: 'index', href: '/', label: 'Home', shortLabel: 'Home::tab' },
   { segment: 'search', href: '/search', label: 'Search' },
-  { segment: 'library', href: '/library', label: 'Your library' },
+  { segment: 'library', href: '/library', label: 'Your library', shortLabel: 'Your library::tab' },
   { segment: 'explore', href: '/explore', label: 'Explore' },
   // Settings as a tab, off by default. Not `/settings`: that is the screen the
   // gear opens, and this tab shows the same one.

@@ -249,9 +249,10 @@ export async function makeAuth(
   serverUrl: string,
   username: string,
   password: string,
+  knownDeviceId?: string,
 ): Promise<SubsonicAuth> {
   const url = normalizeUrl(serverUrl);
-  const deviceId = randomHex(16);
+  const deviceId = knownDeviceId || randomHex(16);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
@@ -303,6 +304,21 @@ export async function makeAuth(
     jfUserId: data.User.Id,
     jfDeviceId: deviceId,
   };
+}
+
+export async function changePassword(auth: SubsonicAuth, currentPassword: string, nextPassword: string): Promise<void> {
+  if (!auth.jfUserId || !auth.jfToken) throw new Error(tg('Session expired: sign in again'));
+  try {
+    await request(auth, `/Users/${encodeURIComponent(auth.jfUserId)}/Password`, {}, {
+      method: 'POST',
+      body: { CurrentPw: currentPassword, NewPw: nextPassword },
+    });
+  } catch (error) {
+    if (error instanceof SubsonicRequestError && error.code === 403) {
+      throw new Error(tg('The current password is not right'));
+    }
+    throw error;
+  }
 }
 
 /**

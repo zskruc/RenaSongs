@@ -139,6 +139,12 @@ class ResonusCarBrowserService : MediaLibraryService() {
         )
         .build()
 
+    override fun onPostConnect(session: MediaSession, controller: MediaSession.ControllerInfo) {
+      // A new service may have missed every playback update sent before the
+      // controller connected. Ask JS for its current queue and playback state.
+      CarAutoModule.instance?.emitSessionReady()
+    }
+
     override fun onCustomCommand(
       session: MediaSession,
       controller: MediaSession.ControllerInfo,

@@ -6,7 +6,7 @@ import { validPosterPng } from './lyricPoster';
 function prunePosterCache(directory: Directory, now: number) {
   try {
     const files = directory.list().flatMap((entry) => {
-      const match = /^(?:lyrics|listening)-(\d{13})-[a-z0-9]{6}\.png$/.exec(entry.name);
+      const match = /^(?:lyrics|listening|story)-(\d{13})-[a-z0-9]{6}\.png$/.exec(entry.name);
       return entry instanceof File && match ? [{ file: entry, at: Number(match[1]) }] : [];
     }).sort((a, b) => b.at - a.at);
     const stale = files.filter((entry, index) => now - entry.at > 7 * 24 * 60 * 60 * 1000
@@ -17,7 +17,7 @@ function prunePosterCache(directory: Directory, now: number) {
   } catch { /* Cleanup cannot turn a successful export into a failure. */ }
 }
 
-export async function materializeLyricPoster(temporaryUri: string, type: 'lyrics' | 'listening' = 'lyrics') {
+export async function materializeLyricPoster(temporaryUri: string, type: 'lyrics' | 'listening' | 'story' = 'lyrics') {
   if (!temporaryUri.startsWith('file://') && !temporaryUri.startsWith('/')) throw new Error('Invalid poster capture');
   const source = new File(temporaryUri);
   if (!source.exists || source.size < 128) throw new Error('Empty poster capture');

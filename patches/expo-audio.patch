@@ -22,9 +22,10 @@ diff --git a/android/src/main/AndroidManifest.xml b/android/src/main/AndroidMani
 +  <uses-permission android:name="android.permission.WAKE_LOCK" />
  </manifest>
 diff --git a/android/src/main/java/expo/modules/audio/AudioModule.kt b/android/src/main/java/expo/modules/audio/AudioModule.kt
+index 992239b..218efbf 100644
 --- a/android/src/main/java/expo/modules/audio/AudioModule.kt
 +++ b/android/src/main/java/expo/modules/audio/AudioModule.kt
-@@ -13,11 +13,13 @@
+@@ -13,11 +13,13 @@ import android.os.Build
  import android.util.Log
  import androidx.core.content.ContextCompat
  import androidx.core.net.toUri
@@ -38,7 +39,7 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioModule.kt b/android/s
  import androidx.media3.common.Player
  import androidx.media3.common.util.Util
  import androidx.media3.datasource.DataSource
-@@ -28,6 +30,7 @@
+@@ -28,6 +30,7 @@ import androidx.media3.exoplayer.hls.HlsMediaSource
  import androidx.media3.exoplayer.smoothstreaming.SsMediaSource
  import androidx.media3.exoplayer.source.MediaSource
  import androidx.media3.exoplayer.source.ProgressiveMediaSource
@@ -46,7 +47,7 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioModule.kt b/android/s
  import expo.modules.interfaces.permissions.Permissions
  import expo.modules.kotlin.Promise
  import expo.modules.kotlin.exception.Exceptions
-@@ -40,6 +43,7 @@
+@@ -40,6 +43,7 @@ import kotlinx.coroutines.Dispatchers
  import kotlinx.coroutines.GlobalScope
  import kotlinx.coroutines.launch
  import kotlinx.coroutines.runBlocking
@@ -54,7 +55,7 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioModule.kt b/android/s
  import okhttp3.OkHttpClient
  import java.io.File
  import java.util.concurrent.ConcurrentHashMap
-@@ -49,7 +53,7 @@
+@@ -49,7 +53,7 @@ class AudioModule : Module() {
    private lateinit var audioManager: AudioManager
    private val context: Context
      get() = appContext.reactContext ?: throw Exceptions.ReactContextLost()
@@ -63,16 +64,90 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioModule.kt b/android/s
  
    private val players = ConcurrentHashMap<String, AudioPlayer>()
    private val recorders = ConcurrentHashMap<String, AudioRecorder>()
-@@ -57,6 +61,8 @@
+@@ -57,14 +61,23 @@ class AudioModule : Module() {
    private var shouldPlayInBackground = false
    private var audioEnabled = true
    private var shouldRouteThroughEarpiece = false
 +  /** Whether the earpiece routing below was ever actually turned on. */
 +  private var routedThroughEarpiece = false
    private var focusAcquired = false
++  private var focusDucked = false
++
    private var interruptionMode: InterruptionMode? = null
    private var allowsBackgroundRecording = false
-@@ -140,6 +146,17 @@
+   private var playsInSilentMode = true
+ 
+-  private val allPlayables: Sequence<Playable>
++  private val allPlayables: Sequence<BaseAudioPlayer>
+     get() = players.values.asSequence() + playlists.values.asSequence()
+ 
++  private fun updateFocusDuck(ducked: Boolean) {
++    focusDucked = ducked
++    allPlayables.forEach { it.updateFocusDuck(ducked) }
++  }
++
+   private val ringerModeReceiver = RingerModeReceiver {
+     if (playsInSilentMode) return@RingerModeReceiver
+     appContext.mainQueue.launch {
+@@ -82,46 +95,39 @@ class AudioModule : Module() {
+       when (focusChange) {
+         AudioManager.AUDIOFOCUS_LOSS -> {
+           focusAcquired = false
+-          allPlayables.forEach { it.pause() }
++          allPlayables.forEach {
++            it.isPaused = false
++            it.pause()
++          }
++          updateFocusDuck(false)
+         }
+ 
+         AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+           focusAcquired = false
+           allPlayables.forEach { playable ->
+-            if (playable.isPlaying) {
++            if (playable.player.playWhenReady) {
+               playable.isPaused = true
+               playable.pause()
+             }
+           }
++          updateFocusDuck(false)
+         }
+ 
+         AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+-          if (interruptionMode == InterruptionMode.DUCK_OTHERS) {
+-            allPlayables.forEach { playable ->
+-              if (playable.previousVolume != playable.volume) {
+-                playable.previousVolume = playable.volume
+-              }
+-              playable.setVolume(playable.previousVolume * 0.5f)
+-            }
+-          } else {
+-            allPlayables.forEach { playable ->
+-              if (playable.isPlaying) {
+-                playable.isPaused = true
+-                playable.pause()
+-              }
+-            }
+-          }
++          // This is permission to keep playing at a lower volume. A separate
++          // gain also composes with repeated notifications and app volume changes.
++          updateFocusDuck(true)
+         }
+ 
+         AudioManager.AUDIOFOCUS_GAIN -> {
+           focusAcquired = true
++          updateFocusDuck(false)
+ 
+           if (!shouldPlayInSilentMode()) {
+             return@launch
+           }
+ 
+           allPlayables.forEach { playable ->
+-            playable.setVolume(playable.previousVolume)
+             if (playable.isPaused) {
+               playable.isPaused = false
+               playable.play()
+@@ -140,6 +146,17 @@ class AudioModule : Module() {
      return playsInSilentMode || audioManager.ringerMode == AudioManager.RINGER_MODE_NORMAL
    }
  
@@ -90,7 +165,7 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioModule.kt b/android/s
    private fun requestAudioFocus() {
      if (focusAcquired || !audioEnabled || interruptionMode == InterruptionMode.MIX_WITH_OTHERS) {
        return
-@@ -148,14 +165,23 @@
+@@ -148,14 +165,23 @@ class AudioModule : Module() {
      val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
        val requestType = interruptionMode?.let {
          if (it == InterruptionMode.DO_NOT_MIX) {
@@ -116,7 +191,7 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioModule.kt b/android/s
              .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
              .build()
          )
-@@ -169,7 +195,7 @@
+@@ -169,7 +195,7 @@ class AudioModule : Module() {
      } else {
        @Suppress("DEPRECATION")
        val requestType = if (interruptionMode == InterruptionMode.DO_NOT_MIX) {
@@ -125,7 +200,25 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioModule.kt b/android/s
        } else {
          AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
        }
-@@ -284,6 +310,7 @@
+@@ -178,6 +204,7 @@ class AudioModule : Module() {
+ 
+     if (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+       focusAcquired = true
++      updateFocusDuck(false)
+     } else {
+       Log.e(TAG, "Audio focus request failed with: $result")
+     }
+@@ -197,6 +224,9 @@ class AudioModule : Module() {
+       audioManager.abandonAudioFocus(audioFocusChangeListener)
+     }
+     focusAcquired = false
++    appContext.mainQueue.launch {
++      if (!focusAcquired) updateFocusDuck(false)
++    }
+   }
+ 
+   @OptIn(DelicateCoroutinesApi::class)
+@@ -284,6 +314,7 @@ class AudioModule : Module() {
      }
  
      OnActivityEntersBackground {
@@ -133,7 +226,7 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioModule.kt b/android/s
        if (!shouldPlayInBackground) {
          releaseAudioFocus()
          allPlayables.forEach { playable ->
-@@ -303,6 +330,7 @@
+@@ -303,6 +334,7 @@ class AudioModule : Module() {
      }
  
      OnActivityEntersForeground {
@@ -141,7 +234,7 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioModule.kt b/android/s
        if (!shouldPlayInBackground) {
          if (!shouldPlayInSilentMode()) {
            return@OnActivityEntersForeground
-@@ -363,7 +391,16 @@
+@@ -363,10 +395,20 @@ class AudioModule : Module() {
              bufferDurationMs
            )
            player.onPlaybackStateChange = { isPlaying ->
@@ -159,7 +252,11 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioModule.kt b/android/s
                releaseAudioFocus()
              }
            }
-@@ -376,6 +413,30 @@
++          player.updateFocusDuck(focusDucked)
+           players[player.id] = player
+           player
+         }
+@@ -376,6 +418,34 @@ class AudioModule : Module() {
          player.id
        }
  
@@ -187,10 +284,14 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioModule.kt b/android/s
 +        }
 +      }
 +
++      Function("configureEqualizerSoftStart") { player: AudioPlayer, enabled: Boolean ->
++        runOnMain { player.configureEqualizerSoftStart(enabled) }
++      }
++
        Property("isBuffering") { player ->
          runOnMain {
            player.ref.playbackState == Player.STATE_BUFFERING
-@@ -388,6 +449,16 @@
+@@ -388,6 +458,16 @@ class AudioModule : Module() {
          }
        }
  
@@ -207,7 +308,24 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioModule.kt b/android/s
        Property("isAudioSamplingSupported") { _ ->
          true
        }
-@@ -507,6 +578,33 @@
+@@ -458,7 +538,7 @@ class AudioModule : Module() {
+ 
+       Property("volume") { player ->
+         runOnMain {
+-          player.ref.volume
++          player.volume
+         }
+       }.set { ref, volume: Float? ->
+         ref.setVolume(volume)
+@@ -482,6 +562,7 @@ class AudioModule : Module() {
+ 
+       Function("pause") { player: AudioPlayer ->
+         runOnMain {
++          player.isPaused = false
+           player.ref.pause()
+         }
+       }
+@@ -507,6 +588,33 @@ class AudioModule : Module() {
          }
        }
  
@@ -241,7 +359,7 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioModule.kt b/android/s
        Function("setActiveForLockScreen") { ref: AudioPlayer, active: Boolean, metadata: Metadata?, options: AudioLockScreenOptions? ->
          runOnMain {
            ref.setActiveForLockScreen(active, metadata, options)
-@@ -519,12 +617,38 @@
+@@ -519,12 +627,38 @@ class AudioModule : Module() {
          }
        }
  
@@ -280,7 +398,7 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioModule.kt b/android/s
        Function("setAudioSamplingEnabled") { player: AudioPlayer, enabled: Boolean ->
          runOnMain {
            player.setSamplingEnabled(enabled)
-@@ -685,7 +809,16 @@
+@@ -685,10 +819,20 @@ class AudioModule : Module() {
            }
            playlist.loadInitialPlaylist()
            playlist.onPlaybackStateChange = { isPlaying ->
@@ -298,7 +416,28 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioModule.kt b/android/s
                releaseAudioFocus()
              }
            }
-@@ -860,13 +993,34 @@
++          playlist.updateFocusDuck(focusDucked)
+           playlists[playlist.id] = playlist
+           playlist
+         }
+@@ -754,7 +898,7 @@ class AudioModule : Module() {
+ 
+       Property("volume") { playlist ->
+         runOnMain {
+-          playlist.ref.volume
++          playlist.volume
+         }
+       }.set { playlist, volume: Float? ->
+         playlist.setVolume(volume)
+@@ -802,6 +946,7 @@ class AudioModule : Module() {
+ 
+       Function("pause") { playlist: AudioPlaylist ->
+         runOnMain {
++          playlist.isPaused = false
+           playlist.ref.pause()
+         }
+       }
+@@ -860,13 +1005,34 @@ class AudioModule : Module() {
  
    private fun createMediaItem(source: AudioSource?): MediaSource? = source?.uri?.let { uriString ->
      val uri = uriString.toUri()
@@ -334,7 +473,7 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioModule.kt b/android/s
  
      val preloadedBytes = AudioPreloadManager.get(uriString)
      val factory: DataSource.Factory = if (preloadedBytes != null) {
-@@ -914,10 +1068,32 @@
+@@ -914,10 +1080,32 @@ class AudioModule : Module() {
      }
    }
  
@@ -368,7 +507,7 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioModule.kt b/android/s
    }
  
    private fun retrieveStreamType(uri: Uri): Int = Util.inferContentType(uri)
-@@ -931,7 +1107,7 @@
+@@ -931,7 +1119,7 @@ class AudioModule : Module() {
        CONTENT_TYPE_SS -> SsMediaSource.Factory(factory)
        CONTENT_TYPE_DASH -> DashMediaSource.Factory(factory)
        CONTENT_TYPE_HLS -> HlsMediaSource.Factory(factory)
@@ -378,9 +517,15 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioModule.kt b/android/s
      }.createMediaSource(mediaItem)
    }
 diff --git a/android/src/main/java/expo/modules/audio/AudioPlayer.kt b/android/src/main/java/expo/modules/audio/AudioPlayer.kt
+index c76a9fd..f9543bb 100644
 --- a/android/src/main/java/expo/modules/audio/AudioPlayer.kt
 +++ b/android/src/main/java/expo/modules/audio/AudioPlayer.kt
-@@ -8,15 +8,22 @@
+@@ -4,26 +4,44 @@ import android.Manifest
+ import android.content.Context
+ import android.content.pm.PackageManager
+ import android.media.audiofx.Visualizer
++import android.os.SystemClock
+ import android.util.Log
  import androidx.core.content.ContextCompat
  import androidx.media3.common.AudioAttributes
  import androidx.media3.common.C
@@ -395,6 +540,7 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioPlayer.kt b/android/s
  import androidx.media3.exoplayer.DefaultLoadControl
 +import androidx.media3.exoplayer.DefaultRenderersFactory
  import androidx.media3.exoplayer.ExoPlayer
++import androidx.media3.exoplayer.analytics.AnalyticsListener
  import androidx.media3.exoplayer.source.MediaSource
 +import androidx.media3.exoplayer.source.ClippingMediaSource
  import androidx.media3.session.MediaSession
@@ -403,7 +549,10 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioPlayer.kt b/android/s
  import expo.modules.audio.service.ServiceBindingState
  import expo.modules.kotlin.AppContext
  import expo.modules.kotlin.exception.Exceptions
-@@ -24,6 +31,12 @@
++import kotlinx.coroutines.Job
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.launch
+ import java.lang.ref.WeakReference
  
  private const val PLAYBACK_STATUS_UPDATE = "playbackStatusUpdate"
  private const val AUDIO_SAMPLE_UPDATE = "audioSampleUpdate"
@@ -416,7 +565,7 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioPlayer.kt b/android/s
  private const val SEEK_JUMP_INTERVAL_MS: Long = 10_000
  
  @UnstableApi
-@@ -32,11 +45,45 @@
+@@ -32,11 +50,45 @@ class AudioPlayer(
    appContext: AppContext,
    source: MediaSource?,
    updateInterval: Double,
@@ -464,10 +613,49 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioPlayer.kt b/android/s
      .setSeekForwardIncrementMs(SEEK_JUMP_INTERVAL_MS)
      .setSeekBackIncrementMs(SEEK_JUMP_INTERVAL_MS)
      .apply {
-@@ -59,12 +106,159 @@
+@@ -59,12 +111,198 @@ class AudioPlayer(
    statusEventName = PLAYBACK_STATUS_UPDATE
  ) {
    var preservesPitch = true
++  private val equalizerStartup = EqualizerStartupGain()
++  private var equalizerRamp: Job? = null
++  private val equalizerOutputListener = object : AnalyticsListener {
++    override fun onAudioPositionAdvancing(eventTime: AnalyticsListener.EventTime, playoutStartSystemTimeMs: Long) {
++      if (startupGain == 1f || !ref.isPlaying || eventTime.mediaPeriodId != eventTime.currentMediaPeriodId) return
++      syncEqualizerOutput(ref.audioSessionId, true, outputAdvancing = true)
++    }
++  }
++
++  fun configureEqualizerSoftStart(enabled: Boolean) {
++    equalizerStartup.configure(enabled, ref.audioSessionId, ref.isPlaying)
++    syncEqualizerOutput(ref.audioSessionId, ref.isPlaying)
++  }
++
++  private fun syncEqualizerOutput(sessionId: Int, playing: Boolean, outputAdvancing: Boolean = false) {
++    equalizerRamp?.cancel()
++    equalizerRamp = null
++    val now = SystemClock.elapsedRealtime()
++    startupGain = equalizerStartup.gain(sessionId, playing, now, outputAdvancing)
++    if (!playing || startupGain == 1f) return
++    equalizerRamp = playerScope.launch {
++      var tickTime = now
++      while (ref.isPlaying && startupGain < 1f) {
++        delay(equalizerStartup.nextUpdateDelay(tickTime))
++        if (ref.audioSessionId != sessionId || !ref.isPlaying) break
++        tickTime = SystemClock.elapsedRealtime()
++        startupGain = equalizerStartup.gain(sessionId, true, tickTime)
++      }
++    }
++  }
++
++  override fun onAudibleStateChanged(playing: Boolean) {
++    syncEqualizerOutput(ref.audioSessionId, playing)
++  }
++
++  override fun onOutputSessionChanged(sessionId: Int) {
++    syncEqualizerOutput(sessionId, ref.isPlaying)
++  }
++
 +  private var originalSource: MediaSource? = null
 +  private var nextOriginalSource: MediaSource? = null
 +  private var sourceRange: PlaybackWindow? = null
@@ -625,10 +813,11 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioPlayer.kt b/android/s
    val serviceConnection = AudioPlaybackServiceConnection(WeakReference(this), appContext)
  
    val isLive: Boolean
-@@ -85,16 +279,172 @@
+@@ -85,16 +323,173 @@ class AudioPlayer(
  
    init {
      installPlayerListeners()
++    ref.addAnalyticsListener(equalizerOutputListener)
 +    ref.addAudioOffloadListener(offloadListener)
 +    /**
 +     * What the source says it is playing. On an internet radio this is the ICY
@@ -802,7 +991,7 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioPlayer.kt b/android/s
    }
  
    fun setActiveForLockScreen(active: Boolean, metadata: Metadata? = null, options: AudioLockScreenOptions? = null) {
-@@ -145,6 +495,14 @@
+@@ -145,6 +540,14 @@ class AudioPlayer(
    }
  
    override fun onPlaybackStateUpdated(playbackState: Int, justFinished: Boolean) {
@@ -817,7 +1006,7 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioPlayer.kt b/android/s
      val updateMap = mutableMapOf<String, Any?>(
        "playbackState" to playbackStateToString(playbackState)
      )
-@@ -172,6 +530,7 @@
+@@ -172,6 +575,7 @@ class AudioPlayer(
      }
  
      samplingEnabled = enabled
@@ -825,7 +1014,7 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioPlayer.kt b/android/s
      if (enabled) {
        createVisualizer()
      } else {
-@@ -180,8 +539,21 @@
+@@ -180,8 +584,21 @@ class AudioPlayer(
      }
    }
  
@@ -848,7 +1037,16 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioPlayer.kt b/android/s
      val pitch = if (preservesPitch) 1f else playbackRate
      ref.playbackParameters = PlaybackParameters(playbackRate, pitch)
    }
-@@ -215,13 +587,16 @@
+@@ -192,7 +609,7 @@ class AudioPlayer(
+   }
+ 
+   override fun currentStatus(): Map<String, Any?> {
+-    val isMuted = ref.volume == 0f
++    val isMuted = volume == 0f
+     val isLooping = ref.repeatMode == Player.REPEAT_MODE_ONE
+     val isLoaded = ref.playbackState == Player.STATE_READY
+     val isBuffering = ref.playbackState == Player.STATE_BUFFERING
+@@ -215,13 +632,16 @@ class AudioPlayer(
        "isBuffering" to isBuffering,
        "isLive" to isLive,
        "currentOffsetFromLive" to currentOffsetFromLive,
@@ -866,16 +1064,40 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioPlayer.kt b/android/s
    }
  
    private fun sendAudioSampleUpdate(sample: List<Float>) {
-@@ -277,6 +652,9 @@
+@@ -277,6 +697,11 @@ class AudioPlayer(
    }
  
    override fun releasePlayer() {
++    equalizerRamp?.cancel()
 +    musicSpectrum.setActive(false)
 +    abRepeat.clear(false); originalSource = null; nextOriginalSource = null
++    ref.removeAnalyticsListener(equalizerOutputListener)
 +    ref.removeAudioOffloadListener(offloadListener)
      mediaSession.release()
      if (isActiveForLockScreen) {
        serviceConnection.playbackServiceBinder?.service?.unregisterPlayer()
+diff --git a/android/src/main/java/expo/modules/audio/AudioPlaylist.kt b/android/src/main/java/expo/modules/audio/AudioPlaylist.kt
+index f3536d5..b0b5b1d 100644
+--- a/android/src/main/java/expo/modules/audio/AudioPlaylist.kt
++++ b/android/src/main/java/expo/modules/audio/AudioPlaylist.kt
+@@ -170,7 +170,7 @@ class AudioPlaylist(
+   }
+ 
+   override fun currentStatus(): Map<String, Any?> {
+-    val isMuted = ref.volume == 0f
++    val isMuted = volume == 0f
+     val isLoaded = ref.playbackState == Player.STATE_READY
+     val isBuffering = ref.playbackState == Player.STATE_BUFFERING
+     val playingStatus = if (isBuffering) intendedPlayingState else ref.isPlaying
+@@ -186,7 +186,7 @@ class AudioPlaylist(
+       "isLoaded" to if (ref.playbackState == Player.STATE_ENDED) true else isLoaded,
+       "playbackRate" to if (ref.isPlaying) ref.playbackParameters.speed else currentRate,
+       "muted" to isMuted,
+-      "volume" to ref.volume,
++      "volume" to volume,
+       "loop" to loopMode.value,
+       "didJustFinish" to false
+     )
 diff --git a/android/src/main/java/expo/modules/audio/AudioRecords.kt b/android/src/main/java/expo/modules/audio/AudioRecords.kt
 --- a/android/src/main/java/expo/modules/audio/AudioRecords.kt
 +++ b/android/src/main/java/expo/modules/audio/AudioRecords.kt
@@ -1078,9 +1300,10 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioUtils.kt b/android/sr
      .build()
  }
 diff --git a/android/src/main/java/expo/modules/audio/BaseAudioPlayer.kt b/android/src/main/java/expo/modules/audio/BaseAudioPlayer.kt
+index 149e907..3be4d95 100644
 --- a/android/src/main/java/expo/modules/audio/BaseAudioPlayer.kt
 +++ b/android/src/main/java/expo/modules/audio/BaseAudioPlayer.kt
-@@ -15,10 +15,6 @@
+@@ -15,10 +15,6 @@ import kotlinx.coroutines.Job
  import kotlinx.coroutines.cancel
  import kotlinx.coroutines.delay
  import kotlinx.coroutines.launch
@@ -1091,20 +1314,42 @@ diff --git a/android/src/main/java/expo/modules/audio/BaseAudioPlayer.kt b/andro
  import java.util.UUID
  
  /**
-@@ -48,24 +44,28 @@
+@@ -39,6 +35,21 @@ abstract class BaseAudioPlayer(
+   override var isPaused = false
+   override var isMuted = false
+   override var previousVolume = 1f
++  final override var focusDucked = false
++    private set
++  final override var startupGain = 1f
++    protected set(value) {
++      if (field == value) return
++      field = value
++      applyOutputVolume()
++    }
++
++  fun updateFocusDuck(ducked: Boolean) {
++    if (focusDucked == ducked) return
++    focusDucked = ducked
++    applyOutputVolume()
++  }
++
+   override var onPlaybackStateChange: ((Boolean) -> Unit)? = null
+   override val player get() = ref
+ 
+@@ -48,24 +59,28 @@ abstract class BaseAudioPlayer(
    protected var intendedPlayingState = false
    private var playing = false
    private var updateJob: Job? = null
 +  private var statusIntervalMs = updateInterval.toLong().coerceAtLeast(16L)
 +  protected val hasPeriodicStatusUpdates: Boolean get() = updateJob?.isActive == true
- 
++
 +  protected fun setStatusUpdateInterval(intervalMs: Long) {
 +    val bounded = intervalMs.coerceAtLeast(16L)
 +    if (statusIntervalMs == bounded) return
 +    statusIntervalMs = bounded
 +    startUpdating()
 +  }
-+
+ 
    protected fun startUpdating() {
      updateJob?.cancel()
 -    updateJob = flow {
@@ -1132,16 +1377,17 @@ diff --git a/android/src/main/java/expo/modules/audio/BaseAudioPlayer.kt b/andro
    }
  
    protected fun sendStatusUpdate(map: Map<String, Any?>? = null) {
-@@ -78,7 +78,7 @@
+@@ -78,7 +93,8 @@ abstract class BaseAudioPlayer(
      val listener = object : Player.Listener {
        override fun onIsPlayingChanged(isPlaying: Boolean) {
          playing = isPlaying
 -        onPlaybackStateChange?.invoke(isPlaying)
++        this@BaseAudioPlayer.onAudibleStateChanged(isPlaying)
 +        startUpdating()
  
          val isTransient = !isPlaying &&
            (ref.playbackState == Player.STATE_ENDED || ref.playbackState == Player.STATE_BUFFERING)
-@@ -86,12 +86,42 @@
+@@ -86,12 +102,46 @@ abstract class BaseAudioPlayer(
            intendedPlayingState = isPlaying
          }
  
@@ -1164,6 +1410,10 @@ diff --git a/android/src/main/java/expo/modules/audio/BaseAudioPlayer.kt b/andro
          sendStatusUpdate(mapOf("playing" to isPlaying))
        }
  
++      override fun onAudioSessionIdChanged(audioSessionId: Int) {
++        this@BaseAudioPlayer.onOutputSessionChanged(audioSessionId)
++      }
++
 +      override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
 +        val wasIntendedPlaying = intendedPlayingState
 +        intendedPlayingState = playWhenReady
@@ -1184,6 +1434,17 @@ diff --git a/android/src/main/java/expo/modules/audio/BaseAudioPlayer.kt b/andro
        override fun onIsLoadingChanged(isLoading: Boolean) {
          this@BaseAudioPlayer.onLoadingChanged(isLoading)
        }
+@@ -129,6 +179,10 @@ abstract class BaseAudioPlayer(
+     ref.addListener(listener)
+   }
+ 
++  protected open fun onAudibleStateChanged(playing: Boolean) = Unit
++
++  protected open fun onOutputSessionChanged(sessionId: Int) = Unit
++
+   protected open fun onLoadingChanged(isLoading: Boolean) {
+     sendStatusUpdate()
+   }
 diff --git a/android/src/main/java/expo/modules/audio/FragmentSeekingExtractor.kt b/android/src/main/java/expo/modules/audio/FragmentSeekingExtractor.kt
 new file mode 100644
 --- /dev/null
@@ -1612,6 +1873,111 @@ new file mode 100644
 +    fun int(b: ByteArray, k: Int): Int =
 +      (b[k].toInt() and 0xff shl 24) or (b[k + 1].toInt() and 0xff shl 16) or
 +        (b[k + 2].toInt() and 0xff shl 8) or (b[k + 3].toInt() and 0xff)
++  }
++}
+diff --git a/android/src/main/java/expo/modules/audio/Playable.kt b/android/src/main/java/expo/modules/audio/Playable.kt
+index a67e785..8c2d86a 100644
+--- a/android/src/main/java/expo/modules/audio/Playable.kt
++++ b/android/src/main/java/expo/modules/audio/Playable.kt
+@@ -22,7 +22,9 @@ interface Playable {
+   val currentTime: Double get() = player.currentPosition / 1000.0
+   val duration: Double get() = if (player.duration != C.TIME_UNSET) player.duration / 1000.0 else 0.0
+   val isPlaying: Boolean get() = player.isPlaying
+-  val volume: Float get() = player.volume
++  val volume: Float get() = if (isMuted) 0f else previousVolume
++  val focusDucked: Boolean get() = false
++  val startupGain: Float get() = 1f
+ 
+   fun play() = player.play()
+ 
+@@ -30,17 +32,14 @@ interface Playable {
+ 
+   fun seekTo(seconds: Double) = player.seekTo((seconds * 1000L).toLong())
+ 
++  fun applyOutputVolume() {
++    player.volume = playbackOutputVolume(previousVolume, isMuted, focusDucked, startupGain)
++  }
++
+   fun setVolume(volume: Float?) = appContext?.mainQueue?.launch {
+     val boundedVolume = volume?.coerceIn(0f, 1f) ?: 1f
+-    if (isMuted) {
+-      if (boundedVolume > 0f) {
+-        previousVolume = boundedVolume
+-      }
+-      player.volume = 0f
+-    } else {
+-      previousVolume = boundedVolume
+-      player.volume = boundedVolume
+-    }
++    if (!isMuted || boundedVolume > 0f) previousVolume = boundedVolume
++    applyOutputVolume()
+   }
+ 
+   fun setPlaybackRate(rate: Float)
+diff --git a/android/src/main/java/expo/modules/audio/PlaybackOutputGain.kt b/android/src/main/java/expo/modules/audio/PlaybackOutputGain.kt
+new file mode 100644
+index 0000000..9308ae2
+--- /dev/null
++++ b/android/src/main/java/expo/modules/audio/PlaybackOutputGain.kt
+@@ -0,0 +1,60 @@
++package expo.modules.audio
++
++private const val EQUALIZER_STARTUP_MS = 200L
++private const val OUTPUT_GAIN_UPDATE_MS = 20L
++private const val MAX_PLAYOUT_WAIT_MS = 1_000L
++
++/** Apply transient gains after app volume, ReplayGain, and any app-owned fades. */
++internal fun playbackOutputVolume(volume: Float, muted: Boolean, ducked: Boolean, startupGain: Float): Float =
++  if (muted) 0f else volume * (if (ducked) 0.5f else 1f) * startupGain
++
++/** One soft start for each prepared audio session with the equalizer enabled. */
++internal class EqualizerStartupGain {
++  private var enabled = false
++  private var warmedSession = 0
++  private var rampSession = 0
++  private var readyAt: Long? = null
++  private var startedAt: Long? = null
++
++  fun configure(enabled: Boolean, sessionId: Int, alreadyPlaying: Boolean) {
++    // Live EQ changes should preserve the volume of music already sounding.
++    if (enabled && !this.enabled && alreadyPlaying && sessionId > 0) warmedSession = sessionId
++    this.enabled = enabled
++    if (!enabled) {
++      readyAt = null
++      startedAt = null
++    }
++  }
++
++  fun gain(sessionId: Int, playing: Boolean, now: Long, outputAdvancing: Boolean = false): Float {
++    if (!enabled || sessionId <= 0 || sessionId == warmedSession) return 1f
++    if (rampSession != sessionId || !playing) {
++      rampSession = sessionId
++      readyAt = null
++      startedAt = null
++    }
++    if (!playing) return 0f
++    val ready = readyAt ?: now.also { readyAt = it }
++    // STATE_READY can arrive before the mixer consumes the first sample.
++    // Give audio playout the full envelope from its own start notification.
++    // A route that never sends the notification still gets a finite ramp.
++    val start = startedAt ?: if (outputAdvancing || now - ready >= MAX_PLAYOUT_WAIT_MS) {
++      now.also { startedAt = it }
++    } else {
++      return 0f
++    }
++    val elapsed = (now - start).coerceIn(0L, EQUALIZER_STARTUP_MS)
++    if (elapsed == EQUALIZER_STARTUP_MS) {
++      warmedSession = sessionId
++      readyAt = null
++      startedAt = null
++    }
++    return elapsed / EQUALIZER_STARTUP_MS.toFloat()
++  }
++
++  fun nextUpdateDelay(now: Long): Long {
++    val ready = readyAt
++    if (startedAt != null || ready == null) return OUTPUT_GAIN_UPDATE_MS
++    return (MAX_PLAYOUT_WAIT_MS - (now - ready)).coerceAtLeast(1L)
 +  }
 +}
 diff --git a/android/src/main/java/expo/modules/audio/PlaybackPowerPolicy.kt b/android/src/main/java/expo/modules/audio/PlaybackPowerPolicy.kt

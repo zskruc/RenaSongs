@@ -21,6 +21,8 @@ import uk from './locales/uk.json';
 import pl from './locales/pl.json';
 import sv from './locales/sv.json';
 import ptBR from './locales/pt-BR.json';
+import ro from './locales/ro.json';
+import cs from './locales/cs.json';
 
 type Dict = Record<string, string>;
 /**
@@ -56,6 +58,8 @@ export const LANGUAGES = [
   { code: 'pl', name: 'Polski', dict: pl },
   { code: 'sv', name: 'Svenska', dict: sv },
   { code: 'pt-BR', name: 'Português (Brasil)', dict: ptBR },
+  { code: 'ro', name: 'Română', dict: ro },
+  { code: 'cs', name: 'Čeština', dict: cs },
 ] as const satisfies readonly LangDef[];
 
 export type Language = (typeof LANGUAGES)[number]['code'];

@@ -49,31 +49,50 @@ test('choosing By album overrides a legacy artist sort and remains selected afte
   } finally { await act(async () => root?.unmount()); }
 });
 
-test('the real artist playback binding reads the latest sorted queue even when TrackRow memo keeps the original callback', async () => {
+test('artist rows, playback, shuffle and selection use the latest sorted list, including the favorites filter', async () => {
   const ast = ts.createSourceFile('screen.tsx', source('../src/app/artist/songs/[id].tsx'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  const body = (ast.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'ArtistSongsScreen') as ts.FunctionDeclaration).body!;
-  const ref = body.statements.find((node) => ts.isVariableStatement(node) && node.declarationList.declarations.some((value) => value.name.getText(ast) === 'latestPlayback'))!;
+  const body = (ast.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'ArtistSongs') as ts.FunctionDeclaration).body!;
+  const declaration = (key: string) => body.statements.find((node) => ts.isVariableStatement(node)
+    && node.declarationList.declarations.some((value) => value.name.getText(ast) === key))!.getText(ast);
+  const method = (key: string) => body.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === key)!.getText(ast);
   const effect = body.statements.find((node) => ts.isExpressionStatement(node) && node.getText(ast).startsWith('useLayoutEffect') && node.getText(ast).includes('latestPlayback.current'))!;
-  const dispatcher = body.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'playLatestSong')!;
   const rowAst = ts.createSourceFile('row.tsx', source('../src/components/TrackRow.tsx'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const compareSource = rowAst.statements.filter((node) => ts.isFunctionDeclaration(node) && ['sameMenuContext', 'propsEqual'].includes(node.name?.text ?? '')).map((node) => node.getText(rowAst)).join('\n');
   const compare = execute(`${compareSource}; exports.compare = propsEqual;`, {}).compare;
-  let renders = 0, owner = { username: 'A' }; const calls: any[] = [];
+  let renders = 0, owner = { username: 'A' }; const calls: any[] = [], selections: any[] = [];
   const Row = React.memo(function MemoRow(props: any) { renders++; return React.createElement('Row', props); }, compare);
-  const Binding = execute(`exports.Binding = function Binding({shown}) {
+  const Binding = execute(`exports.Binding = function Binding({all, onlyFavorites = false, starred = {}, selectedIds}) {
     const name='Artist', id='artist', profile='profile-A', owner=useAuthStore.getState().auth;
-    ${ref.getText(ast)} ${effect.getText(ast)} ${dispatcher.getText(ast)}
-    return element(Row,{song:shown[0],onPress:()=>playLatestSong(shown[0].id)});
-  };`, {}, { useRef: React.useRef, useLayoutEffect: React.useLayoutEffect, captureLyricOwner: () => () => true,
+    const setSelectedIds = () => {};
+    ${declaration('visibleSongs')}
+    const shown = visibleSongs;
+    ${declaration('latestPlayback')} ${effect.getText(ast)}
+    ${method('getLatestSongs')} ${method('playLatestSong')} ${method('runSelection')}
+    return element('Screen', {play:()=>playLatestSong(), shuffle:()=>playLatestSong(undefined,true),
+      select:(cb)=>runSelection(cb)}, shown.map((song)=>element(Row,{key:song.id,song,onPress:()=>playLatestSong(song.id)})));
+  };`, {}, { useRef: React.useRef, useMemo: React.useMemo, useLayoutEffect: React.useLayoutEffect, NO_SONGS: [], captureLyricOwner: () => () => true,
     useAuthStore: { getState: () => ({ auth: owner }) }, profileScopeId: () => 'profile-A', playQueue: (...args: any[]) => calls.push(args), element: React.createElement, Row }).Binding;
   const a = { id: 'a' }, b = { id: 'b' }, c = { id: 'c' }; let root!: ReactTestRenderer;
   try {
-    await act(async () => { root = create(React.createElement(Binding, { shown: [a, b, c] })); });
-    const press = root.root.findByType('Row' as any).props.onPress;
-    await act(async () => { root.update(React.createElement(Binding, { shown: [a, c, b] })); });
-    assert.equal(renders, 1, 'the real TrackRow comparator intentionally ignores callback identity');
+    await act(async () => { root = create(React.createElement(Binding, { all: [a, b, c] })); });
+    const [press, , removedPress] = root.root.findAllByType('Row' as any).map((element) => element.props.onPress);
+    await act(async () => { root.update(React.createElement(Binding, { all: [a, c, b] })); });
+    assert.equal(renders, 3, 'the real TrackRow comparator intentionally ignores callback identity');
     press(); assert.deepEqual(calls[0][0].map((song: any) => song.id), ['a', 'c', 'b']); assert.equal(calls[0][1], 0);
-    owner = { username: 'B' }; press(); assert.equal(calls.length, 1, 'old scope cannot start another queue');
+    await act(async () => { root.update(React.createElement(Binding, {
+      all: [a, c, b], onlyFavorites: true, starred: { data: { songs: [b, a] } }, selectedIds: new Set(['a', 'c']),
+    })); });
+    const latest = root.root.findByType('Screen' as any).props;
+    assert.deepEqual(root.root.findAllByType('Row' as any).map((element) => element.props.song.id), ['a', 'b']);
+    latest.play(); latest.shuffle(); press(); latest.select((selection: unknown) => selections.push(selection));
+    removedPress();
+    assert.equal(calls.length, 4, 'a removed row cannot play through an old callback');
+    assert.deepEqual(calls.slice(1).map((call) => Array.from(call[0], (song: any) => song.id)), [['a', 'b'], ['a', 'b'], ['a', 'b']]);
+    assert.equal(calls[2][4].shuffled, true);
+    assert.equal(calls[2][4].restrictToSource, true);
+    assert.deepEqual(selections.map((selection) => Array.from(selection, (song: any) => song.id)), [['a']]);
+    owner = { username: 'B' }; press(); latest.play(); latest.shuffle(); latest.select(() => assert.fail('stale selection'));
+    assert.equal(calls.length, 4, 'old scope cannot start another queue');
   } finally { await act(async () => root?.unmount()); }
 });
 import { defaultCustomizationBoundary } from './helpers/defaultCustomizationBoundary';

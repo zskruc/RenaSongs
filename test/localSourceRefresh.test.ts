@@ -7,14 +7,21 @@ import ts from 'typescript';
 import { createCoverIndex } from '../src/lib/coverIndex';
 import { songNeedsReread } from '../src/lib/songReread';
 import { sharedAlbumEdition } from '../src/lib/albumEdition';
+import { isFlac, isMp4, readFlacTags, readMp4Tags } from '../src/lib/containerTags';
+import { base64ToUint8, parseID3 } from '../src/lib/id3';
+import type { LocalTagFile } from '../modules/listening-tools';
 
-function harness() {
+function harness(openLocalTagFile: (uri: string) => Promise<LocalTagFile | null> = async () => null) {
   const TREE = 'content://provider/tree/primary%3AMusic';
   const doc = (path: string) => `${TREE}/document/${encodeURIComponent(`primary:Music/${path}`)}`;
   const album = doc('Album'), a = doc('Album/a.mp3'), b = doc('Album/b.mp3');
   const files = new Map<string, string[]>([[TREE, [album]], [album, [a]]]);
   const stamps = new Map([[a, 1000], [b, 2000]]), storage = new Map<string, string>(), catalogs = new Map<string, any>();
-  const reads: string[] = [], copies: string[] = [], deletions: string[] = []; let copyFails = false; let blocked: Promise<void> | undefined, failDir: string | undefined, saves = 0;
+  const reads: string[] = [], copies: string[] = [], deletions: string[] = [];
+  const tagContents = new Map<string, Buffer>();
+  const stats: string[] = [], nativeListings: string[] = [], legacyListings: string[] = [], phases: string[] = [];
+  let fastListing = false;
+  let copyFails = false; let blocked: Promise<void> | undefined, failDir: string | undefined, saves = 0;
   const clone = (value: any) => value ? structuredClone(value) : null;
   const Db = {
     saveCatalog: async (_dir: string, name: string, value: any) => { catalogs.set(name, clone(value)); saves++; },
@@ -27,23 +34,113 @@ function harness() {
   };
   const fs = { documentDirectory: 'file:///app/', EncodingType: { Base64: 'base64' },
     makeDirectoryAsync: async () => {}, deleteAsync: async (uri: string) => { deletions.push(uri); }, writeAsStringAsync: async () => {},
-    getInfoAsync: async (uri: string) => ({ exists: true, modificationTime: (stamps.get(uri) ?? 0) / 1000, size: 10 }),
-    readAsStringAsync: async (uri: string) => { reads.push(uri); await blocked; return ''; },
+    getInfoAsync: async (uri: string) => { stats.push(uri); return { exists: true, modificationTime: (stamps.get(uri) ?? 0) / 1000, size: tagContents.get(uri)?.length ?? 10 }; },
+    readAsStringAsync: async (uri: string, { position, length }: { position: number; length: number }) => {
+      reads.push(uri);
+      await blocked;
+      return tagContents.get(uri)?.subarray(position, position + Math.min(length, 17)).toString('base64') ?? '';
+    },
     copyAsync: async ({ from }: any) => { copies.push(from); if (copyFails) throw new Error('image source unavailable'); },
-    StorageAccessFramework: { readDirectoryAsync: async (uri: string) => { if (uri === failDir) throw new Error('permission'); return files.get(uri) ?? []; } },
+    StorageAccessFramework: { readDirectoryAsync: async (uri: string) => { legacyListings.push(uri); if (uri === failDir) throw new Error('permission'); return files.get(uri) ?? []; } },
   };
   const mocks: Record<string, any> = { 'expo-file-system/legacy': fs, 'expo-media-library/legacy': {},
-    '@/lib/perfLog': { bump: () => {} }, '@/store/scanProgress': { useScanProgress: { getState: () => ({ begin() {}, tick() {}, start() {}, startCovers() {}, done() {} }) } },
-    './containerTags': { isFlac: () => false, isMp4: () => false }, './id3': { base64ToUint8: () => new Uint8Array(), parseID3: () => ({}) },
+    '../../modules/listening-tools': { openLocalTagFile, listLocalMusicDirectory: async (uri: string) => {
+      if (!fastListing) return null;
+      nativeListings.push(uri);
+      if (uri === failDir) throw new Error('permission');
+      return (files.get(uri) ?? []).map((entry) => ({
+        uri: entry, name: decodeURIComponent(entry).split('/').at(-1),
+        directory: files.has(entry), modifiedMs: stamps.get(entry), size: 10,
+      }));
+    } },
+    '@/lib/perfLog': { bump: () => {}, timed: (phase: string, operation: () => Promise<unknown>) => { phases.push(phase); return operation(); } },
+    '@/store/scanProgress': { useScanProgress: { getState: () => ({ begin() {}, tick() {}, start() {}, startCovers() {}, done() {} }) } },
+    './containerTags': { isFlac, isMp4, readFlacTags, readMp4Tags }, './id3': { base64ToUint8, parseID3 },
     './localDb': Db, './storage': { getItem: async (key: string) => storage.get(key) ?? null, setItem: async (key: string, value: string) => { storage.set(key, value); } },
     './coverIndex': { createCoverIndex }, './songReread': { songNeedsReread }, './albumEdition': { sharedAlbumEdition },
   };
   const exports: any = {};
   const code = ts.transpileModule(readFileSync(new URL('../src/lib/localLibrary.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   runInNewContext(code, { exports, require: (id: string) => { if (id in mocks) return mocks[id]; throw new Error(`Unexpected ${id}`); }, Uint8Array, Map, Set, Promise, console });
-  return { api: exports, TREE, album, a, b, doc, files, stamps, reads, copies, deletions, catalogs, failCopies: () => { copyFails = true; }, saves: () => saves,
+  return { api: exports, TREE, album, a, b, doc, files, stamps, reads, copies, deletions, catalogs, stats, tagContents,
+    nativeListings, legacyListings, phases, enableFastListing: () => { fastListing = true; },
+    failCopies: () => { copyFails = true; }, saves: () => saves,
     fail: (dir?: string) => { failDir = dir; }, block: (gate?: Promise<void>) => { blocked = gate; } };
 }
+
+function id3v1(): Buffer {
+  const file = Buffer.alloc(256);
+  file.write('TAGLast track', 128, 'ascii');
+  return file;
+}
+
+function taggedFlac(): Buffer {
+  const title = Buffer.from('TITLE=FLAC song');
+  const lengths = Buffer.alloc(12);
+  lengths.writeUInt32LE(1, 4);
+  lengths.writeUInt32LE(title.length, 8);
+  return Buffer.concat([Buffer.from('fLaC'), Buffer.from([0x84, 0, 0, 12 + title.length]), lengths, title]);
+}
+
+function taggedM4a(): Buffer {
+  function box(name: string, ...parts: Buffer[]): Buffer {
+    const header = Buffer.alloc(8);
+    header.writeUInt32BE(8 + parts.reduce((sum, part) => sum + part.length, 0));
+    header.write(name, 4, 'latin1');
+    return Buffer.concat([header, ...parts]);
+  }
+  const title = box('©nam', box('data', Buffer.alloc(8), Buffer.from('M4A song')));
+  const metadata = box('meta', Buffer.alloc(4), box('ilst', title));
+  return Buffer.concat([box('ftyp'), box('mdat', Buffer.alloc(4096)), box('moov', box('udta', metadata))]);
+}
+
+test('MP3, FLAC and M4A tag reads reuse one seekable Android file per parse and close it', async () => {
+  const fixtures = new Map([
+    ['file:///song.mp3', { bytes: id3v1(), title: 'Last track' }],
+    ['content://provider/tree/music/document/track.flac', { bytes: taggedFlac(), title: 'FLAC song' }],
+    ['content://provider/tree/music/document/track.m4a', { bytes: taggedM4a(), title: 'M4A song' }],
+  ]);
+  const opened: string[] = [], closed: string[] = [], offsets = new Map<string, number[]>();
+  const h = harness(async (uri) => {
+    const bytes = fixtures.get(uri)!.bytes;
+    const positions: number[] = [];
+    offsets.set(uri, positions);
+    opened.push(uri);
+    return { size: bytes.length, read: async (position, length) => {
+      positions.push(position);
+      return bytes.subarray(position, position + length);
+    }, close: async () => { closed.push(uri); } };
+  });
+  for (const [uri, fixture] of fixtures) {
+    assert.equal((await h.api.readTags(uri)).title, fixture.title);
+    assert.ok(offsets.get(uri)!.length > 1);
+  }
+  assert.deepEqual(opened, [...fixtures.keys()]);
+  assert.deepEqual(closed, opened);
+  assert.deepEqual(h.reads, []);
+  assert.deepEqual(h.stats, []);
+});
+
+test('non-seekable providers and late native read failures retain the legacy short-read recovery', async () => {
+  const opened: string[] = [], closed: string[] = [];
+  const h = harness(async (uri) => {
+    if (uri.endsWith('pipe.mp3')) throw new Error('not seekable');
+    const bytes = id3v1();
+    opened.push(uri);
+    return { size: bytes.length, read: async (position, length) => {
+      if (position > 0) throw new Error('seek failed');
+      return bytes.subarray(position, position + length);
+    }, close: async () => { closed.push(uri); } };
+  });
+  for (const uri of ['content://provider/pipe.mp3', 'content://provider/seek.mp3']) {
+    h.tagContents.set(uri, id3v1());
+    assert.equal((await h.api.readTags(uri, 16_384, id3v1().length)).title, 'Last track');
+    assert.ok(h.reads.filter((found) => found === uri).length > 2);
+  }
+  assert.deepEqual(opened, ['content://provider/seek.mp3']);
+  assert.deepEqual(closed, opened);
+  assert.deepEqual(h.stats, []);
+});
 
 test('folder refresh retains unchanged tags, adds/removes files, discovers side artwork and manual rescan checks changed timestamps', async () => {
   const h = harness(), first = await h.api.ensureScanned('folder', [h.TREE]);
@@ -102,5 +199,41 @@ test('a previously empty chosen folder notices music added later', async () => {
   assert.equal(h.catalogs.get(first.src.name).songs.length, 0);
   h.files.set(h.TREE, [h.album]);
   assert.equal(await h.api.refreshSource('folder', [h.TREE]), true);
+  assert.equal(h.catalogs.get(first.src.name).songs.length, 1);
+});
+
+test('native SAF listing keeps the existing document identity and skips per-file info calls', async () => {
+  const h = harness(); h.enableFastListing();
+  const dottedFolder = h.doc('Album.01'), added = h.doc('Album.01/song.mp3');
+  h.files.set(h.TREE, [h.album, dottedFolder]);
+  h.files.set(dottedFolder, [added]);
+  const { src } = await h.api.ensureScanned('folder', [h.TREE]);
+  const byId = new Map(h.catalogs.get(src.name).songs.map((song: any) => [song.id, song.addedAt]));
+  assert.equal(byId.get(`local:${h.a}`), 1000);
+  assert.equal(byId.has(`local:${added}`), true, 'the provider MIME still identifies a dotted name as a directory');
+  assert.deepEqual(h.nativeListings, [h.TREE, h.album, dottedFolder]);
+  assert.deepEqual(h.legacyListings, []);
+  assert.deepEqual(h.stats.filter((uri) => uri === h.a || uri === added), []);
+  assert.deepEqual(h.phases.filter((tag) => tag.startsWith('local scan')), [
+    'local scan · folder listing', 'local scan · folder tags', 'local scan · folder artwork', 'local scan · folder DB write',
+  ]);
+  h.reads.length = 0;
+  assert.equal(await h.api.refreshSource('folder', [h.TREE]), false);
+  assert.equal(h.reads.length, 0);
+  h.stamps.set(h.a, 4000);
+  await h.api.refreshSource('folder', [h.TREE], true);
+  assert.equal(h.reads.includes(h.a), true, 'a manual rescan notices changed tags from provider last-modified time');
+  assert.equal(h.reads.includes(added), false);
+  assert.deepEqual(h.stats.filter((uri) => uri === h.a || uri === added), []);
+});
+
+test('an unavailable native child directory does not fall through to a false empty legacy catalog', async () => {
+  const h = harness(); h.enableFastListing();
+  const first = await h.api.ensureScanned('folder', [h.TREE]);
+  const saved = h.saves();
+  h.fail(h.album);
+  await assert.rejects(h.api.refreshSource('folder', [h.TREE]), /every music folder/);
+  assert.equal(h.saves(), saved);
+  assert.deepEqual(h.legacyListings, []);
   assert.equal(h.catalogs.get(first.src.name).songs.length, 1);
 });

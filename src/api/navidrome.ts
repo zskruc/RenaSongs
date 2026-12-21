@@ -59,17 +59,9 @@ function tokenKey(auth: SubsonicAuth): string {
   return `${auth.serverUrl}|${auth.username}`;
 }
 
-/** Logs into the native API and returns the JWT. */
-async function ndLogin(auth: SubsonicAuth, fresh = false): Promise<string> {
-  // `password` is there when the profile authenticates in cleartext, and it is
-  // the same password: no reason to ask for it twice.
-  const password = auth.ndPassword ?? auth.password;
-  if (!password) throw new NavidromeError(tg('No saved password'), 'auth');
-  const key = tokenKey(auth);
-  if (!fresh && cached?.key === key && Date.now() - cached.at < TOKEN_TTL) return cached.token;
-  // Offline mode stops here, before the socket (see netGate).
+async function ndSession(auth: SubsonicAuth, password: string): Promise<{ token: string; id?: string }> {
   assertCanRequest();
-  const json = await ndWithin(async (signal) => {
+  return ndWithin(async (signal) => {
     let res: Response;
     try {
       res = await fetch(`${auth.serverUrl}/auth/login`, {
@@ -83,11 +75,86 @@ async function ndLogin(auth: SubsonicAuth, fresh = false): Promise<string> {
     }
     if (res.status === 401) throw new NavidromeError(tg('Wrong username or password'), 'auth');
     if (!res.ok) throw new NavidromeError(tg('Network error ({status})', { status: res.status }), 'other');
-    return (await res.json()) as { token?: string };
+    const result = (await res.json()) as { token?: string; id?: string };
+    if (typeof result.token !== 'string' || !result.token) throw new NavidromeError(tg('Unexpected server response'), 'other');
+    return { token: result.token, id: result.id };
   });
-  if (!json.token) throw new NavidromeError(tg('Unexpected server response'), 'other');
-  cached = { key, token: json.token, at: Date.now() };
-  return json.token;
+}
+
+/** Logs into the native API and returns the JWT. */
+async function ndLogin(auth: SubsonicAuth, fresh = false): Promise<string> {
+  const password = auth.ndPassword ?? auth.password;
+  if (!password) throw new NavidromeError(tg('No saved password'), 'auth');
+  const key = tokenKey(auth);
+  if (!fresh && cached?.key === key && Date.now() - cached.at < TOKEN_TTL) return cached.token;
+  const { token } = await ndSession(auth, password);
+  cached = { key, token, at: Date.now() };
+  return token;
+}
+
+interface NdOwnUser {
+  id: string;
+  name?: string;
+  email?: string;
+  [field: string]: unknown;
+}
+
+/** The path comes from the authenticated account, never from editable fields. */
+async function ndSelf(auth: SubsonicAuth, password: string) {
+  const { id, token } = await ndSession(auth, password);
+  if (typeof id !== 'string' || !id) throw new NavidromeError(tg('Unexpected server response'), 'other');
+  const path = `/api/user/${encodeURIComponent(id)}`;
+  const user = await ndAccountRequest<NdOwnUser>(auth, token, path);
+  if (user?.id !== id) throw new NavidromeError(tg('Unexpected server response'), 'other');
+  return { user, path, token };
+}
+
+async function ndAccountRequest<T>(auth: SubsonicAuth, token: string, path: string, body?: NdOwnUser): Promise<T> {
+  assertCanRequest();
+  netTally('nd /api/user');
+  return ndWithin(async (signal) => {
+    let response: Response;
+    try {
+      response = await fetch(`${auth.serverUrl}${path}`, {
+        method: body ? 'PUT' : 'GET',
+        headers: { 'Content-Type': 'application/json', 'x-nd-authorization': `Bearer ${token}` },
+        body: body ? JSON.stringify(body) : undefined,
+        signal,
+      });
+    } catch {
+      throw new NavidromeError(tg('Could not connect to the server'), 'other');
+    }
+    if (response.status === 401) throw new NavidromeError(tg('Wrong username or password'), 'auth');
+    if (response.status === 403) throw new NavidromeError(tg("Your server doesn't let accounts be changed from apps"), 'forbidden');
+    if (response.status === 400 && body?.currentPassword && (await response.text()).includes('currentPassword')) {
+      throw new NavidromeError(tg('The current password is not right'), 'auth');
+    }
+    if (!response.ok) throw new NavidromeError(tg('Server error ({status})', { status: response.status }), 'other', response.status);
+    return (body ? undefined : await response.json()) as T;
+  });
+}
+
+export async function getOwnAccount(auth: SubsonicAuth): Promise<{ name: string; email: string }> {
+  const password = auth.ndPassword ?? auth.password;
+  if (!password) throw new NavidromeError(tg('No saved password'), 'auth');
+  const { user } = await ndSelf(auth, password);
+  return { name: user.name ?? '', email: user.email ?? '' };
+}
+
+export async function updateOwnAccount(
+  auth: SubsonicAuth,
+  currentPassword: string,
+  changes: { name?: string; email?: string; password?: string },
+  checkOwner: () => void,
+): Promise<void> {
+  const { user, path, token } = await ndSelf(auth, currentPassword);
+  // Navidrome writes a whole user document. Preserve its other fields and
+  // include an empty email explicitly so the server clears it.
+  const body: NdOwnUser = { ...user, ...changes };
+  if (changes.password) body.currentPassword = currentPassword;
+  checkOwner();
+  await ndAccountRequest(auth, token, path, body);
+  if (changes.password && cached?.key === tokenKey(auth)) cached = null;
 }
 
 /** What an answer from the native API means, for the paths that write. */

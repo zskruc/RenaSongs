@@ -171,7 +171,8 @@ test('the actual drag surface preserves duplicate keys, accepts fast drops durin
     const before = list(), drop = before.onReorder, originalKey = before.keyExtractor(before.data[0]);
     assert.equal(before.onScroll, 'native-dock-scroll');
     assert.equal(before.autoscrollDelay, 16);
-    assert.equal(before.autoscrollSpeedScale, 16 / 50);
+    assert.equal(before.autoscrollSpeedScale, 0.12);
+    assert.equal(before.animatedAutoscroll, false);
     await act(async () => { before.onDragStart({ index: 0 }); drop({ from: 0, to: 2 }); });
     assert.equal(h.accepted.length, 1); assert.equal(h.accepted[0][2].song, a); assert.equal(h.accepted[0][1].song, a2);
     assert.equal(list().keyExtractor(list().data[2]), originalKey);

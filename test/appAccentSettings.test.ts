@@ -7,6 +7,7 @@ Object.assign(globalThis, { __appAccentSettingsStorage: storage });
 const stubs = new Map([
   ['react-native', "export const Platform = { OS: 'android', select: values => values.android ?? values.default }"],
   ['@/i18n/languages', "export const LANGUAGE_NAMES = { en: 'English', 'zh-CN': '简体中文' }; export const isLanguage = value => value === 'en' || value === 'zh-CN'"],
+  ['@/i18n/systemLanguage', "export const preferredSystemLanguage = () => 'en'"],
   ['@/lib/localLibrary', 'export const hashKey = value => value'],
   ['@/lib/perfLog', 'export const setPerfEnabled = () => {}'],
   ['@/lib/query', 'export const queryClient = { invalidateQueries() {} }'],

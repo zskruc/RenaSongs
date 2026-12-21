@@ -6,7 +6,9 @@
  * Stores and screens that need to pass explicit `auth` import from
  * here (others use `data.ts`, which also handles offline mode).
  */
+import { tg } from '@/i18n';
 import * as Jellyfin from './jellyfin';
+import * as Navidrome from './navidrome';
 import * as Subsonic from './subsonic';
 import {
   type AlbumListType,
@@ -50,13 +52,45 @@ export function makeAuth(
   serverType?: string,
   plainAuth?: boolean,
   withApiKey = false,
+  deviceId?: string,
 ): Promise<SubsonicAuth> {
-  if (serverType === 'jellyfin') return Jellyfin.makeAuth(serverUrl, username, password);
+  if (serverType === 'jellyfin') return Jellyfin.makeAuth(serverUrl, username, password, deviceId);
   if (withApiKey) return Subsonic.makeApiKeyAuth(serverUrl, password, serverType);
   return Subsonic.makeAuth(serverUrl, username, password, serverType, plainAuth);
 }
 
 export const ping = (auth: SubsonicAuth) => api(auth).ping(auth);
+
+/** Change only the signed-in account's password. The server must verify the old password first. */
+export async function changeServerPassword(
+  auth: SubsonicAuth,
+  currentPassword: string,
+  nextPassword: string,
+  checkOwner: () => void,
+): Promise<void> {
+  if (auth.apiKey) throw new Error(tg('This account signs in with an API key.'));
+  if (auth.serverType === 'jellyfin') {
+    checkOwner();
+    return Jellyfin.changePassword(auth, currentPassword, nextPassword);
+  }
+  if (auth.serverType === 'navidrome') {
+    return Navidrome.updateOwnAccount(auth, currentPassword, { password: nextPassword }, checkOwner);
+  }
+
+  // Subsonic's update endpoint only takes the new password. Authorize the
+  // old one in a separate ping and send the mutation under that same login.
+  const verified = await Subsonic.makeAuth(auth.serverUrl, auth.username, currentPassword, auth.serverType, auth.plainAuth);
+  try {
+    await Subsonic.ping(verified);
+  } catch (error) {
+    if (error instanceof Subsonic.SubsonicRequestError && error.code === 40) {
+      throw new Error(tg('The current password is not right'));
+    }
+    throw error;
+  }
+  checkOwner();
+  await Subsonic.changePassword(verified, nextPassword);
+}
 
 /**
  * Does the server at `serverUrl` respond with these credentials? Short probe

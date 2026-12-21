@@ -41,6 +41,7 @@ import { getAlbum, getAppearsOn, getArtist, type Song } from '@/api/data';
 import { BackChevron } from '@/components/BackChevron';
 import { Dialog } from '@/components/Dialog';
 import { EmptyState } from '@/components/EmptyState';
+import { FavoriteFilterToggle } from '@/components/FavoriteFilterToggle';
 import { Message } from '@/components/Message';
 import { SelectionBar } from '@/components/SelectionBar';
 import { SheetModal } from '@/components/SheetModal';
@@ -48,6 +49,7 @@ import { TrackListSkeleton } from '@/components/TrackListSkeleton';
 import { TrackRow } from '@/components/TrackRow';
 import { useAccent } from '@/hooks/useAccent';
 import { useDownloadMessage } from '@/hooks/useDownloadMessage';
+import { useStarred } from '@/hooks/useFavoriteIds';
 import { useScreenBottomPadding } from '@/hooks/useScreenBottomPadding';
 import { useListPadding } from '@/hooks/useScreenSize';
 import { useSelectionMenu } from '@/hooks/useSelectionMenu';
@@ -80,11 +82,16 @@ import {
 const NO_SONGS: Song[] = [];
 
 export default function ArtistSongsScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const profile = useAuthStore(profileScopeId);
+  return <ArtistSongs key={JSON.stringify([profile, id])} id={id} profile={profile} />;
+}
+
+function ArtistSongs({ id, profile }: { id: string; profile: string }) {
   const dockScroll = useLiquidDockScrollHandler();
   // Repaints on a change of appearance or accent: a stack keeps this screen
   // mounted while you are on another one, out of reach of anything else.
   useTheme();
-  const { id } = useLocalSearchParams<{ id: string }>();
   const t = useT();
   // Read at render time: the accent baked into `styles` is whatever it was when
   // this module loaded, which is the default green if that happened before the
@@ -94,7 +101,7 @@ export default function ArtistSongsScreen() {
   // Rows stop growing at a reading measure and centre themselves (#131).
   const listPad = useListPadding(spacing.lg);
   const canFetch = useAuthStore((s) => !!s.auth || s.offline);
-  const owner = useAuthStore((s) => s.auth), profile = profileScopeId();
+  const owner = useAuthStore((s) => s.auth);
   const offline = useAuthStore((s) => s.offline);
   const lang = useSettings((s) => s.language);
   const showListArtwork = useSettings((s) => s.showListArtwork);
@@ -149,24 +156,39 @@ export default function ArtistSongsScreen() {
   });
 
   const all = songs ?? NO_SONGS;
+  const [onlyFavorites, setOnlyFavorites] = useState(false);
+  const starred = useStarred(onlyFavorites);
+  const visibleSongs = useMemo(() => {
+    if (!onlyFavorites) return all;
+    if (!starred.data) return NO_SONGS;
+    const favorites = new Set(starred.data.songs.map((song) => song.id));
+    return all.filter((song) => favorites.has(song.id));
+  }, [all, onlyFavorites, starred.data]);
   const sortAlbums = useMemo(() => songs ? albums.map((album) => queryClient.getQueryData<Awaited<ReturnType<typeof getAlbum>>>(['album', album.id])?.album ?? album) : albums, [albums, songs]);
   const {
     songs: shown,
     openSort,
     sortSheet,
-  } = useArtistSongSort(all, id, sortAlbums, lang);
-  const latestPlayback = useRef<{ songs: Song[]; name?: string; id: string; owner: typeof owner; profile: string; owns: () => boolean } | null>(null);
+  } = useArtistSongSort(visibleSongs, id, sortAlbums, lang);
+  const latestPlayback = useRef<{ songs: Song[]; name?: string; id: string; owner: typeof owner; profile: string; owns: () => boolean; onlyFavorites: boolean } | null>(null);
   useLayoutEffect(() => {
-    latestPlayback.current = { songs: shown, name, id, owner, profile, owns: captureLyricOwner(profile) };
+    latestPlayback.current = { songs: shown, name, id, owner, profile, owns: captureLyricOwner(profile), onlyFavorites };
     return () => { latestPlayback.current = null; };
-  }, [shown, name, id, owner, profile]);
-  function playLatestSong(songId: string) {
+  }, [shown, name, id, owner, profile, onlyFavorites]);
+  function getLatestSongs() {
     const latest = latestPlayback.current;
-    if (!latest || !latest.owns() || latest.owner !== useAuthStore.getState().auth || latest.profile !== profileScopeId()) return;
-    const index = latest.songs.findIndex((song) => song.id === songId);
-    if (index >= 0) void playQueue(latest.songs, index, latest.name, `/artist/${latest.id}`);
+    if (latest?.owns() && latest.owner === useAuthStore.getState().auth && latest.profile === profileScopeId()) return latest;
   }
-  const totalSec = useMemo(() => all.reduce((acc, song) => acc + (song.duration ?? 0), 0), [all]);
+
+  function playLatestSong(songId?: string, shuffled = false) {
+    const latest = getLatestSongs();
+    if (!latest?.songs.length) return;
+    const index = songId === undefined ? 0 : latest.songs.findIndex((song) => song.id === songId);
+    if (index >= 0) void playQueue(latest.songs, index, latest.name, `/artist/${latest.id}`, {
+      shuffled, restrictToSource: latest.onlyFavorites,
+    });
+  }
+  const totalSec = useMemo(() => visibleSongs.reduce((acc, song) => acc + (song.duration ?? 0), 0), [visibleSongs]);
 
   // ── Download ─────────────────────────────────────────────────────────────
   // The very group the artist screen's own button uses, so the two say the
@@ -183,6 +205,7 @@ export default function ArtistSongsScreen() {
   // ── Multi-select ─────────────────────────────────────────────────────────
   const [selectedIds, setSelectedIds] = useState<Set<string> | null>(null);
   const selecting = selectedIds !== null;
+  const selectedCount = useMemo(() => selectedIds ? shown.filter((song) => selectedIds.has(song.id)).length : 0, [shown, selectedIds]);
   const justLongPressed = useRef<string | null>(null);
 
   function toggleSelect(sid: string) {
@@ -195,9 +218,9 @@ export default function ArtistSongsScreen() {
   }
 
   function runSelection(fn: (sel: Song[]) => void) {
-    const sel = shown.filter((s) => selectedIds?.has(s.id));
+    const sel = getLatestSongs()?.songs.filter((s) => selectedIds?.has(s.id));
     setSelectedIds(null);
-    if (sel.length > 0) fn(sel);
+    if (sel?.length) fn(sel);
   }
 
   const selectionMenu = useSelectionMenu(runSelection);
@@ -236,7 +259,7 @@ export default function ArtistSongsScreen() {
     );
   }
 
-  const meta = [t('Songs'), songsLabel(all.length, lang), formatTotalDuration(totalSec)]
+  const meta = [t('Songs'), songsLabel(visibleSongs.length, lang), formatTotalDuration(totalSec)]
     .filter(Boolean)
     .join(' · ');
 
@@ -251,7 +274,7 @@ export default function ArtistSongsScreen() {
           <BackChevron />
         )}
         <Text style={styles.title} numberOfLines={1}>
-          {selecting ? t('{n} selected', { n: selectedIds.size }) : (name ?? '')}
+          {selecting ? t('{n} selected', { n: selectedCount }) : (name ?? '')}
         </Text>
         {selecting ? (
           <GlassPressable variant="subtle"
@@ -260,14 +283,14 @@ export default function ArtistSongsScreen() {
             accessibilityLabel={t('Select all')}
             onPress={() =>
               setSelectedIds(
-                selectedIds.size === shown.length ? new Set() : new Set(shown.map((s) => s.id)),
+                selectedCount === shown.length ? new Set() : new Set(shown.map((s) => s.id)),
               )
             }
           >
             <Icon
               name="checkmark-done"
               size={24}
-              color={shown.length > 0 && selectedIds.size === shown.length ? accent : colors.text}
+              color={shown.length > 0 && selectedCount === shown.length ? accent : colors.text}
             />
           </GlassPressable>
         ) : null}
@@ -280,7 +303,7 @@ export default function ArtistSongsScreen() {
       {!selecting ? (
         <View style={styles.actions}>
           <View style={styles.actionsLeft}>
-            {!offline ? (
+            {!offline && !onlyFavorites ? (
               <GlassPressable variant="subtle"
                 hitSlop={10}
                 accessibilityRole="button"
@@ -304,7 +327,7 @@ export default function ArtistSongsScreen() {
                 )}
               </GlassPressable>
             ) : null}
-            {all.length > 1 ? (
+            {shown.length > 1 ? (
               <GlassPressable variant="subtle"
                 hitSlop={10}
                 accessibilityRole="button"
@@ -314,28 +337,33 @@ export default function ArtistSongsScreen() {
                 <Icon name="swap-vertical" size={24} color={colors.textSecondary} />
               </GlassPressable>
             ) : null}
-            <GlassPressable variant="subtle"
+            <FavoriteFilterToggle enabled={onlyFavorites} onToggle={() => setOnlyFavorites((enabled) => !enabled)} />
+            {shown.length > 0 ? <GlassPressable variant="subtle"
               hitSlop={10}
               accessibilityRole="button"
               accessibilityLabel={t('More options')}
               onPress={() => menuRef.current()}
             >
               <Icon name="ellipsis-horizontal" size={26} color={colors.textSecondary} />
-            </GlassPressable>
+            </GlassPressable> : null}
           </View>
           <View style={styles.playRow}>
             <GlassPressable variant="subtle"
               hitSlop={10}
               accessibilityLabel={t('Shuffle')}
-              onPress={() => void playQueue(shown, 0, name, `/artist/${id}`, { shuffled: true })}
+              disabled={!shown.length}
+              accessibilityState={{ disabled: !shown.length }}
+              onPress={() => playLatestSong(undefined, true)}
             >
-              <Icon name="shuffle" size={26} color={colors.textSecondary} />
+              <Icon name="shuffle" size={26} color={shown.length ? colors.textSecondary : colors.textMuted} />
             </GlassPressable>
             <GlassPressable variant="prominent" tint={accent}
-              style={[styles.playButton, { backgroundColor: accent }]}
+              style={[styles.playButton, { backgroundColor: accent, opacity: shown.length ? 1 : 0.4 }]}
               accessibilityRole="button"
               accessibilityLabel={t('Play')}
-              onPress={() => void playQueue(shown, 0, name, `/artist/${id}`)}
+              disabled={!shown.length}
+              accessibilityState={{ disabled: !shown.length }}
+              onPress={() => playLatestSong()}
             >
               <Icon name="play" size={28} color={colors.onAccent} style={{ marginLeft: 3 }} />
             </GlassPressable>
@@ -354,6 +382,11 @@ export default function ArtistSongsScreen() {
           { paddingBottom: bottomPad, paddingHorizontal: listPad },
         ]}
         extraData={selectedIds}
+        ListEmptyComponent={onlyFavorites ? (
+          starred.isLoading ? <ActivityIndicator color={accent} /> : starred.isError && !starred.data ? (
+            <Message text={t("Couldn't load your library.")} onRetry={() => void starred.refetch()} />
+          ) : <EmptyState icon="heart-outline" title={t('No favorites yet')} />
+        ) : undefined}
         renderItem={({ item, index }) => (
           <TrackRow
             song={item}
@@ -387,7 +420,7 @@ export default function ArtistSongsScreen() {
 
       {selecting ? (
         <SelectionBar
-          count={selectedIds.size}
+          count={selectedCount}
           actions={[
             {
               icon: 'add-circle-outline',
@@ -433,13 +466,16 @@ export default function ArtistSongsScreen() {
             <MenuMorphItem
               style={({ pressed }) => [styles.action, pressed && { opacity: 0.6 }]}
               onPress={() => {
-                close(() => openPlaylistPicker(all));
+                close(() => {
+                  const latest = getLatestSongs();
+                  if (latest?.songs.length) openPlaylistPicker(latest.songs);
+                });
               }}
             >
               <Icon name="add-circle-outline" size={22} color={colors.text} />
               <Text style={styles.actionText}>{t('Add to a playlist')}</Text>
             </MenuMorphItem>
-            <MenuMorphItem
+            {!onlyFavorites ? <MenuMorphItem
               style={({ pressed }) => [styles.action, pressed && { opacity: 0.6 }]}
               onPress={() => {
                 close(() => { void deleteArtistDownloads(); });
@@ -449,7 +485,7 @@ export default function ArtistSongsScreen() {
                   red is kept for what does not, like deleting a playlist. */}
               <Icon name="trash-outline" size={22} color={colors.text} />
               <Text style={styles.actionText}>{t('Delete downloads')}</Text>
-            </MenuMorphItem>
+            </MenuMorphItem> : null}
           </>
         )}
       </SheetModal>

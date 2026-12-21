@@ -687,7 +687,7 @@ export function GlobalTabBar() {
                   </View>
                   {showLabels ? (
                     <Text style={[styles.label, here && styles.selectedLabel, amPlus && { fontSize: AMPP_DOCK.labelSize, fontWeight: '500' }, { color }, foregroundShadow]} numberOfLines={1}>
-                      {t(appleMusic && tab.segment === 'library' ? 'Library' : tab.label)}
+                      {t(appleMusic && tab.segment === 'library' ? 'Library' : tab.shortLabel ?? tab.label)}
                     </Text>
                   ) : null}
                 </NavigationItem>

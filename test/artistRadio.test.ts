@@ -24,13 +24,24 @@ test('persisted radio tracks are bounded and omit external media and playable pa
   assert.equal(tracks[0].localUri, undefined);
 });
 
-test('artist radio keeps the seed catalog and accepts related artists or matching genres from the filler pool', () => {
-  const seed = track('seed', { artist: 'Artist', genre: 'Post-Punk' });
+test('artist radio keeps the seed catalog, prioritizes matching genres and bounds untagged substitutes', () => {
+  const seed = track('seed', { artistId: 'artist', artist: 'Artist', genre: 'Post-Punk' });
   const tracks = artistRadioTracks([seed], [
+    track('first', { artistId: 'neighbor' }),
     track('wrong', { artist: 'Other', genre: 'Pop' }),
+    track('unrelated'),
     track('genre', { genre: 'post-punk' }),
-    track('related', { artistId: 'neighbor', genre: 'Rock' }),
+    track('wrong-related-genre', { artistId: 'neighbor', genre: 'Rock' }),
+    track('second', { artists: [{ id: 'artist', name: 'Artist' }] }),
+    track('extra', { artistId: 'neighbor' }),
     track('disliked', { genre: 'Post-Punk' }),
   ], { related: [{ id: 'neighbor' }], eligible: (song) => song.id !== 'disliked' });
-  assert.deepEqual(tracks.map(({ id }) => id), ['seed', 'genre', 'related']);
+  assert.deepEqual(tracks.map(({ id }) => id), ['seed', 'genre', 'first', 'second']);
+});
+
+test('artist radio with enough matches does not add substitutes', () => {
+  const seed = track('seed', { artistId: 'artist', genre: 'Jazz' });
+  const similar = Array.from({ length: 11 }, (_, i) => track(`track-${i}`, { genres: [{ name: 'Jazz' }] }));
+  const tracks = artistRadioTracks([seed], [track('untagged', { artistId: 'artist' }), ...similar]);
+  assert.deepEqual(tracks.map(({ id }) => id), [seed.id, ...similar.map(({ id }) => id)]);
 });

@@ -83,27 +83,28 @@ export default function ListeningYearPage() {
         }}>
           <LinearGradient colors={[toneOf(theme.accent, 0.25, 0.64), '#151923', '#10121A']}
             locations={[0, 0.47, 1]} style={StyleSheet.absoluteFill} />
-          <Text style={styles.brand}>RenaSongs</Text>
-          <Text style={styles.year}>{model.year}</Text>
-          <Text style={styles.title}>{t('Listening year in review')}</Text>
+          {/* The preview is captured as-is, so poster text uses fixed sizes. */}
+          <Text allowFontScaling={false} style={styles.brand}>RenaSongs</Text>
+          <Text allowFontScaling={false} style={styles.year}>{model.year}</Text>
+          <Text allowFontScaling={false} style={styles.title}>{t('Listening year in review')}</Text>
           <View style={styles.metrics}>
             {[
               { value: duration.value, label: t(duration.unit) },
               { value: displayNumber.format(report.songs), label: t('Songs') },
               { value: displayNumber.format(report.activeDays), label: t('Active days') },
             ].map((metric) => <View key={metric.label} style={styles.metric}>
-              <Text numberOfLines={1} adjustsFontSizeToFit style={styles.metricValue}>{metric.value}</Text>
-              <Text style={styles.meta}>{metric.label}</Text>
+              <Text allowFontScaling={false} numberOfLines={1} adjustsFontSizeToFit style={styles.metricValue}>{metric.value}</Text>
+              <Text allowFontScaling={false} style={styles.meta}>{metric.label}</Text>
             </View>)}
           </View>
-          <Text style={styles.groupTitle}>{t('Listening by month')}</Text>
+          <Text allowFontScaling={false} style={styles.groupTitle}>{t('Listening by month')}</Text>
           <View style={styles.months}>
             {months.map((month, index) => {
               const monthName = monthFormat.format(new Date(Date.UTC(model.year, index, 1)));
               const time = listeningDurationParts(month.seconds, language);
               return <View key={month.key} style={styles.month} accessible accessibilityLabel={`${monthName}, ${time.value} ${t(time.unit)}`}>
                 <View style={[styles.bar, { height: 3 + 49 * month.seconds / peak, opacity: month.seconds > 0 ? 0.9 : 0.23 }]} />
-                <Text style={styles.monthNumber}>{index + 1}</Text>
+                <Text allowFontScaling={false} style={styles.monthNumber}>{index + 1}</Text>
               </View>;
             })}
           </View>
@@ -111,10 +112,10 @@ export default function ListeningYearPage() {
             const entries = listeningRankItems(report, type, 'music').slice(0, 5);
             if (!entries.length) return null;
             return <View key={type} style={styles.group}>
-              <Text style={styles.groupTitle}>{t(title)}</Text>
+              <Text allowFontScaling={false} style={styles.groupTitle}>{t(title)}</Text>
               {entries.map((entry, index) => <View key={entry.key} style={styles.rank}>
-                <Text style={styles.rankNumber}>{String(index + 1).padStart(2, '0')}</Text>
-                <Text numberOfLines={1} style={styles.rankTitle}>{entry.title}</Text>
+                <Text allowFontScaling={false} style={styles.rankNumber}>{String(index + 1).padStart(2, '0')}</Text>
+                <Text allowFontScaling={false} numberOfLines={1} style={styles.rankTitle}>{entry.title}</Text>
               </View>)}
             </View>;
           })}

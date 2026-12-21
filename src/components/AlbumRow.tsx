@@ -19,7 +19,7 @@ import { useMediaMenu } from '@/store/mediaMenu';
 import { useSettings } from '@/store/settings';
 import { fontSize, spacing, themed, useTheme } from '@/theme';
 import { bump } from '@/lib/perfLog';
-import { visibleAlbumEdition } from '@/lib/albumEdition';
+import { albumEditionPresentation } from '@/lib/albumEdition';
 import { Cover } from './Cover';
 import { ExplicitBadge, useExplicitBadge } from './ExplicitBadge';
 
@@ -41,7 +41,8 @@ export function AlbumRow({ album, pinned, dimmed, downloaded }: Props) {
   const press = usePressFeedback();
   const appleMusic = useAppleMusicStyle();
   const spacious = useSettings((s) => s.listDensity === 'spacious');
-  const edition = visibleAlbumEdition(album.name, album.version);
+  const editionDisplay = useSettings((s) => s.albumEditionDisplay);
+  const { title, edition } = albumEditionPresentation(album.name, album.version, editionDisplay);
   const subtitle = edition && album.artist ? `${edition} · ${album.artist}` : edition ?? album.artist;
 
   // The fade sits outside the Link: its child is handed to a `Slot`, which
@@ -62,7 +63,7 @@ export function AlbumRow({ album, pinned, dimmed, downloaded }: Props) {
           <Cover uri={coverArtUrl(album.coverArt ?? album.id, COVER.thumb)} size={spacious ? 64 : 56} style={appleMusic ? appleMusicStyles.cover : undefined} />
           <View style={[styles.info, appleMusic && appleMusicStyles.rowInfo]}>
             <Text style={[styles.name, appleMusic && appleMusicStyles.rowTitle]} numberOfLines={1}>
-              {album.name}
+              {title}
             </Text>
             {subtitle || pinned || explicit || downloaded ? (
               <View style={styles.subLine}>

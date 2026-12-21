@@ -13,6 +13,15 @@ export interface QueueState {
   queuedCount: number;
 }
 
+/** A metadata refresh can replace the array while a drop is settling. */
+export function sameQueueOrder(previous: readonly Song[], current: readonly Song[]): boolean {
+  return previous === current || (previous.length === current.length && previous.every((song, index) => {
+    const next = current[index];
+    return song.id === next.id && song.url === next.url
+      && song.queued === next.queued && song.fromMix === next.fromMix;
+  }));
+}
+
 /** A song added by hand: loses the mix mark, gets the queued one. */
 export function handAdded(song: Song): Song {
   const { fromMix: _fromMix, ...rest } = song;

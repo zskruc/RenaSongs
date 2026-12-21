@@ -38,7 +38,7 @@ const categoryRoutes = {
   'Downloads & storage': ['storage', 'downloads', 'download-manager', 'cache', 'media-cache', 'podcast-storage'],
   'Backup & transfer': ['data-tools', 'personal-backup', 'preferences-file', 'playlist-recovery', 'playlist-exchange', 'pending-marks', 'recently-deleted', 'wifi-transfer'],
   'About & diagnostics': ['about', 'diagnostics', 'whats-new'],
-  Account: ['network'],
+  Account: ['account', 'network'],
 };
 const externalPages = [
   { file: 'metadata/index.tsx', route: '/metadata', category: 'Library & metadata' },

@@ -280,6 +280,7 @@ describe('background dock lifecycle', () => {
     let pathname = '/';
     let hasSong = true;
     let withBar = true;
+    let selecting = false;
     let keyboardVisible = false;
     const keyboardListeners = new Map<string, () => void>();
     const appListeners = new Set<(state: string) => void>();
@@ -334,6 +335,7 @@ describe('background dock lifecycle', () => {
       '@/store/glassTuning': { useGlassTuning: (select: (state: typeof glass) => unknown) => select(glass) },
       '@/store/player': { currentSong: () => hasSong ? {} : null,
         usePlayerStore: (select: (state: unknown) => unknown) => select({}) },
+      '@/store/selectionBar': { useSelectionBar: (select: (state: { visible: boolean }) => unknown) => select({ visible: selecting }) },
       '@/store/settings': { useSettings: (select: (state: typeof settings) => unknown) => select(settings) },
       './useTabBar': { useTabBarShown: () => withBar },
     };
@@ -384,8 +386,22 @@ describe('background dock lifecycle', () => {
       navigate(path: string, pattern: string[]) { pathname = path; segments = pattern; },
       song(value: boolean) { hasSong = value; },
       bar(value: boolean) { withBar = value; },
+      selection(value: boolean) { selecting = value; },
     };
   }
+
+  it('keeps the dock expanded while selection actions occupy the mini player slot', () => {
+    const h = dockHarness();
+    h.render();
+    assert.equal(h.fold().compact, true);
+    h.selection(true);
+    const expanded = h.render();
+    assert.equal(expanded.enabled, false);
+    assert.equal(expanded.compact, false);
+    assert.equal(expanded.progress.get(), 0);
+    h.selection(false);
+    assert.equal(h.render().enabled, true);
+  });
 
   it('resumes the UI collapse target even if React had not received it when Android interrupted the spring', () => {
     const h = dockHarness(true);

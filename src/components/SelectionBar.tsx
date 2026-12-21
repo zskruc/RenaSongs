@@ -1,36 +1,21 @@
-import { MenuMorphItem } from '@/components/MenuMorphItem';
 /**
- * Floating action bar for multi-select, above the mini player and at the same
- * height as the toast. Shared so every screen with selection shows the same
- * bar in the same place: it lives here rather than in `TrackListView` because
- * screens that build their own list (a genre's songs) need it too.
- *
- * Three slots at most and the last is always ⋯ (#164): the bar keeps the two
- * actions worth a single tap on that screen and the sheet behind ⋯ holds the
- * rest, so a new action no longer has to win its slot off another. Nothing is
- * in both places: a row repeating a button right above it is a row to read and
- * discard.
- *
- * How high is not a number of its own but `useFloatingBottom`, which is what
- * "clear of the mini player while there is one, and of the navigation bar
- * where there is one" means in one place. It used to be a constant, and it was
- * 24 px short of the mini player once the navigation bar was on: the actions
- * were there and partly behind it, which is the combination people actually
- * run. Then it followed the padding the lists reserve, which always keeps the
- * mini player's room whether or not anything is playing, and on a quiet screen
- * left the bar floating with a hole under it.
- *
- * With nothing marked the actions stay visible but dimmed and disabled: they
- * say what selecting is FOR, which an empty bar wouldn't.
+ * The focused selection takes the same dock slot as the mini player, so lists
+ * can use the same padding in both modes. Extra actions live in the ⋯ menu.
  */
-import Icon from '@/components/Icon';
-import { useRef } from 'react';
+import { useIsFocused } from 'expo-router';
+import { useLayoutEffect, useRef } from 'react';
 import { Text } from 'react-native';
 
+import Icon from '@/components/Icon';
 import { GlassPressable, GlassSurface } from '@/components/glass';
-import { useFloatingBottom } from '@/hooks/useScreenBottomPadding';
+import { MenuMorphItem } from '@/components/MenuMorphItem';
+import { useMiniPlayerSlot } from '@/hooks/useScreenBottomPadding';
+import { useScreenSize } from '@/hooks/useScreenSize';
 import { useT } from '@/i18n';
-import { colors, fontSize, radius, spacing, themed } from '@/theme';
+import { AMPP_DOCK } from '@/lib/amppDock';
+import { useGlassTuning } from '@/store/glassTuning';
+import { useSelectionBar } from '@/store/selectionBar';
+import { BOTTOM_BAR_HORIZONTAL_MARGIN, BOTTOM_BAR_MAX_WIDTH, colors, fontSize, radius, spacing, themed } from '@/theme';
 import { SheetModal } from './SheetModal';
 
 export interface SelectionAction {
@@ -50,7 +35,11 @@ export function SelectionBar({
   menu?: SelectionAction[];
   count: number;
 }) {
-  const bottom = useFloatingBottom();
+  const { bottom, height } = useMiniPlayerSlot();
+  const { width } = useScreenSize();
+  const margin = useGlassTuning((state) => state.mode === 'amPlus') ? AMPP_DOCK.margin : BOTTOM_BAR_HORIZONTAL_MARGIN;
+  const inset = Math.max(margin, (width - BOTTOM_BAR_MAX_WIDTH) / 2);
+  const focused = useIsFocused();
   const t = useT();
   const openMenu = useRef<() => void>(() => {});
   // Chosen in the sheet, run once it is off screen: an action clears the
@@ -59,11 +48,16 @@ export function SelectionBar({
 
   const hasMenu = !!menu && menu.length > 0;
   const shown = actions.slice(0, hasMenu ? 2 : 3);
-  if (shown.length === 0 && !hasMenu) return null;
+  const visible = focused && (shown.length > 0 || hasMenu);
+  useLayoutEffect(() => {
+    if (visible) return useSelectionBar.getState().occupy();
+  }, [visible]);
+  if (!visible) return null;
 
   return (
     <>
-      <GlassSurface radius={radius.lg} variant="prominent" tint={colors.snackbar} style={[styles.bar, { bottom }]}>
+      <GlassSurface radius={radius.lg} variant="prominent" tint={colors.snackbar}
+        style={[styles.bar, { bottom, minHeight: height, left: inset, right: inset }]}>
         {shown.map((a) => (
           <BarButton key={a.label} action={a} disabled={count === 0} onPress={a.onPress} />
         ))}
@@ -137,12 +131,11 @@ function BarButton({
 const styles = themed((colors) => ({
   bar: {
     position: 'absolute',
-    left: spacing.xl,
-    right: spacing.xl,
     flexDirection: 'row',
+    alignItems: 'center',
     backgroundColor: colors.snackbar,
     borderRadius: radius.lg,
-    paddingVertical: spacing.md,
+    paddingVertical: spacing.xs,
     paddingHorizontal: spacing.sm,
   },
   action: {

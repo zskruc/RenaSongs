@@ -16,11 +16,25 @@ export type LoudnessMeasurement = {
 export type LoudnessRequest = { requestId: string; uri: string; startSec?: number; endSec?: number };
 export type PreparedAlignmentAudio = { uri: string; mime: 'audio/wav'; bytes: number; durationSec: number;
   physicalStartSec: number; sampleRate: 16000; channels: 1; temporary: true };
+export type LocalMusicDirectoryEntry = {
+  uri: string;
+  name?: string;
+  directory?: boolean;
+  modifiedMs?: number;
+  size?: number;
+};
+export type LocalTagFile = {
+  readonly size: number | null;
+  read(position: number, length: number): Promise<Uint8Array>;
+  close(): Promise<void>;
+};
 const native = Platform.OS === 'android' ? requireOptionalNativeModule<{
   analyzeLoudness(requestId: string, uri: string, startSec: number | null, endSec: number | null): Promise<LoudnessMeasurement>;
   cancelLoudness(requestId: string): void;
   prepareAlignmentAudio(requestId: string, uri: string, startSec: number | null, endSec: number | null): Promise<PreparedAlignmentAudio>;
   releaseAlignmentAudio(uri: string): void;
+  listLocalMusicDirectory?(uri: string): Promise<LocalMusicDirectoryEntry[] | null>;
+  openLocalTagFile?(uri: string): Promise<LocalTagFile | null>;
 }>('ResonusListeningTools') : null;
 export const loudnessAnalysisAvailable = !!native;
 export function analyzeLoudness(request: LoudnessRequest): Promise<LoudnessMeasurement> {
@@ -39,3 +53,11 @@ export function prepareAlignmentAudio(request: LoudnessRequest): Promise<Prepare
 export function releaseAlignmentAudio(uri: string): void { native?.releaseAlignmentAudio(uri); }
 
 export const cancelAlignmentAudio = cancelLoudness;
+
+export function listLocalMusicDirectory(uri: string): Promise<LocalMusicDirectoryEntry[] | null> {
+  return native?.listLocalMusicDirectory?.(uri) ?? Promise.resolve(null);
+}
+
+export async function openLocalTagFile(uri: string): Promise<LocalTagFile | null> {
+  return await native?.openLocalTagFile?.(uri) ?? null;
+}

@@ -121,11 +121,13 @@ const DISMISS_THRESHOLD = 120;
 /**
  * What the player measured last time it was open, so the next one can draw the
  * cover at its final size instead of waiting a layout pass for it (#155). None
- * of it belongs to the song; `for` is the screen height it does belong to, and
- * on another one it would size the page for a screen nobody is on (#131).
+ * of it belongs to the song. The screen height and bottom geometry describe
+ * when those measurements can be reused (#131, #379).
  */
 type PlayerLayout = {
   for: number;
+  bottomInset: number;
+  peekHeight: number;
   pageH: number;
   coverH: number;
   coverW: number;
@@ -139,13 +141,16 @@ getItem(LAYOUT_KEY)
   .then((raw) => {
     if (!raw || lastLayout) return;
     const v = JSON.parse(raw) as PlayerLayout;
-    if ([v.for, v.pageH, v.coverH, v.coverW, v.starsH].every((n) => typeof n === 'number')) {
+    if ([v.for, v.bottomInset, v.peekHeight, v.pageH, v.coverH, v.coverW, v.starsH].every(Number.isFinite)) {
       lastLayout = v;
     }
   })
   .catch(() => {});
 // How much of the lyrics card peeks below the first page (invites swipe).
 const LYRICS_PEEK = 56;
+// Larger Android bottom insets are the three-button bar, so the card must
+// peek above it. A smaller gesture handle can sit on top of that preview.
+const GESTURE_INSET_MAX = 32;
 /**
  * Crossfade between one blurred backdrop and the next. Long on purpose: the
  * background changing is not an event, it is the room's light following the
@@ -521,12 +526,16 @@ function ResonusPlayerScreen() {
   // too, and it is the controls that keep clear of the navigation bar (see
   // `styles.bottom` below).
   const insets = useSafeAreaInsets();
+  const roomForCard = wantsLyricsCard || wantsArtistCard;
+  const androidPeek = Platform.OS === 'android' && roomForCard;
+  const peekHeight = roomForCard ? LYRICS_PEEK + (androidPeek && insets.bottom > GESTURE_INSET_MAX ? insets.bottom : 0) : 0;
   // Measured as it draws, so turning the phone while the player is open lays
   // it out for the screen it is on now (#131).
   const { width: screenW, height: screenH, landscape } = useScreenSize();
   const approxPageH = screenH - insets.top;
   /** What the open before this one measured, if it was on this screen. */
-  const remembered = lastLayout?.for === screenH ? lastLayout : null;
+  const remembered = lastLayout?.for === screenH && lastLayout.bottomInset === insets.bottom
+    && lastLayout.peekHeight === peekHeight ? lastLayout : null;
   const [pageH, setPageH] = useState(remembered?.pageH ?? 0);
   /**
    * Height left over for the cover once everything else has taken its share.
@@ -633,11 +642,11 @@ function ResonusPlayerScreen() {
   useEffect(() => {
     if (!laidOut || pageH <= 0 || coverBoxH <= 0 || coverBoxW <= 0) return;
     if (canRate && starsH <= 0) return;
-    const next = { for: screenH, pageH, coverH: coverBoxH, coverW: coverBoxW, starsH };
+    const next = { for: screenH, bottomInset: insets.bottom, peekHeight, pageH, coverH: coverBoxH, coverW: coverBoxW, starsH };
     if (JSON.stringify(next) === JSON.stringify(lastLayout)) return;
     lastLayout = next;
     void setItem(LAYOUT_KEY, JSON.stringify(next));
-  }, [laidOut, screenH, pageH, coverBoxH, coverBoxW, starsH, canRate]);
+  }, [laidOut, screenH, insets.bottom, peekHeight, pageH, coverBoxH, coverBoxW, starsH, canRate]);
   /**
    * Coming back to the player from the queue or the lyrics screen, which open
    * on top of it as native modals. The player is not unmounted there, so
@@ -1163,7 +1172,7 @@ function ResonusPlayerScreen() {
             // gap is quiet, the layout jumping on every skip is not. Only a radio
             // (no lyrics ever, `wantsLyricsCard` false) gets the room back.
             height:
-              (pageH || approxPageH) - (wantsLyricsCard || wantsArtistCard ? LYRICS_PEEK : 0),
+              (pageH || approxPageH) - peekHeight,
           }}
         >
         <View style={styles.topBar}>
@@ -1313,10 +1322,8 @@ function ResonusPlayerScreen() {
           ) : null}
         </View>
 
-        {/* The bottom inset is kept here rather than on the page: the
-            scroll has to reach the bottom edge for the lyrics card, and it is
-            this block, the last thing on the first page, that must not end up
-            under the navigation bar. */}
+        {/* With a card below on Android, its preview already keeps these
+            controls clear of the navigation bar. */}
         <View
           style={[
             styles.bottom,
@@ -1324,8 +1331,7 @@ function ResonusPlayerScreen() {
             // With no card peeking below, the row of buttons would sit on the
             // navigation bar; the room comes out of the spare height above.
             {
-              paddingBottom:
-                insets.bottom + (wantsLyricsCard || wantsArtistCard ? spacing.md : spacing.xl),
+              paddingBottom: (androidPeek ? 0 : insets.bottom) + (roomForCard ? spacing.md : spacing.xl),
             },
           ]}
         >
@@ -1566,7 +1572,7 @@ function ResonusPlayerScreen() {
               spreadButtons && styles.bottomRowSpread,
               // Set a little apart from the controls, in the room the padding
               // below gave up.
-              !(wantsLyricsCard || wantsArtistCard) && { marginTop: spacing.xl },
+              !roomForCard && { marginTop: spacing.xl },
             ]}
           >
             {playerButtons.map(({ key, enabled }) => {

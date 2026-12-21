@@ -83,7 +83,8 @@ test('single-song requests reuse the closed-at-launch/manual and automatic offli
 
 test('the backend dispatcher uses the direct recording resolver for Jellyfin and preserves Subsonic getSong', async () => {
   gate.setOfflineMode(false); const h = harness(), subsonicCalls: unknown[][] = [];
-  const backend = load('../src/api/backend.ts', { './jellyfin': h.client,
+  const backend = load('../src/api/backend.ts', { './jellyfin': h.client, './navidrome': {},
+    '@/i18n': { tg: (message: string) => message },
     './subsonic': { getSong: async (...args: unknown[]) => { subsonicCalls.push(args); return { id: 'subsonic-song' }; } } });
   assert.equal((await backend.getSong(auth, 'audio-id')).id, 'audio-id'); assert.equal(h.calls.length, 1); assert.equal(subsonicCalls.length, 0);
   const other = { serverType: 'navidrome' }; assert.equal((await backend.getSong(other, 'subsonic-song')).id, 'subsonic-song');

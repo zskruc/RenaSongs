@@ -18,7 +18,7 @@ RenaSongs（原名 Resonus Glass）基于 [juananzzz/resonus](https://github.com
 
 此前发布的安装包仍可能显示旧名称 Resonus Glass；RenaSongs 名称与图标随新版安装包生效，历史附件文件名保留不变。
 
-新功能测试请下载 **[0.8.10.1-preview.3 预发布](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.10.1-preview.3)**，Android 更新编号 `208`。包含离线封面修复、探索组合筛选、艺人电台和本机年度回顾，并修复历史播客混入年度音乐榜的问题。预发布版从 GitHub 手动下载安装。
+新功能测试请下载 **[0.8.11.1-preview.7 预发布](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.11.1-preview.7)**，Android 更新编号 `217`。三星已验证年度海报在大字号下的 PNG 导出、混播和艺人电台的补曲规则。预发布版从 GitHub 手动下载安装。
 
 Android 13 及以上支持原生折射和定向高光；Android 12 使用 GPU 模糊；更早版本使用界面回退效果。实际效果与流畅度取决于设备和系统状态。
 
@@ -65,7 +65,9 @@ App 内 **设置 → 关于** 的 GitHub、更新内容和检查更新均指向�
 
 | 渠道 | 版本 | Android 更新编号 | 获取方式 |
 | --- | --- | --- | --- |
-| 当前预发布 | `0.8.10.1-preview.3` | `208` | [预发布 APK](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.10.1-preview.3) · [改动与验证](./CHANGELOG.md#08101-preview3---2026-12-10) |
+| 当前预发布 | `0.8.11.1-preview.7` | `217` | [预发布 APK](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.11.1-preview.7) · [改动与验证](./CHANGELOG.md#08111-preview7---2026-12-22) |
+| 先前预发布 | `0.8.11.1-preview.2` | `212` | [预发布 APK](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.11.1-preview.2) |
+| 先前预发布 | `0.8.10.1-preview.3` | `208` | [预发布 APK](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.10.1-preview.3) · [改动与验证](./CHANGELOG.md#08101-preview3---2026-12-10) |
 | 先前预发布 | `0.8.8.1-preview.24` | `203` | [预发布 APK](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.8.1-preview.24) · [改动与验证](./CHANGELOG.md#0881-preview24---2026-11-19) |
 | 先前预发布 | `0.8.7.1-preview.24` | `170` | [预发布 APK](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.7.1-preview.24) · [改动与验证](./docs/RELEASE-0.8.7.1-preview.24.md) |
 | 先前预发布 | `0.8.7.1-preview.6` | `152` | [预发布 APK](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.7.1-preview.6) · [改动与验证](./docs/RELEASE-0.8.7.1-preview.6.md) |
@@ -181,7 +183,7 @@ bash scripts/build-glass-preview.sh
 
 | 内容 | 链接 |
 | --- | --- |
-| 本次预发布 | [208 版改动与验证](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.10.1-preview.3) |
+| 本次预发布 | [217 版改动与验证](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.11.1-preview.7) |
 | 版本变化与 APK | [更新日志](./CHANGELOG.md) · [Releases](https://github.com/zskruc/RenaSongs/releases) |
 | 功能与验证范围 | [Glass 说明](./docs/LIQUID-GLASS-PREVIEW.md) |
 | 歌单双布局与七项音乐工具 | [入口、用法、边界与后续建议（中英）](./docs/PLAYLIST-MUSIC-TOOLS-PREVIEW-3.md) |

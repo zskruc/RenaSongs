@@ -13,7 +13,7 @@ async function harness(available = true) {
   const timers = new Map<number, { run: () => void; ms: number }>();
   const favorites = new Set<() => void>();
   const callbacks: Record<string, (event?: any) => void> = {};
-  const pushed: any[] = [], metadata: any[] = [], queues: any[] = [];
+  const pushed: any[] = [], metadata: any[] = [], queues: any[] = [], indices: number[] = [];
   const auth = createStore(() => ({ auth: {}, offline: false }));
   const player = createStore<any>((set, get) => ({
     queue: [{ id: 'one', title: 'One', duration: 200 }, { id: 'two', title: 'Two', duration: 300 }], index: 0,
@@ -29,8 +29,9 @@ async function harness(available = true) {
   const imports: Record<string, unknown> = {
     react: React, 'react-native': { AppState: app },
     '@/api/data': { CACHED_COVER: 'cached-cover:', COVER: { card: 600 }, songCoverUrl: () => undefined },
-    '@/lib/carAuto': { carAutoAvailable: available, onCarConnected: subscribe('connect'), onCarBrowse: subscribe('browse'), notifyCarBrowseChanged() {}, onPlay: subscribe('play'), onTransport: subscribe('transport'),
+    '@/lib/carAuto': { carAutoAvailable: available, onCarConnected: subscribe('connect'), onCarSessionReady: subscribe('sessionReady'), onCarBrowse: subscribe('browse'), notifyCarBrowseChanged() {}, onPlay: subscribe('play'), onTransport: subscribe('transport'),
       setNodes() {}, setNowPlaying: (value: any) => metadata.push(value), setQueue: (...value: any[]) => queues.push(value),
+      setQueueIndex: (index: number) => { indices.push(index); return true; },
       setPlaybackState: (value: any) => pushed.push(value) },
     '@/lib/carPodcastTree': { requestPodcastCarPage: async () => undefined, resetPodcastCarTree() {} }, '@/lib/query': { queryClient: { getQueryCache: () => ({ subscribe: () => () => {} }) } },
     '@/lib/carAutoTree': { buildBrowseTree: async () => ({ nodes: {} }), buildLatestRecent: async () => null, handleBrowsePlay: async () => {} },
@@ -54,7 +55,7 @@ async function harness(available = true) {
   });
   let mounted!: TestRenderer.ReactTestRenderer;
   await act(async () => { mounted = TestRenderer.create(React.createElement(exports.CarAutoSync)); });
-  return { player, spoken, app, pushed, metadata, queues, callbacks, timers, intervals: () => intervalCalls,
+  return { player, spoken, app, pushed, metadata, queues, indices, callbacks, timers, intervals: () => intervalCalls,
     update: (time: number, patch: object) => { now = time; player.setState(patch); },
     favorite: () => { favorite = !favorite; favorites.forEach((run) => run()); },
     beginUserSeek: () => { seekVersion++; },
@@ -84,6 +85,34 @@ test('actual position subscriptions push at most once per foreground second and 
     h.app.currentState = 'active'; h.update(7_000, { positionSec: 7 }); assert.equal(h.pushed.length, 4);
     assert.equal(h.intervals(), 0);
   } finally { await h.unmount(); }
+});
+
+test('a track change sends only its index and a new car session receives the complete playback snapshot', async () => {
+  const h = await harness();
+  try {
+    assert.equal(h.queues.length, 1);
+    h.update(100, { index: 1, positionSec: 25 });
+    assert.deepEqual(h.indices, [1]);
+    assert.equal(h.queues.length, 1);
+    assert.equal(h.metadata.at(-1).id, 'two');
+    assert.equal(h.pushed.at(-1).positionMs, 25_000);
+
+    h.callbacks.sessionReady();
+    assert.equal(h.queues.length, 2);
+    assert.equal(h.queues.at(-1)[0].length, 2);
+    assert.equal(h.queues.at(-1)[1], 1);
+    assert.equal(h.metadata.at(-1).id, 'two');
+    assert.equal(h.pushed.at(-1).positionMs, 25_000);
+
+    h.callbacks.connect();
+    assert.equal(h.queues.length, 2, 'browsing the root does not resend playback');
+    h.update(200, { queue: [h.player.getState().queue[1]], index: 0 });
+    assert.equal(h.queues.length, 3);
+    assert.equal(h.queues.at(-1)[0].length, 1);
+    assert.equal(h.queues.at(-1)[1], 0);
+    assert.deepEqual(h.indices, [1], 'a replacement queue needs one full update');
+  } finally { await h.unmount(); }
+  assert.equal(h.callbacks.sessionReady, undefined);
 });
 
 test('playback, buffering, speed, metadata, queue, favorite and transport changes bypass position throttling', async () => {

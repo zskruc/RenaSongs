@@ -13,7 +13,8 @@ import { useArtistPagePalette } from '@/components/volta/ArtistPagePalette';
 import { haptic } from '@/lib/haptics';
 import { fontSize, lineHeight, spacing, themed, useTheme } from '@/theme';
 import { bump } from '@/lib/perfLog';
-import { visibleAlbumEdition } from '@/lib/albumEdition';
+import { albumEditionPresentation } from '@/lib/albumEdition';
+import { useSettings } from '@/store/settings';
 import { Cover } from './Cover';
 import { ExplicitBadge, useExplicitBadge } from './ExplicitBadge';
 
@@ -36,7 +37,8 @@ export const AlbumCard = memo(function AlbumCard({ album, width = 150, onPress }
   const cover = useMetadataArtwork('album',album.id,coverArtUrl(album.coverArt ?? album.id, COVER.card));
   const openMenu = useMediaMenu((s) => s.open);
   const explicit = useExplicitBadge(album.explicitStatus);
-  const edition = visibleAlbumEdition(displayed.name, album.version);
+  const editionDisplay = useSettings((s) => s.albumEditionDisplay);
+  const { title, edition } = albumEditionPresentation(displayed.name, album.version, editionDisplay);
   const subtitle = edition && displayed.artist ? `${edition} · ${displayed.artist}` : edition ?? displayed.artist;
 
   return (
@@ -54,7 +56,7 @@ export const AlbumCard = memo(function AlbumCard({ album, width = 150, onPress }
         <Cover uri={cover} size={width} style={appleMusic ? appleMusicStyles.cover : undefined} />
         <Text style={[styles.title, appleMusic && appleMusicStyles.cardTitle,
           pagePalette && { color: pagePalette.text }]} numberOfLines={appleMusic ? 2 : 1}>
-          {displayed.name}
+          {title}
         </Text>
         {explicit || subtitle ? (
           <View style={styles.subRow}>

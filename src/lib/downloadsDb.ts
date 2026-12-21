@@ -515,6 +515,9 @@ export async function albumHasSongs(dir: string, albumId: string): Promise<boole
  * songs, and so did every sort, every search and every artist. These do the
  * walking in SQLite, over indexed columns, and hand back the rows asked for.
  */
+// A cancelled first download can leave album metadata without any songs.
+const HAS_DOWNLOADED_TRACKS = 'EXISTS (SELECT 1 FROM songs WHERE songs.album_id = albums.id)';
+
 export async function albumsPage(
   dir: string,
   order: 'name' | 'artist' | 'newest' | 'random',
@@ -530,7 +533,7 @@ export async function albumsPage(
   }[order];
   const rows = await timed('catalog albums page', () =>
     db.getAllAsync<{ data: string }>(
-      `SELECT data FROM albums ORDER BY ${by} LIMIT ? OFFSET ?`,
+      `SELECT data FROM albums WHERE ${HAS_DOWNLOADED_TRACKS} ORDER BY ${by} LIMIT ? OFFSET ?`,
       [limit, offset],
     ),
   );
@@ -555,7 +558,8 @@ export async function artistAlbums(dir: string, artistId: string): Promise<DlAlb
   const db = await catalogDb(dir);
   const rows = await timed('catalog artist albums', () =>
     db.getAllAsync<{ data: string }>(
-      `SELECT data FROM albums WHERE artist_id = ? ORDER BY added_at DESC, name COLLATE NOCASE`,
+      `SELECT data FROM albums WHERE artist_id = ? AND ${HAS_DOWNLOADED_TRACKS}
+        ORDER BY added_at DESC, name COLLATE NOCASE`,
       [artistId],
     ),
   );
@@ -617,8 +621,8 @@ export async function searchAlbums(dir: string, text: string, limit: number): Pr
   const like = `%${text}%`;
   const rows = await timed('catalog search albums', () =>
     db.getAllAsync<{ data: string }>(
-      `SELECT data FROM albums WHERE name LIKE ? OR artist LIKE ?
-        OR (name || ' ' || json_extract(data, '$.version')) LIKE ?
+      `SELECT data FROM albums WHERE (name LIKE ? OR artist LIKE ?
+        OR (name || ' ' || json_extract(data, '$.version')) LIKE ?) AND ${HAS_DOWNLOADED_TRACKS}
         ORDER BY name COLLATE NOCASE LIMIT ?`,
       [like, like, like, limit],
     ),
@@ -719,8 +723,8 @@ export async function allSongs(dir: string): Promise<Song[]> {
 export async function allAlbums(dir: string): Promise<DlAlbum[]> {
   const db = await catalogDb(dir);
   const rows = await db.getAllAsync<{ data: string; n: number }>(
-    `SELECT a.data AS data, (SELECT COUNT(*) FROM songs s WHERE s.album_id = a.id) AS n
-     FROM albums a`,
+    `SELECT data, (SELECT COUNT(*) FROM songs WHERE songs.album_id = albums.id) AS n
+     FROM albums WHERE ${HAS_DOWNLOADED_TRACKS}`,
   );
   return rows.map((r) => ({ ...(JSON.parse(r.data) as DlAlbum), songCount: r.n }));
 }

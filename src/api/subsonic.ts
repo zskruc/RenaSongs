@@ -80,6 +80,8 @@ export interface SubsonicAuth {
   ndPassword?: string;
   /** OpenSubsonic credential, stored in the same profile as password-based auth. */
   apiKey?: string;
+  /** A verified credential renewal written to the saved profile before the active session. */
+  credentialVersion?: number;
   /**
    * Jellyfin (own API, see `jellyfin.ts`): session token, user id and device
    * id. In these profiles `token`/`salt` are empty.
@@ -1013,6 +1015,11 @@ export async function addToPlaylist(
     playlistId,
     songIdToAdd: songId,
   });
+}
+
+/** Changes the password of the account authenticated by this request. */
+export async function changePassword(auth: SubsonicAuth, password: string): Promise<void> {
+  await request(auth, 'changePassword.view', { username: auth.username, password: `enc:${hexEncodeUtf8(password)}` });
 }
 
 /** Creates an empty playlist and returns its id. */

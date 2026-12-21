@@ -2,6 +2,7 @@ package expo.modules.applocale
 
 import android.app.LocaleManager
 import android.content.Context
+import android.content.res.Resources
 import android.os.Build
 import android.os.LocaleList
 import expo.modules.kotlin.modules.Module
@@ -26,6 +27,11 @@ class AppLocaleModule : Module() {
     Function("get") {
       val locales = runCatching { manager?.applicationLocales }.getOrNull()
       if (locales == null || locales.isEmpty) null else locales[0].toLanguageTag()
+    }
+
+    Function("getSystemLocales") {
+      val locales = manager?.systemLocales ?: Resources.getSystem().configuration.locales
+      List(locales.size()) { index -> locales[index].toLanguageTag() }
     }
 
     Function("set") { tag: String ->

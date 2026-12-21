@@ -17,11 +17,10 @@ export const reorderListPerf = {
   windowSize: listPerf.windowSize,
 };
 
-/** Smaller edge-drag steps, at the same configured rate as Android Fabric. */
+/** Short, immediate edge-drag steps for the Android Fabric queue and playlist. */
 export function reorderAutoscroll(platform: string, fabric: boolean) {
   if (platform !== 'android' || !fabric) return undefined;
-  // react-native-reorderable-list 0.18's Fabric defaults are an 80-point
-  // increment and a 50ms delay. Its speed scale multiplies the increment.
-  const autoscrollDelay = 16;
-  return { autoscrollDelay, autoscrollSpeedScale: autoscrollDelay / 50 };
+  // Each new tick used to interrupt the animation started by the previous
+  // tick. A 0.12 scale gives a roughly 10-point step with the default 80.
+  return { autoscrollDelay: 16, autoscrollSpeedScale: 0.12, animatedAutoscroll: false };
 }

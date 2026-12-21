@@ -5,7 +5,7 @@
      `src/i18n/context.jsonc`, and where a string shows up is read off the
      code, so both are fixed at the source and this page follows. -->
 
-Every string the app can show, under the screen it shows up on. 2356 of them.
+Every string the app can show, under the screen it shows up on. 2396 of them.
 The second column is only filled in where the English is ambiguous on its own
 If one tripped you up and the column is empty, that is worth telling us, and
 the answer goes into `src/i18n/context.jsonc` where the next translator of the
@@ -101,6 +101,7 @@ you are actually typing into, which is easier than reading it here.
 | `Last 30 days` |  |
 | `Late {count} · Max {ms} ms` |  |
 | `Library updated` | Toast after the phone finished going through its own files |
+| `Link` |  |
 | `Linked shuffle groups` |  |
 | `Listening time` |  |
 | `Local song metadata` |  |
@@ -141,6 +142,7 @@ you are actually typing into, which is easier than reading it here.
 | `Sending to another app isn't available on this device` | Toast: this phone has nothing that takes a shared file |
 | `Server didn't allow downloads` | Warning after sharing: the link was made and works, but the call that turns downloading on did not go through |
 | `Share “{name}”` | The sheet's title, with what is being shared |
+| `Share as image` |  |
 | `Shuffle favorites` | Shortcut on the app's launcher icon (long press). Short: launchers cut long labels |
 | `Size` | The size of the quick grid tiles |
 | `Sleep timer ({n} min left)` | The menu row while it is counting down. `{n}` is minutes still to go |
@@ -231,9 +233,11 @@ you are actually typing into, which is easier than reading it here.
 | --- | --- |
 | `{n} added to favorites` |  |
 | `{size} copied into the folder you pick.` | The line under that one. Those go loose into the chosen folder, since a handful of songs has no name to give a folder of their own |
+| `Couldn't load your library.` |  |
 | `Export {songs}?` | The same title for a selection instead of a whole album. `{songs}` already reads as a count ("12 songs"), so it comes out like "Export 12 songs?" |
 | `No songs here yet` |  |
 | `Nothing to change` | Answer to favouriting a selection that already is one, or unfavouriting one that isn't |
+| `Only favorites` |  |
 | `Scrape selected songs` |  |
 | `Try exploring another artist.` |  |
 
@@ -293,6 +297,7 @@ you are actually typing into, which is easier than reading it here.
 | `{size} copied into the folder you pick.` | The line under that one. Those go loose into the chosen folder, since a handful of songs has no name to give a folder of their own |
 | `A-Z` | Sort option: the order of a list |
 | `Date added` |  |
+| `Downloaded songs` |  |
 | `Export {songs}?` | The same title for a selection instead of a whole album. `{songs}` already reads as a count ("12 songs"), so it comes out like "Export 12 songs?" |
 | `Find a song` | The search box's placeholder on that screen |
 | `Locate current song` |  |
@@ -401,13 +406,19 @@ you are actually typing into, which is easier than reading it here.
 | `A mix of favorites and discoveries` |  |
 | `another device` |  |
 | `Artist radios` |  |
+| `Automatic offline mode` | Fall into offline mode by itself when the server cannot be reached, and come back when it can |
 | `Back online` | The toast shown when the server answers again and the app comes out of offline mode |
+| `Checking…` |  |
+| `Connected to server` |  |
 | `Could not refresh recommendations. Your saved picks are kept.` |  |
 | `Couldn't reach the server. Check your connection.` | Error on Home when the server does not answer at all |
 | `Couldn't resume the queue` |  |
 | `Daily mix` |  |
 | `Discover` | Home section: discovery suggestions |
+| `Downloaded songs` |  |
 | `From the archives` |  |
+| `Go offline` |  |
+| `Go online` |  |
 | `Good afternoon` | Home's greeting. The hours it changes at are part of the language too, see TRANSLATING.md |
 | `Good evening` | Home's greeting. The hours it changes at are part of the language too, see TRANSLATING.md |
 | `Good morning` | Home's greeting. The hours it changes at are part of the language too, see TRANSLATING.md |
@@ -418,7 +429,10 @@ you are actually typing into, which is easier than reading it here.
 | `Made for you` |  |
 | `Most played albums` | A section of Home: the records played most |
 | `Most played songs` | A section of Home: the songs played most, as songs |
+| `Network` |  |
 | `Next episode` |  |
+| `Not responding` |  |
+| `Offline mode` | The app working with no server: downloads only |
 | `Older music worth revisiting` |  |
 | `Paused on {player}` |  |
 | `Picks for you` |  |
@@ -439,6 +453,7 @@ you are actually typing into, which is easier than reading it here.
 | `Saved queue removed` |  |
 | `Saved queues` |  |
 | `Scanning your music…` | Going through the phone's own files |
+| `Server status: {status}` |  |
 | `Your saved recommendations` |  |
 
 ## Library
@@ -458,12 +473,16 @@ you are actually typing into, which is easier than reading it here.
 | `Grid view` | Show the list as cards in a grid |
 | `Hidden playlists` |  |
 | `List view` | Show it as rows, one under the other |
+| `No albums yet` | Empty state heading |
+| `No artists yet` | Empty state heading |
 | `No favorite albums` | Empty state heading on the favourites tab |
 | `No favorite artists` | Empty state heading on the favourites tab |
 | `No favorite podcasts` |  |
 | `No playlists yet` | Empty state heading |
+| `No podcasts` |  |
 | `Nothing here yet` |  |
 | `Only downloaded` |  |
+| `Only favorites` |  |
 | `Organize playlists` |  |
 | `Playlist` | A list saved on the server. Not the queue |
 | `Playlist group already exists` |  |
@@ -1263,6 +1282,7 @@ you are actually typing into, which is easier than reading it here.
 | `Couldn't load your library.` |  |
 | `Favorite shows or episodes to see them here.` |  |
 | `No favorite podcasts` |  |
+| `No podcasts` |  |
 | `Podcast` |  |
 
 ## Podcast smart lists
@@ -1418,6 +1438,7 @@ you are actually typing into, which is easier than reading it here.
 | `Website (optional)` | Field when adding a radio station |
 | `You can pin up to {n} items.` | Toast: there is no room for another pinned thing. `{n}` is the limit |
 | `Your password is needed to upload images and will be stored securely.` | The line explaining why the password is asked for again |
+| `Your server doesn't let accounts be changed from apps` |  |
 
 ## Radio discover
 
@@ -1518,6 +1539,7 @@ you are actually typing into, which is easier than reading it here.
 | `Offline · your downloads` | Settings subtitle shown in offline mode |
 | `Offline mode` | The app working with no server: downloads only |
 | `Search settings` |  |
+| `Server account` |  |
 | `Settings` | The app's settings, and the button that opens them |
 
 ## Settings › About
@@ -1541,6 +1563,40 @@ you are actually typing into, which is easier than reading it here.
 | `Version & updates` |  |
 | `What's new` | Opens what changed in this version |
 | `You're on the latest version` | Answer when that check finds nothing newer |
+
+## Settings › Account
+
+| String | What it is |
+| --- | --- |
+| `Account details` |  |
+| `API key` |  |
+| `Change password` |  |
+| `Couldn't change the password` |  |
+| `Couldn't save account details` |  |
+| `Cover uploads are disabled` |  |
+| `Current password` |  |
+| `Edit account details` |  |
+| `Email` |  |
+| `Hide password` |  |
+| `Invalid artist catalogue` |  |
+| `New password` |  |
+| `No permission` |  |
+| `No saved password` |  |
+| `Password updated` |  |
+| `Repeat the new password` |  |
+| `Save password on this device` |  |
+| `Saved` |  |
+| `Server account` |  |
+| `Server error ({status})` |  |
+| `Session` |  |
+| `Show password` |  |
+| `Signs in with` |  |
+| `The new passwords don't match` |  |
+| `The server does not support cover art` |  |
+| `The server does not support this` |  |
+| `Use a password you already changed on the server.` | The line under “Save password on this device”, explaining it |
+| `Username` | The username field |
+| `Your server doesn't let accounts be changed from apps` |  |
 
 ## Settings › Audiobooks
 
@@ -1608,14 +1664,12 @@ you are actually typing into, which is easier than reading it here.
 | `Artwork palette in full player` |  |
 | `Background` | Section header over what is drawn behind the player. Its two values are `Plain` and `Blurred cover` |
 | `Blur inactive lyrics` | A switch in the Lyrics section: progressively softens synchronized lyric rows away from the current line |
-| `Blurred cover` | A value of `Background`: the album art, blurred, behind the player |
 | `Bold font weight` | One of the values of “Lyrics weight” |
 | `Bottom row` |  |
 | `Buttons` | Which player buttons to show |
 | `Buttons next to play` |  |
 | `Centered` | One of the values of “Lyrics alignment” |
 | `Color badges by quality` |  |
-| `Cover color` | The colour taken from the cover art |
 | `Customize player` |  |
 | `Customize player menu` |  |
 | `Devices` | The audio output devices to cast to |
@@ -2377,10 +2431,8 @@ you are actually typing into, which is easier than reading it here.
 | --- | --- |
 | `Background` | Section header over what is drawn behind the player. Its two values are `Plain` and `Blurred cover` |
 | `Blur inactive lyrics` | A switch in the Lyrics section: progressively softens synchronized lyric rows away from the current line |
-| `Blurred cover` | A value of `Background`: the album art, blurred, behind the player |
 | `Bold font weight` | One of the values of “Lyrics weight” |
 | `Centered` | One of the values of “Lyrics alignment” |
-| `Cover color` | The colour taken from the cover art |
 | `Disable online search` | A value of `Lyrics source`: only ever use the ones that came with the file |
 | `Left` | One of the values of “Lyrics alignment” |
 | `Light font weight` | One of the values of “Lyrics weight” |
@@ -2542,11 +2594,15 @@ you are actually typing into, which is easier than reading it here.
 | String | What it is |
 | --- | --- |
 | `Album page style` |  |
+| `Album version display` |  |
+| `Alongside album title` | One of the values of “Album version display” |
 | `Apple Music style` | One of the values of “UI style” |
 | `Artist page layout` |  |
+| `Below album title` | One of the values of “Album version display” |
 | `Compact layout` |  |
 | `Cover corners` |  |
 | `Detail pages` |  |
+| `Hide album version` | One of the values of “Album version display” |
 | `Minidisc` |  |
 | `More rounded` |  |
 | `Page layouts` |  |
@@ -2714,12 +2770,10 @@ you are actually typing into, which is easier than reading it here.
 | `AMLL uses a shared cover transition, full-page lyrics and an artwork mesh background. Your previous player remains available.` | The line under “Lyrics”, explaining it |
 | `Animated cover background` | A setting: an animated cover (GIF, animated WebP) is shown full screen behind the player instead of inside the square |
 | `Artwork palette in full player` |  |
-| `Blurred cover` | A value of `Background`: the album art, blurred, behind the player |
 | `Bottom row` |  |
 | `Buttons` | Which player buttons to show |
 | `Buttons next to play` |  |
 | `Color badges by quality` |  |
-| `Cover color` | The colour taken from the cover art |
 | `Customize player` |  |
 | `Customize player menu` |  |
 | `Elements` | Which player elements to show |
@@ -3169,6 +3223,18 @@ you are actually typing into, which is easier than reading it here.
 | `Wi-Fi music transfer` |  |
 | `Wi-Fi transfer stopped.` |  |
 
+## Share card
+
+| String | What it is |
+| --- | --- |
+| `Choose up to {lines} lines and {chars} characters.` |  |
+| `Couldn't make the image` |  |
+| `Create PNG and share` |  |
+| `Dark` | The appearance the app has always had, and what it uses unless the other is chosen. |
+| `Share as image` |  |
+| `Sharing is not available on this device.` |  |
+| `Tap up to four lines to put them on the image.` |  |
+
 ## Shortcut
 
 | String | What it is |
@@ -3244,6 +3310,7 @@ you are actually typing into, which is easier than reading it here.
 | `A CUE import or cleanup is in progress. Try again when it finishes.` |  |
 | `A metadata task is already running` |  |
 | `A metadata task is already starting` |  |
+| `A password update is already running.` |  |
 | `Active tasks` |  |
 | `Add missing songs or remove all matching entries from a selected playlist.` |  |
 | `Add podcast` |  |
@@ -3271,6 +3338,7 @@ you are actually typing into, which is easier than reading it here.
 | `Backup & transfer` |  |
 | `Backups, imports, transfers and recovery` |  |
 | `Batch scrape metadata` |  |
+| `Blurred cover` | A value of `Background`: the album art, blurred, behind the player |
 | `Cancel` | The button that closes a dialog without doing anything, and the one beside a search box |
 | `Cancel request` |  |
 | `cancelled` |  |
@@ -3302,6 +3370,7 @@ you are actually typing into, which is easier than reading it here.
 | `Couldn't save playback settings.` |  |
 | `Couldn't save podcast settings.` |  |
 | `Cover art` | Three places, one word: a section header in Settings › Player, a line of the storage bar in Settings › Downloads, and what the screen reader calls the picture in the song information sheet |
+| `Cover color` | The colour taken from the cover art |
 | `Create` | The confirm button of the new-playlist dialog. A verb |
 | `Created playlist not found` |  |
 | `CUE audio is being cleared` |  |
@@ -3332,6 +3401,7 @@ you are actually typing into, which is easier than reading it here.
 | `Duplicate songs` |  |
 | `Enable all server libraries before a complete backup or missing-track scan.` |  |
 | `English` |  |
+| `Enter a different new password.` |  |
 | `Enter an API key` |  |
 | `Episode details` |  |
 | `Episode notes` |  |
@@ -3344,6 +3414,7 @@ you are actually typing into, which is easier than reading it here.
 | `Find in playlist` | Placeholder of the search box hidden above a tracklist, for finding a song within it |
 | `Font` |  |
 | `Go online to browse or play OpenList music.` |  |
+| `Go online to change your server password.` |  |
 | `History` | The listening history: what was played and when |
 | `Hold to go back to {tab}` | The hint on holding the back arrow. `{tab}` is Home, Search or Library |
 | `Home` | The first tab, and a folder in the car |
@@ -3404,6 +3475,7 @@ you are actually typing into, which is easier than reading it here.
 | `Organize & explore` |  |
 | `Output device` |  |
 | `Password` | The password field, on the login screen and wherever the server asks again |
+| `Password sign-in is unavailable for this profile.` |  |
 | `Pause` | Read out by the screen reader for the pause button. A verb |
 | `paused` |  |
 | `pending` |  |
@@ -3483,9 +3555,13 @@ you are actually typing into, which is easier than reading it here.
 | `Storage & maintenance` |  |
 | `Storage cleanup` |  |
 | `Subsonic error` |  |
+| `The active profile changed.` |  |
+| `The current password is not right` |  |
 | `The latest 3 of each new batch, over Wi-Fi only.` |  |
 | `The server did not return a link` |  |
+| `The server password changed. Save the new password on this device to finish.` |  |
 | `Theme, glass, text and page layouts` |  |
+| `This account signs in with an API key.` |  |
 | `This playlist cannot be edited.` |  |
 | `This server did not return an account for the API key` |  |
 | `This song can't be cast` | Toast: the speaker or TV will not take this file |

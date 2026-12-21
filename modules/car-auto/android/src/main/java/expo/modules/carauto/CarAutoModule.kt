@@ -13,7 +13,7 @@ class CarAutoModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("CarAuto")
 
-    Events("play", "transport", "connect", "browse")
+    Events("play", "transport", "connect", "browse", "sessionReady")
 
     OnCreate {
       instance = this@CarAutoModule
@@ -100,6 +100,9 @@ class CarAutoModule : Module() {
    *  the last time somebody had the phone in their hand. */
   fun emitConnected() {
     sendEvent("connect", emptyMap<String, Any>())
+  }
+  fun emitSessionReady() {
+    sendEvent("sessionReady", emptyMap<String, Any>())
   }
   fun emitBrowse(parentId: String) { sendEvent("browse", mapOf("parentId" to parentId)) }
 

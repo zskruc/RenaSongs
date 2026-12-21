@@ -10,6 +10,7 @@
 import { create } from 'zustand';
 
 import {
+  changeServerPassword,
   makeAuth,
   normalizeUrl,
   ping,
@@ -17,6 +18,7 @@ import {
   SubsonicRequestError,
   type SubsonicAuth,
 } from '@/api/backend';
+import { tg } from '@/i18n';
 import { primaryUrl } from '@/lib/serverUrls';
 import { bump, timed } from '@/lib/perfLog';
 import { clearLocalCatalog, folderSetKey } from '@/lib/localLibrary';
@@ -34,6 +36,7 @@ const OFFLINE_SOURCE_KEY = 'resonus.offlineSource';
 let rehydrating: Promise<void> | undefined;
 let writingSession: Promise<unknown> = Promise.resolve();
 let sessionIntent = 0;
+let passwordOperation = false;
 
 function writeSession<T>(work: () => Promise<T>): Promise<T> {
   const write = writingSession.catch(() => {}).then(work);
@@ -83,6 +86,28 @@ function withUrls(a: SubsonicAuth): SubsonicAuth {
 function sameAccount(auth: SubsonicAuth | null, profile: ServerProfile): boolean {
   if (!auth) return false;
   return same({ ...auth, _type: 'server' }, profile);
+}
+
+function credentialsFrom(auth: SubsonicAuth) {
+  return {
+    token: auth.token,
+    salt: auth.salt,
+    password: auth.password,
+    ndPassword: auth.ndPassword,
+    jfToken: auth.jfToken,
+    jfUserId: auth.jfUserId,
+    jfDeviceId: auth.jfDeviceId,
+    credentialVersion: auth.credentialVersion,
+  };
+}
+
+/** Recovers the active credentials if the app closed after saving the profile. */
+function latestCredentials(active: SubsonicAuth, profiles: Profile[]): SubsonicAuth {
+  const saved = profiles.find((profile): profile is ServerProfile => profile._type === 'server'
+    && sameAccount(active, profile) && active.serverType === profile.serverType
+    && active.apiKey === profile.apiKey && active.jfUserId === profile.jfUserId
+    && (profile.credentialVersion ?? 0) > (active.credentialVersion ?? 0));
+  return saved ? { ...active, ...credentialsFrom(saved) } : active;
 }
 
 function same(a: Profile, b: Profile): boolean {
@@ -145,6 +170,63 @@ async function persistActive(
   });
 }
 
+/** Uses the original route and verifies new credentials before replacing the saved session. */
+async function updatePassword(
+  get: () => AuthState,
+  set: (partial: Partial<AuthState>) => void,
+  next: string,
+  currentPassword?: string,
+): Promise<void> {
+  const owner = get().auth;
+  if (!owner || owner.apiKey) throw new Error(tg('Password sign-in is unavailable for this profile.'));
+  if (passwordOperation) throw new Error(tg('A password update is already running.'));
+  if (!next || currentPassword !== undefined && (!currentPassword || currentPassword === next)) {
+    throw new Error(tg('Enter a different new password.'));
+  }
+  const intent = sessionIntent;
+  const checkOwner = () => {
+    if (get().auth !== owner || intent !== sessionIntent) throw new Error(tg('The active profile changed.'));
+  };
+  let changedOnServer = false;
+  passwordOperation = true;
+  try {
+    if (currentPassword !== undefined) {
+      if (get().offline) throw new Error(tg('Go online to change your server password.'));
+      await changeServerPassword(owner, currentPassword, next, checkOwner);
+      changedOnServer = true;
+    }
+    checkOwner();
+    const fresh = await makeAuth(owner.serverUrl, owner.username, next, owner.serverType, owner.plainAuth, false, owner.jfDeviceId);
+    if (owner.jfUserId && fresh.jfUserId !== owner.jfUserId) throw new Error(tg('Unexpected server response'));
+    await ping(fresh);
+    await writeSession(async () => {
+      checkOwner();
+      const credentialVersion = Math.max(Date.now(), (owner.credentialVersion ?? 0) + 1);
+      const credentials = credentialsFrom({ ...fresh, credentialVersion });
+      const auth: SubsonicAuth = { ...owner, ...credentials };
+      const previous = get().profiles;
+      const profiles = previous.some((profile) => profile._type === 'server' && sameAccount(owner, profile))
+        ? previous.map((profile): Profile => profile._type === 'server' && sameAccount(owner, profile)
+          ? { ...profile, ...credentials } : profile)
+        : [{ ...auth, _type: 'server' } as ServerProfile, ...previous];
+
+      // The saved profile is the recovery record for a process exit between
+      // writes. Hydration picks its newer verified credentials by version.
+      await setItemStrict(PROFILES_KEY, JSON.stringify(profiles));
+      try {
+        await setItemStrict(ACTIVE_KEY, JSON.stringify(auth));
+      } finally {
+        set({ auth, profiles });
+      }
+    });
+  } catch (error) {
+    if (changedOnServer) throw new Error(tg('The server password changed. Save the new password on this device to finish.'));
+    throw error;
+  } finally {
+    passwordOperation = false;
+  }
+}
+
 interface AuthState {
   auth: SubsonicAuth | null;
   profiles: Profile[];
@@ -194,6 +276,8 @@ interface AuthState {
    * (for profiles created before login stored it).
    */
   saveNativePassword: (password: string) => Promise<void>;
+  savePassword: (password: string) => Promise<void>;
+  changePassword: (current: string, next: string) => Promise<void>;
   enterOffline: () => Promise<void>;
   /**
    * Puts the server account into offline mode (show/play downloads)
@@ -255,7 +339,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         const activeAuth = rawAuth && !staleServerSession ? (JSON.parse(rawAuth) as SubsonicAuth) : null;
         if (staleServerSession) await deleteItem(ACTIVE_KEY);
         set({
-          auth: activeAuth ? withUrls(activeAuth) : null,
+          auth: activeAuth ? withUrls(latestCredentials(activeAuth, profiles)) : null,
           profiles,
           offline: rawOffline === '1',
           autoOffline: activeAuth !== null && rawOffline === '1' && rawAuto === '1',
@@ -498,6 +582,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const auth: ServerProfile = { ...current, ndPassword: password, _type: 'server' };
     await persistActive(get, set, current, auth, () => auth);
   },
+
+  savePassword: (password) => updatePassword(get, set, password),
+
+  changePassword: (current, next) => updatePassword(get, set, next, current),
 
   enterOffline: async () => {
     const intent = ++sessionIntent;

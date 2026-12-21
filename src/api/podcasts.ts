@@ -544,11 +544,11 @@ export async function listChannels(): Promise<PodcastChannel[]> {
   return Db.listChannels(scope());
 }
 
-export async function listAddedChannels(): Promise<PodcastChannel[]> {
+export async function listAddedChannels(): Promise<(PodcastChannel & { addedAt: number; listenedAt: number })[]> {
   const owner = profileScopeId(), s = hashKey(owner);
-  const [channels, ids] = await Promise.all([Db.listChannels(s), Db.addedIds(s)]);
+  const channels = await Db.listAddedChannels(s);
   if (owner !== profileScopeId()) throw new FeedError('stopped');
-  return channels.filter((channel) => ids.has(channel.id));
+  return channels;
 }
 
 /** Keeps a show in Explore's list. */

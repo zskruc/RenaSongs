@@ -101,6 +101,30 @@ class TrackWatchTest {
     assertEquals(TrackWatch.Verdict.ENDED, verdict("PAUSED"))
   }
 
+  @Test fun aClockWobblingAtTheEdgeOfTheEndWindowIsStillAtTheEnd() {
+    repeat(5) {
+      poll("PLAYING", 196_000)
+      poll("PLAYING", 194_000)
+    }
+    assertEquals(TrackWatch.Verdict.ENDED, verdict("PLAYING"))
+  }
+
+  @Test fun alternatingPlayingAndLoadingWithAMissingClockDoesNotHideTheEnd() {
+    repeat(5) {
+      poll("PLAYING", 200_000)
+      poll("TRANSITIONING", 0, 0)
+    }
+    assertEquals(TrackWatch.Verdict.ENDED, verdict("TRANSITIONING"))
+  }
+
+  @Test fun aBackwardSeekRestartsTheFreezeWindow() {
+    repeat(5) { poll("PLAYING", 199_000) }
+    repeat(4) { poll("PLAYING", 196_000) }
+    assertEquals(TrackWatch.Verdict.NONE, verdict("PLAYING"))
+    repeat(4) { poll("PLAYING", 196_000) }
+    assertEquals(TrackWatch.Verdict.ENDED, verdict("PLAYING"))
+  }
+
   @Test fun aClockStuckForAMomentIsNothing() {
     poll("PLAYING", 198_000)
     repeat(3) { poll("PLAYING", 199_000) }

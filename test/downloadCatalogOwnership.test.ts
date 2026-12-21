@@ -101,3 +101,88 @@ test('a failed small-table read propagates and is retried without a cached false
   assert.deepEqual(h.covers, []); const next = h.api.shelf(); h.shelfData(dir, 'recovered', 1); const shelf = await next;
   assert.equal(shelf.albums.length, 1); assert.equal(await h.api.shelf(), shelf);
 });
+
+function hydrationHarness(initialFiles: Record<string, string> = {}) {
+  let hydrate: ts.ArrowFunction | undefined;
+  function visit(node: ts.Node): void {
+    if (ts.isPropertyAssignment(node) && node.name.getText(ast) === 'hydrate' && ts.isArrowFunction(node.initializer)) {
+      hydrate = node.initializer;
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(ast);
+  assert.ok(hydrate);
+  const binary = ts.transpileModule(`let hydrateRun = 0; exports.cancel = () => hydrateRun++;
+    exports.hydrate = ${hydrate.getText(ast)};`, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const reads: { dir: string; result: ReturnType<typeof deferred<Record<string, string>>> }[] = [];
+  const timers: { fn: () => void; ms: number }[] = [], notes: string[] = [];
+  const store = createStore(() => ({ files: initialFiles, hydrated: false, dlBitRates: {} }));
+  let owner: string | null = 'A';
+  const api: { cancel?: () => void; hydrate?: () => Promise<void> } = {};
+  runInNewContext(binary, {
+    exports: api, activeServerDir: () => owner, set: store.setState,
+    Db: {
+      downloadedFiles(dir: string) {
+        const result = deferred<Record<string, string>>();
+        reads.push({ dir, result });
+        return result.promise;
+      },
+      downloadedBitRates: async () => ({}),
+    },
+    timed: (_label: string, work: () => unknown) => work(),
+    setTimeout: (fn: () => void, ms: number) => { timers.push({ fn, ms }); },
+    note: (text: string) => { notes.push(text); },
+  });
+  return {
+    hydrate: api.hydrate!, reads, timers, notes, state: store.getState,
+    switchTo: (next: string | null) => {
+      api.cancel!(); owner = next; store.setState({ files: {}, hydrated: false, dlBitRates: {} });
+    },
+  };
+}
+
+test('initial download-index failure waits once and uses the recovered catalog', async () => {
+  const h = hydrationHarness(), pending = h.hydrate();
+  h.reads[0].result.reject(new Error('database busy'));
+  await tick();
+  assert.equal(h.reads.length, 1);
+  assert.equal(h.state().hydrated, false);
+  assert.equal(h.timers[0].ms, 1000);
+  h.timers[0].fn(); await tick();
+  const files = { song: 'file:///downloaded-track.flac' };
+  h.reads[1].result.resolve(files);
+  await pending;
+  assert.equal(h.state().files, files);
+  assert.equal(h.state().hydrated, true);
+  assert.deepEqual(h.notes, ['downloads hydrate: catalog read failed (attempt 1/2)']);
+});
+
+test('two download-index failures release startup, retain the known index and omit error details', async () => {
+  const known = { song: 'file:///known-track.flac' };
+  const h = hydrationHarness(known), pending = h.hydrate();
+  h.reads[0].result.reject(new Error('private path'));
+  await tick();
+  h.timers[0].fn(); await tick();
+  h.reads[1].result.reject(new Error('other private data'));
+  await pending;
+  assert.equal(h.reads.length, 2);
+  assert.equal(h.state().hydrated, true);
+  assert.equal(h.state().files, known);
+  assert.equal(h.timers.length, 1);
+  assert.deepEqual(h.notes, [1, 2].map((i) => `downloads hydrate: catalog read failed (attempt ${i}/2)`));
+});
+
+test('an account switch during the retry wait retires the read, even when returning to the same account', async () => {
+  const h = hydrationHarness(), old = h.hydrate();
+  h.reads[0].result.reject(new Error('database busy')); await tick();
+  h.switchTo('B'); h.switchTo('A');
+  const fresh = h.hydrate();
+  const genuineEmpty = {};
+  h.reads[1].result.resolve(genuineEmpty); await fresh;
+  h.timers[0].fn(); await old;
+  assert.deepEqual(h.reads.map((read) => read.dir), ['A', 'A']);
+  assert.equal(h.state().hydrated, true);
+  assert.equal(h.state().files, genuineEmpty);
+});

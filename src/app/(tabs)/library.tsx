@@ -2,7 +2,7 @@ import { ownsPlaylist } from '@/lib/playlistMembership';
 /** Library: lists (with fixed access to Favorites) and artists. Settings. */
 import { GlassBackdrop, GlassPressable } from '@/components/glass';
 import Icon from '@/components/Icon';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, router, useFocusEffect, useNavigation } from 'expo-router';
 import { cloneElement, useCallback, useEffect, useMemo, useState, type ReactElement, type ReactNode } from 'react';
 import {
@@ -25,8 +25,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   coverArtUrl,
   createPlaylist,
+  getAlbumList,
+  getArtists,
   getPlaylists,
   getStarred,
+  searchAlbums,
   type Album,
   type Artist,
   type Playlist,
@@ -34,6 +37,7 @@ import {
 } from '@/api/data';
 import { AlbumRow } from '@/components/AlbumRow';
 import { DownloadedFavoritesFilter } from '@/components/DownloadedFavoritesFilter';
+import { FavoriteFilterToggle } from '@/components/FavoriteFilterToggle';
 import { ArtistRow } from '@/components/ArtistRow';
 import { PodcastLibrary } from '@/components/PodcastLibrary';
 import { openPodcastMenu, openPodcastEpisodeMenu } from '@/components/PodcastMenuSheet';
@@ -45,6 +49,7 @@ import { openArtistMenu } from '@/components/ArtistMenuSheet';
 import { useDownloadedPlaylists } from '@/hooks/useDownloadedPlaylists';
 import { useDownloadShelf } from '@/hooks/useDownloadShelf';
 import { useLibraryPullRefresh } from '@/hooks/useLibraryPullRefresh';
+import { usePlaylistStars } from '@/hooks/usePlaylistStars';
 import { Cover } from '@/components/Cover';
 import { PlaylistGroupFilter, PlaylistOrganizationLinks } from '@/components/PlaylistGroupingControls';
 import { VoltaLibraryOverview } from '@/components/volta/VoltaLibraryOverview';
@@ -149,6 +154,7 @@ function useGridMetrics(): { columns: number; card: number } {
 // In grid mode, the Favorites access goes as the first card of the grid
 // (in list it's the header). This sentinel id marks it within the data.
 const FAVORITES_ID = '__favorites__';
+const ALBUMS_PAGE_SIZE = 50;
 
 /** "⇅ Recent" row under the segments; opens the sort sheet. */
 function SortBar({ onPress }: { onPress: () => void }) {
@@ -258,11 +264,13 @@ function PlaylistsTab({
   onNew,
   query,
   owner,
+  favoriteIds,
 }: {
   onNew?: () => void;
   query: string;
   /** Set by the second row of chips; without it, all of them. */
   owner?: Owner | null;
+  favoriteIds?: ReadonlySet<string>;
 }) {
   const dockScroll = useLiquidDockScrollHandler();
   const canFetch = useAuthStore((s) => !!s.auth || s.offline);
@@ -302,6 +310,7 @@ function PlaylistsTab({
         sortItems(
           (data ?? []).filter(
             (p) => matches(query, p.name) && (!owner || keeps(p, owner, username))
+              && (!favoriteIds || favoriteIds.has(p.id))
               && !organization.hidden.has(p.id) && (!group || assignedPlaylistGroup(organization.data, p.id) === group)
               && !(hideUnavailable && p.availableOffline === false),
           ),
@@ -316,13 +325,13 @@ function PlaylistsTab({
         (p) => `playlist:${p.id}`,
         pins,
       ),
-    [data, query, owner, username, sort, times, pins, hideUnavailable, group, organization.data, organization.hidden],
+    [data, query, owner, favoriteIds, username, sort, times, pins, hideUnavailable, group, organization.data, organization.hidden],
   );
   if (isLoading || organization.loading) return <Loader />;
   if (isError && !data) return <Message text={t("Couldn't load playlists.")} onRetry={() => refetch()} />;
   // In grid, Favorites goes in as the first card (sentinel); in list it
   // remains the full-width header.
-  const showFavorites = !query && !owner && !group;
+  const showFavorites = !query && !owner && !group && !favoriteIds;
   const favoritesCard = grid && showFavorites && playlists.length > 0;
   const listData: Playlist[] = favoritesCard ? [{ id: FAVORITES_ID, name: '' }, ...playlists] : playlists;
   return (
@@ -349,6 +358,8 @@ function PlaylistsTab({
       ListEmptyComponent={
         query ? (
           <NoResults query={query} />
+        ) : favoriteIds ? (
+          <EmptyState icon="heart-outline" title={t('No favorites yet')} />
         ) : (
           <EmptyState
             icon="list-outline"
@@ -399,7 +410,7 @@ function PlaylistsTab({
   );
 }
 
-function ArtistsTab({ query }: { query: string }) {
+function ArtistsTab({ query, favoritesOnly }: { query: string; favoritesOnly: boolean }) {
   const dockScroll = useLiquidDockScrollHandler();
   const canFetch = useAuthStore((s) => !!s.auth || s.offline);
   const t = useT();
@@ -411,19 +422,25 @@ function ArtistsTab({ query }: { query: string }) {
   const bottomPad = useScreenBottomPadding();
   const { columns } = useGridMetrics();
   const listPad = useListPadding(spacing.lg);
-  // Only favorite artists (what's browseable is in Home).
-  const artistsQ = useQuery({
+  const starred = useQuery({
     queryKey: ['starred'],
     queryFn: () => getStarred(),
-    enabled: canFetch,
+    enabled: canFetch && favoritesOnly,
   });
-  const { data, isLoading, isError, refetch } = artistsQ;
+  const catalog = useQuery({
+    queryKey: ['allArtists'],
+    queryFn: () => getArtists(),
+    enabled: canFetch && !favoritesOnly,
+  });
+  const artistsQ = favoritesOnly ? starred : catalog;
+  const { isLoading, isError, refetch } = artistsQ;
+  const data = favoritesOnly ? starred.data?.artists : catalog.data;
   const pull = useLibraryPullRefresh(artistsQ);
   // See PlaylistsTab: memoised, and before the early returns.
   const artists = useMemo(
     () =>
       sortItems(
-        (data?.artists ?? []).filter((a) => matches(query, a.name)),
+        (data ?? []).filter((a) => matches(query, a.name)),
         sort,
         (a) => a.sortName || a.name,
         sort === 'recent'
@@ -467,8 +484,8 @@ function ArtistsTab({ query }: { query: string }) {
         ) : (
           <EmptyState
             icon="people-outline"
-            title={t('No favorite artists')}
-            subtitle={t('Star artists to see them here.')}
+            title={favoritesOnly ? t('No favorite artists') : t('No artists yet')}
+            subtitle={favoritesOnly ? t('Star artists to see them here.') : undefined}
           />
         )
       }
@@ -488,10 +505,11 @@ function NoResults({ query }: { query: string }) {
   );
 }
 
-function AlbumsTab({ query }: { query: string }) {
+function AlbumsTab({ query, favoritesOnly }: { query: string; favoritesOnly: boolean }) {
   const dockScroll = useLiquidDockScrollHandler();
   const canFetch = useAuthStore((s) => !!s.auth || s.offline);
-  const serverProfile = useAuthStore((s) => s.auth ? profileScopeId() : undefined);
+  const profile = useAuthStore(profileScopeId);
+  const serverProfile = useAuthStore((s) => s.auth ? profile : undefined);
   const [filterProfile, setFilterProfile] = useState<string>();
   const onlyDownloaded = !!serverProfile && serverProfile === filterProfile;
   const t = useT();
@@ -507,14 +525,42 @@ function AlbumsTab({ query }: { query: string }) {
   const bottomPad = useScreenBottomPadding();
   const { columns } = useGridMetrics();
   const listPad = useListPadding(spacing.lg);
-  // Only favorite albums (what's browseable is in Home).
-  const albumsQ = useQuery({
+  const starred = useQuery({
     queryKey: ['starred'],
     queryFn: () => getStarred(),
-    enabled: canFetch,
+    enabled: canFetch && favoritesOnly,
   });
-  const { data, isLoading, isError, refetch } = albumsQ;
+  const [searchTerm, setSearchTerm] = useState(query);
+  useEffect(() => {
+    if (favoritesOnly || onlyDownloaded || !query) return;
+    const timer = setTimeout(() => setSearchTerm(query), 300);
+    return () => clearTimeout(timer);
+  }, [query, favoritesOnly, onlyDownloaded]);
+  const albumOrder = sort === 'alpha' ? 'alphabeticalByName' : 'newest';
+  const catalog = useInfiniteQuery({
+    queryKey: ['libraryAlbumCatalog', profile, albumOrder],
+    queryFn: ({ pageParam }) => getAlbumList(albumOrder, ALBUMS_PAGE_SIZE, pageParam),
+    initialPageParam: 0,
+    getNextPageParam: (last, _pages, offset) => last.length === ALBUMS_PAGE_SIZE ? offset + last.length : undefined,
+    enabled: canFetch && !favoritesOnly && !onlyDownloaded && !query,
+  });
+  const search = useQuery({
+    queryKey: ['libraryAlbumSearch', profile, searchTerm],
+    queryFn: () => searchAlbums(searchTerm, 100),
+    enabled: canFetch && !favoritesOnly && !onlyDownloaded && !!query && searchTerm === query,
+  });
+  const catalogAlbums = useMemo(() => {
+    if (!catalog.data) return undefined;
+    const byId = new Map(catalog.data.pages.flat().map((album) => [album.id, album]));
+    return [...byId.values()];
+  }, [catalog.data]);
+  const albumsQ = favoritesOnly ? starred : onlyDownloaded ? shelf : query ? search : catalog;
+  const data = favoritesOnly ? starred.data?.albums : onlyDownloaded ? shelf.data?.albums
+    : query ? (searchTerm === query ? search.data : undefined) : catalogAlbums;
+  const { isLoading, isError, refetch } = albumsQ;
   const pull = useLibraryPullRefresh(albumsQ);
+  const browsesCatalog = albumsQ === catalog;
+  const searchesCatalog = albumsQ === search;
   // See PlaylistsTab: memoised, and before the early returns.
   const albums = useMemo(
     () =>
@@ -523,19 +569,21 @@ function AlbumsTab({ query }: { query: string }) {
           // Albums also match by artist: looking for "radiohead" in your
           // favourites should find their records, not just an album literally
           // called that.
-          (data?.albums ?? []).filter((a) => matches(query, a.name, a.artist) && (!onlyDownloaded || onDevice(a)) && !(hideUnavailable && unavailable(a))),
+          (data ?? []).filter((a) => (searchesCatalog || matches(query, a.name, a.artist))
+            && (!onlyDownloaded || onDevice(a)) && !(hideUnavailable && unavailable(a))),
           sort,
           (a) => a.name,
           sort === 'recent'
             ? (a) => Math.max(times[`/album/${a.id}`] ?? 0, byAlbum.get(a.id) ?? 0)
-            : (a) => Date.parse(a.starred ?? '') || 0,
+            : (a) => Date.parse((favoritesOnly ? a.starred : a.created) ?? '') || 0,
         ),
         (a) => `album:${a.id}`,
         pins,
       ),
-    [data, query, sort, times, byAlbum, pins, onlyDownloaded, onDevice, hideUnavailable, unavailable],
+    [data, query, sort, times, byAlbum, pins, onlyDownloaded, favoritesOnly, onDevice, hideUnavailable, unavailable, searchesCatalog],
   );
-  if (isLoading) return <Loader />;
+  const pendingSearch = searchesCatalog && query !== searchTerm;
+  if (isLoading || pendingSearch) return <Loader />;
   if (isError && !data) return <Message text={t("Couldn't load albums.")} onRetry={() => refetch()} />;
   return (
     <Animated.FlatList
@@ -546,6 +594,10 @@ function AlbumsTab({ query }: { query: string }) {
       keyboardShouldPersistTaps="handled"
       {...gridListProps(grid, bottomPad, columns, listPad)}
       data={albums}
+      onEndReached={browsesCatalog && catalog.hasNextPage && !catalog.isFetching
+        ? () => void catalog.fetchNextPage() : undefined}
+      onEndReachedThreshold={0.6}
+      ListFooterComponent={browsesCatalog && catalog.isFetchingNextPage ? <Loader /> : undefined}
       ListHeaderComponent={serverProfile ? <DownloadedFavoritesFilter enabled={onlyDownloaded}
         onToggle={() => setFilterProfile(onlyDownloaded ? undefined : serverProfile)} /> : null}
       keyExtractor={(item) => item.id}
@@ -574,12 +626,12 @@ function AlbumsTab({ query }: { query: string }) {
         ) : query ? (
           <NoResults query={query} />
         ) : onlyDownloaded ? (
-          <EmptyState icon="arrow-down-circle-outline" title={t('No downloaded favorites')} />
+          <EmptyState icon="arrow-down-circle-outline" title={favoritesOnly ? t('No downloaded favorites') : t('No albums yet')} />
         ) : (
           <EmptyState
             icon="albums-outline"
-            title={t('No favorite albums')}
-            subtitle={t('Star albums to see them here.')}
+            title={favoritesOnly ? t('No favorite albums') : t('No albums yet')}
+            subtitle={favoritesOnly ? t('Star albums to see them here.') : undefined}
           />
         )
       }
@@ -956,6 +1008,13 @@ export default function LibraryScreen() {
   const segment = visibleSegments.some((item) => item.key === chosenSegment) ? chosenSegment : null;
   const [appleFavorites, setAppleFavorites] = useState(false);
   const showsPlaylists = useSettings((s) => s.libraryShowsPlaylists);
+  const profile = profileScopeId();
+  const favoriteSegment = segment ?? (!appleMusic && showsPlaylists ? 'playlists' : null);
+  const playlistStars = usePlaylistStars(favoriteSegment === 'playlists');
+  const [favoriteFilters, setFavoriteFilters] = useState<{ profile: string; values: Partial<Record<Segment, boolean>> }>();
+  const savedFilters = favoriteFilters?.profile === profile ? favoriteFilters.values : undefined;
+  const favoritesOnly = favoriteSegment !== null && (savedFilters?.[favoriteSegment] ?? favoriteSegment !== 'playlists');
+  const showsFavoriteFilter = favoriteSegment !== null && (favoriteSegment !== 'playlists' || playlistStars !== undefined);
   /** And which playlists, once that chip is the one pressed. */
   const [owner, setOwner] = useState<Owner | null>(null);
   /**
@@ -1273,7 +1332,12 @@ export default function LibraryScreen() {
 
       {!appleOverview ? <View style={[styles.controls, { paddingHorizontal: headerPad }]}>
         <SortBar onPress={() => setSortOpen(true)} />
-        <LayoutToggle />
+        <View style={styles.controlsRight}>
+          {showsFavoriteFilter ? <FavoriteFilterToggle enabled={favoritesOnly} onToggle={() => {
+            setFavoriteFilters({ profile, values: { ...savedFilters, [favoriteSegment]: !favoritesOnly } });
+          }} /> : null}
+          <LayoutToggle />
+        </View>
       </View> : null}
       <SortSheet visible={sortOpen} onClose={() => setSortOpen(false)} />
 
@@ -1286,13 +1350,14 @@ export default function LibraryScreen() {
         ) : segment === null && (appleMusic || !showsPlaylists) ? (
           <AllTab query={filter} favoritesOnly={appleMusic && appleFavorites} onNew={appleFavorites && appleMusic ? undefined : () => setCreating(true)} />
         ) : segment === null || segment === 'playlists' ? (
-          <PlaylistsTab onNew={() => setCreating(true)} query={filter} owner={shownOwner} />
+          <PlaylistsTab onNew={() => setCreating(true)} query={filter} owner={shownOwner}
+            favoriteIds={favoritesOnly ? playlistStars : undefined} />
         ) : segment === 'albums' ? (
-          <AlbumsTab query={filter} />
+          <AlbumsTab query={filter} favoritesOnly={favoritesOnly} />
         ) : segment === 'podcasts' ? (
-          <PodcastLibrary query={filter} />
+          <PodcastLibrary query={filter} favoritesOnly={favoritesOnly} />
         ) : (
-          <ArtistsTab query={filter} />
+          <ArtistsTab query={filter} favoritesOnly={favoritesOnly} />
         )}
       </View>
     </View>
@@ -1419,6 +1484,7 @@ const styles = themed((colors) => ({
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.md,
   },
+  controlsRight: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg },
   // Spotify-style sort row ("⇅ Recent") and its bottom sheet.
   sortBar: {
     flexDirection: 'row',

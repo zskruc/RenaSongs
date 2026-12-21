@@ -91,6 +91,13 @@ export function setQueue(tracks: CarTrack[], currentIndex: number): void {
   native?.setQueue(JSON.stringify({ tracks, currentIndex }));
 }
 
+/** A track change within the same mirrored queue only needs its index. */
+export function setQueueIndex(index: number): boolean {
+  if (typeof native?.setQueueIndex !== 'function') return false;
+  native.setQueueIndex(index);
+  return true;
+}
+
 export function setPlaybackState(state: {
   isPlaying: boolean;
   positionMs: number;
@@ -118,6 +125,10 @@ export function onTransport(cb: (e: TransportEvent) => void): { remove: () => vo
 /** A car asked for the browse tree's root, which is Android Auto opening. */
 export function onCarConnected(cb: () => void): { remove: () => void } | undefined {
   return native?.addListener('connect', cb);
+}
+/** A controller attached to the native session, which may have just started. */
+export function onCarSessionReady(cb: () => void): { remove: () => void } | undefined {
+  return native?.addListener('sessionReady', cb);
 }
 /** A folder is being opened; used for small local podcast pages only. */
 export function onCarBrowse(cb: (event: { parentId: string }) => void): { remove: () => void } | undefined { return native?.addListener('browse', cb); }

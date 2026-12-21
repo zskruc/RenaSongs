@@ -28,7 +28,6 @@ import ReorderableList, {
   useReorderableDrag,
   type ReorderableListDragEndEvent,
   type ReorderableListDragStartEvent,
-  type ReorderableListReorderEvent,
 } from 'react-native-reorderable-list';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -48,6 +47,7 @@ import { songsLabel, useT } from '@/i18n';
 import { formatTotalDuration } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
 import { reorderAutoscroll, reorderListPerf } from '@/lib/listPerf';
+import { sameQueueOrder } from '@/lib/queue';
 import { useAuthStore } from '@/store/auth';
 import { mixSeedOf, saveCurrentQueueToHistory, SOURCE_FAVORITES, SOURCE_HISTORY, usePlayerStore } from '@/store/player';
 import { usePlaylistPicker } from '@/store/playlistPicker';
@@ -220,6 +220,15 @@ const QueueRow = memo(function QueueRow({
   );
 });
 
+type QueueDragTarget = {
+  from: number;
+  to?: number;
+  start: number;
+  queue: readonly Song[];
+  queueId: string | undefined;
+  scope: string | null;
+};
+
 export default function QueueScreen() {
   useSettings((s) => s.appFont); // re-render when font changes
   // The queue is a list of songs like any other: centred on a wide screen
@@ -251,7 +260,6 @@ export default function QueueScreen() {
   // Horizontal movement belongs to the row. A vertical pull remains a list
   // gesture, including when it starts from a row's reorder handle.
   const listPan = useMemo(() => Gesture.Pan().activeOffsetY([-10, 10]).failOffsetX([-20, 20]).shouldCancelWhenOutside(false), []);
-  const dragTarget = useRef<{ from: number; start: number; queue: Song[]; scope: string | null } | null>(null);
   // ⋯ menu (imperative: opening/closing doesn't re-render the screen).
   const menuRef = useRef<() => void>(() => {});
   const requeueMenuRef = useRef<() => void>(() => {});
@@ -286,22 +294,6 @@ export default function QueueScreen() {
   const scope = savedQueueScope();
   // Memoised: `data` changing identity on every render re-renders every row.
   const rows = useMemo(() => queue.slice(start), [queue, start]);
-  const activeList = useRef<number | null>(null);
-  const openRequeue = useCallback((run: (action: RequeueAction) => void) => {
-    if (activeList.current === null || dragTarget.current || requeueTarget.current) return;
-    requeueTarget.current = run;
-    requeueMenuRef.current();
-  }, []);
-  const chooseRequeue = (action: RequeueAction) => {
-    if (activeList.current !== null && !dragTarget.current) requeueTarget.current?.(action);
-  };
-  const captureDrag = (from: number) => {
-    if (activeList.current === listKey) dragTarget.current = { from, start, queue, scope };
-  };
-  const finishUnmovedDrag = (from: number) => {
-    // The reorderable list does not call onReorder for a same-position drop.
-    if (activeList.current === listKey && dragTarget.current?.from === from) dragTarget.current = null;
-  };
   /**
    * A stable key per queue entry: its id plus which occurrence of that id it is
    * within the WHOLE queue, so the same song twice still gets distinct keys.
@@ -390,14 +382,51 @@ export default function QueueScreen() {
   const { listKey, positioning, registerRow, ...openingPosition } = useQueueOpeningPosition<Song>(
     focused, current && showPrevious ? index : 0, current ? rows.length : 0, cellLayouts,
   );
+  // Worklet callbacks may arrive after navigation has closed this list.
+  // Keep them scoped to this opening, even if the queue has already reopened.
+  const drag = useMemo(() => ({ closed: !focused, target: null as QueueDragTarget | null }), [focused, listKey]);
+  const commitDrop = useCallback(() => {
+    const target = drag.target;
+    if (target?.to === undefined) return;
+    drag.target = null;
+
+    // Indices refer to the visible slice recorded when the drag began.
+    const active = usePlayerStore.getState();
+    const liveStart = useSettings.getState().showPlayedInQueue ? 0 : active.index;
+    if (target.queueId !== active.savedQueueId || target.start !== liveStart ||
+      target.scope !== savedQueueScope() || !sameQueueOrder(target.queue, active.queue)) return;
+    moveTrack(target.start + target.from, target.start + target.to);
+  }, [drag, moveTrack]);
   useLayoutEffect(() => {
-    activeList.current = focused ? listKey : null;
+    drag.closed = !focused;
     return () => {
-      activeList.current = null;
-      dragTarget.current = null;
+      drag.closed = true;
+      commitDrop();
       requeueTarget.current = null;
     };
-  }, [focused, listKey]);
+  }, [commitDrop, drag, focused]);
+
+  const openRequeue = useCallback((run: (action: RequeueAction) => void) => {
+    if (drag.closed || drag.target || requeueTarget.current) return;
+    requeueTarget.current = run;
+    requeueMenuRef.current();
+  }, [drag]);
+  const chooseRequeue = (action: RequeueAction) => {
+    if (!drag.closed && !drag.target) requeueTarget.current?.(action);
+  };
+  const captureDrag = (from: number) => {
+    if (focused) drag.target = { from, start, queue, queueId, scope };
+  };
+  const releaseDrag = (from: number, to: number, cancelled: boolean) => {
+    const target = drag.target;
+    if (!target || target.from !== from) return;
+    if (cancelled || from === to || to < 0 || target.start + to >= target.queue.length) {
+      drag.target = null;
+      return;
+    }
+    target.to = to;
+    if (drag.closed) commitDrop();
+  };
 
   // The title is centred over the whole bar, so it has to stay clear of the
   // icons on both sides: as much room on the left as the right side takes,
@@ -519,21 +548,12 @@ export default function QueueScreen() {
             'worklet';
             scheduleOnRN(captureDrag, event.index);
           }}
-          onDragEnd={({ from, to }: ReorderableListDragEndEvent) => {
+          onDragEnd={({ from, to, cancelled }: ReorderableListDragEndEvent) => {
             'worklet';
-            if (from === to) scheduleOnRN(finishUnmovedDrag, from);
+            scheduleOnRN(releaseDrag, from, to, cancelled);
           }}
-          onReorder={({ from, to }: ReorderableListReorderEvent) => {
-            if (activeList.current !== listKey) return;
-            const target = dragTarget.current;
-            dragTarget.current = null;
-            // Release animation is asynchronous. If the visible slice slid
-            // while the track advanced, indices now describe different rows.
-            const active = usePlayerStore.getState();
-            const liveStart = useSettings.getState().showPlayedInQueue ? 0 : active.index;
-            if (!target || target.from !== from || target.queue !== active.queue ||
-              target.start !== liveStart || target.scope !== savedQueueScope()) return;
-            moveTrack(target.start + from, target.start + to);
+          onReorder={({ from, to }) => {
+            if (drag.target?.from === from && drag.target.to === to) commitDrop();
           }}
           contentContainerStyle={[styles.list, { paddingHorizontal: listPad }]}
         />

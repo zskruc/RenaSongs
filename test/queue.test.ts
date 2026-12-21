@@ -13,6 +13,7 @@ import {
   queuedAfterMove,
   removeFrom,
   restoreRemoved,
+  sameQueueOrder,
   shuffleOn,
   type QueueState,
 } from '@/lib/queue';
@@ -22,6 +23,13 @@ const list = (ids: string) => ids.split(' ').map((id) => song(id));
 const ids = (q: Song[]) => q.map((s) => s.id).join(' ');
 /** Five songs, the second playing, nothing queued by hand. */
 const album = (): QueueState => ({ queue: list('a b c d e'), index: 1, queuedCount: 0 });
+
+it('accepts an in-flight metadata refresh but rejects stale drop indices after a queue edit', () => {
+  const original = [song('a'), song('a', { queued: true }), song('b')];
+  assert.equal(sameQueueOrder(original, original.map((entry) => ({ ...entry, artist: 'New tag' }))), true);
+  assert.equal(sameQueueOrder(original, [original[1], original[0], original[2]]), false);
+  assert.equal(sameQueueOrder(original, original.slice(1)), false);
+});
 
 describe('Play next and Add to queue (#184)', () => {
   it('Play next grows the block in the order songs were added', () => {

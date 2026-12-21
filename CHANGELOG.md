@@ -13,6 +13,64 @@ preserved upstream history.
 Releases before 0.2.1 are only listed on the
 [GitHub releases page](https://github.com/juananzzz/resonus/releases).
 
+## [0.8.11.1-preview.7] - 2026-12-22
+
+Android 测试版 / Android preview · versionCode `217` · ARM64
+
+### Changed
+
+- 年度听歌海报使用固定字号，预览和导出图版式一致。
+- Keep text sizes fixed for the listening-year poster in preview and export.
+- 混播和艺人电台优先选取匹配流派的候选曲目。候选不足时，每批最多用两首属于同艺人或相关艺人的无流派歌曲补位。
+- Prioritize genre matches in mixes and artist radios. When a batch is short, use up to two untagged tracks from the seed artist or related artists.
+
+### Validation
+
+- 三星已覆盖安装本版，验证系统字号 180%、App 字号 130% 下的海报版式与 PNG 导出、混播候选不足时的补曲顺序，以及艺人电台在候选充足和不足时的曲序。2,322 项应用回归测试通过。
+- Installed on Samsung and validated poster layout and PNG export at 180% system and 130% app text size, fallback order in a sparse mix, and artist radio track order with both sparse and sufficient pools. All 2,322 app regression tests passed.
+
+## [0.8.11.1-preview.6] - 2026-12-21
+
+Android 测试版 / Android preview · versionCode `216` · ARM64
+
+- 松手后立即关闭播放队列时，已完成的拖动排序仍会保存。
+- Save completed queue reorders when the queue is closed immediately after a drop.
+
+## [0.8.11.1-preview.5] - 2026-12-21
+
+Android 测试版 / Android preview · versionCode `215` · ARM64
+
+- 离线专辑列表和搜索过滤还没有歌曲的记录。长队列的拖动落点在松手时确定。
+- Filter albums without downloaded tracks from offline browsing and search. Preserve the selected queue position when dropping a dragged track.
+- 改善 DLNA 曲末续播。Android Auto 在同一队列内切歌时只更新索引，新连接时同步完整队列。
+- Improve DLNA playback at the end of a track. Send only the new queue index to Android Auto between tracks and send the full queue when a car connects.
+- 新增歌曲图片分享、服务器账号维护、捷克语，以及专辑版本的显示位置设置。
+- Add song image sharing, server account management, Czech, and a setting for where album versions appear.
+
+## [0.8.11.1-preview.4] - 2026-12-16
+
+Android 测试版 / Android preview · versionCode `214` · ARM64
+
+- 改善长歌单和播放队列的边缘拖动滚动与落点。多选时操作栏占用迷你播放器的位置，给最后一行留出空间。
+- Improve edge scrolling and drop positions in long playlists and queues. Put selection actions in the mini player's slot so the last row remains reachable.
+- 本地扫描复用标签读取的文件句柄。经典播放器按手势和三键导航分别计算歌词卡、艺人卡的底部留白。
+- Reuse file handles while scanning tags and adjust the classic player's card spacing for gesture and three-button navigation.
+- 首次启动跟随手机语言。补齐部分译文并缩短底栏标签。均衡器渐入随实际音频输出启动。
+- Follow the phone language on first launch, fill in translations, and shorten tab labels. Start the equalizer fade with audio output.
+
+## [0.8.11.1-preview.3] - 2026-12-15
+
+Android 测试版 / Android preview · versionCode `213` · ARM64
+
+- 下载目录启动读取遇到临时错误时会重试，读取和诊断按账号隔离。本地文件夹扫描使用 Android 目录批量查询。
+- Retry transient download-catalog reads per account and batch reads from Android local folders.
+- 均衡器冷启动时平滑提升音量。收到可降低音量的音频焦点请求时继续播放，并在焦点恢复后还原音量。
+- Ramp up audio on equalizer cold starts and lower the volume temporarily during duckable audio focus loss.
+- 艺人完整歌曲列表支持仅看收藏；音乐库各分类可切换全部与收藏。首页可查看服务器连接状态并打开已下载歌曲。
+- Filter an artist’s full song list to favorites, switch between all items and favorites by Library category, and open downloaded songs from the Home connection status.
+- 新增罗马尼亚语，暂未翻译的界面文字继续显示英文。
+- Add Romanian with English fallback for untranslated strings.
+
 ## [0.8.11.1-preview.2] - 2026-12-13
 
 Android 测试版 / Android preview · versionCode `212` · ARM64

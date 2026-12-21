@@ -31,6 +31,8 @@
     "Crossfade": "One song fading into the next",
     "Downloads": "Songs saved on the phone, to play with no connection",
     "Offline mode": "The app working with no server: downloads only",
+    "Home::tab": "Short label underneath the Home icon",
+    "Your library::tab": "Short label underneath the Library icon",
     "Shuffle favorites": "Shortcut on the app's launcher icon (long press). Short: launchers cut long labels",
     "Continue listening": "Shortcut on the app's launcher icon (long press): resumes the last queue. Short: launchers cut long labels",
     "Left on {player}": "Same card, when that app is no longer playing but its queue is the last one saved: where the person left off. {player} is the app's name",

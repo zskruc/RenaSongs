@@ -10,10 +10,12 @@ import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withTiming
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AMPP_DOCK, amppMiniSink, amppProgress } from '@/lib/amppDock';
-import { NO_MINI_PLAYER, usePlayerDockUnderlay, useTabBarShown } from '@/hooks/useTabBar';
+import { useMiniPlayerSlot } from '@/hooks/useScreenBottomPadding';
+import { NO_MINI_PLAYER, usePlayerDockUnderlay } from '@/hooks/useTabBar';
 import { COMPACT_DOCK_SIZE, useLiquidDock } from '@/hooks/useLiquidDock';
+import { useSelectionBar } from '@/store/selectionBar';
 import { motion } from '@/theme/motion';
-import { MINI_PLAYER_GAP, MINI_PLAYER_HEIGHT, spacing, TAB_BAR_BOTTOM_GAP, TAB_BAR_HEIGHT } from '@/theme';
+import { TAB_BAR_BOTTOM_GAP } from '@/theme';
 import { MiniPlayer } from './MiniPlayer';
 import { PlayerDockUnderlay } from './PlayerDockUnderlay';
 import { playerCanReturnToMini } from '@/lib/playerReveal';
@@ -25,22 +27,19 @@ export function GlobalMiniPlayer() {
   const root = segments[0];
   // Above the navigation bar wherever there is one, which with the setting on
   // is nearly everywhere and not only inside the tabs (see `useTabBarShown`).
-  const withBar = useTabBarShown();
+  const { bottom, height: miniHeight } = useMiniPlayerSlot();
+  const selecting = useSelectionBar((state) => state.visible);
   const dock = useLiquidDock();
   const { amPlus } = dock;
-  const navHeight = amPlus ? AMPP_DOCK.navigationHeight : TAB_BAR_HEIGHT;
-  const miniHeight = amPlus ? AMPP_DOCK.miniHeight : MINI_PLAYER_HEIGHT;
   const bottomGap = amPlus ? AMPP_DOCK.bottomGap : TAB_BAR_BOTTOM_GAP;
-  const miniGap = amPlus ? AMPP_DOCK.gap : MINI_PLAYER_GAP;
   const compactSize = amPlus ? AMPP_DOCK.compactSize : COMPACT_DOCK_SIZE;
 
   // favorites-add too: its search bar lives at the bottom and the mini would
   // cover it. The list is shared because whatever floats at the bottom (the
   // toast, the multi-select bar) has to know where the mini is not.
-  const visible = !NO_MINI_PLAYER.includes(root as string);
+  const visible = !selecting && !NO_MINI_PLAYER.includes(root as string);
   const underlay = usePlayerDockUnderlay(visible);
   useLayoutEffect(() => { playerCanReturnToMini.set(underlay.reveal); }, [underlay.reveal]);
-  const bottom = withBar ? bottomGap + navHeight + miniGap + insets.bottom : insets.bottom + spacing.sm;
 
   // Keep the last visible position so it doesn't jump while fading out
   // when opening a full-screen modal.
@@ -65,8 +64,8 @@ export function GlobalMiniPlayer() {
   const style = useAnimatedStyle(() => ({
     transform: [{ translateY: (expandedBottom - compactBottom) * amppProgress(visualProgress.get())
       + (amPlus ? amppMiniSink(visualProgress.get()) : 0) }],
-    opacity: underlay.reveal || underlay.returning ? 1 : opacity.get(),
-  }), [expandedBottom, compactBottom, amPlus, underlay.reveal, underlay.returning]);
+    opacity: selecting ? 0 : underlay.reveal || underlay.returning ? 1 : opacity.get(),
+  }), [expandedBottom, compactBottom, amPlus, selecting, underlay.reveal, underlay.returning]);
 
   return (
     <PlayerDockUnderlay active={underlay.reveal} mini>

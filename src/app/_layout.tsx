@@ -445,7 +445,9 @@ export default function RootLayout() {
                 <Stack.Screen name="favorites-add" />
                 <Stack.Screen name="history" />
                 <Stack.Screen name="lyric-poster" />
+                <Stack.Screen name="share-card" options={FULL_MODAL} />
                 <Stack.Screen name="settings/index" />
+                <Stack.Screen name="settings/account" />
                 <Stack.Screen name="settings/longform" />
                 <Stack.Screen name="settings/storage" />
                 <Stack.Screen name="settings/data-tools" />

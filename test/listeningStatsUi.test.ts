@@ -8,10 +8,11 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import * as Query from '@tanstack/react-query';
 import { create as createStore } from 'zustand';
 import ts from 'typescript';
-import { listeningRange, localDay } from '../src/lib/listeningMath';
+import { listeningBars, listeningRange, localDay } from '../src/lib/listeningMath';
 import type { ListeningReport, ListeningRankSort } from '../src/lib/listeningDb';
 import type { ListeningContentKind } from '../src/lib/contentKind';
-import { listeningRankItems } from '../src/lib/listeningPresentation';
+import { listeningDurationParts, listeningRankItems } from '../src/lib/listeningPresentation';
+import { shareCapturedPoster } from '../src/lib/lyricPoster';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const tick = async () => { for (let index = 0; index < 4; index++) await new Promise<void>((done) => setTimeout(done, 1)); };
@@ -454,4 +455,54 @@ test('same-day return retains the scrolled report throughout readiness, while mi
     assert.equal(h.root.findAllByType('Podium' as any).length, 0);
     await h.action(() => pending.resolve(rankingReport(4))); await h.loaded();
   } finally { await h.close(); }
+});
+
+test('the yearly poster preview and PNG use the same fixed-size text while page notes can scale', async () => {
+  const captures: { width: number; height: number; format: string }[] = [], sharedFiles: string[] = [];
+  const reportModel = { report: report(), year: 2026, at: Date.UTC(2026, 11), canAct: () => true };
+  const Page = load('../src/app/settings/listening-year.tsx', {
+    react: React, 'react/jsx-runtime': JSXRuntime,
+    'react-native': { ActivityIndicator: 'Spinner', StyleSheet: {}, Text: 'Text', View: 'View' },
+    'expo-linear-gradient': { LinearGradient: 'Gradient' },
+    'expo-sharing': { isAvailableAsync: async () => true, shareAsync: async (uri: string) => { sharedFiles.push(uri); } },
+    'react-native-view-shot': {
+      captureRef: async (_ref: unknown, options: typeof captures[number]) => { captures.push(options); return 'file:///capture.png'; },
+      releaseCapture() {},
+    },
+    '@/components/DockScrollView': { DockScrollView: 'Scroll' },
+    '@/components/SettingsUI': { SelectList: 'Select', SettingRow: 'Row', SettingsGroup: 'Group', SettingsPage: 'Page', settingsStyles: {} },
+    '@/hooks/useDominantColor': { toneOf: (color: string) => color },
+    '@/hooks/useListeningReport': { useListeningReport: () => reportModel },
+    '@/i18n': { useT: () => (key: string) => key },
+    '@/lib/listeningMath': { listeningBars }, '@/lib/listeningPresentation': { listeningDurationParts, listeningRankItems },
+    '@/lib/lyricPoster': { shareCapturedPoster },
+    '@/lib/lyricPosterExport': { materializeLyricPoster: async (uri: string) => ({ uri, discard() {} }) },
+    '@/store/settings': { useSettings: (select: (state: { language: string }) => string) => select({ language: 'en-US' }) },
+    '@/store/toast': { useToast: { getState: () => ({ show: assert.fail }) } },
+    '@/theme': { useTheme: () => ({ accent: '#1db954' }), themed: (factory: (colors: object) => unknown) => factory({}) },
+  }).default;
+  let renderer!: ReactTestRenderer;
+  await act(async () => { renderer = create(React.createElement(Page)); });
+  try {
+    const poster = renderer.root.findAllByType('View' as any).find((node) => node.props.collapsable === false);
+    assert.ok(poster);
+    const labels = poster.findAllByType('Text' as any);
+    assert.ok(labels.some((node) => node.props.children === 'Recorded song'));
+    assert.ok(labels.every((node) => node.props.allowFontScaling === false));
+    const note = renderer.root.findAllByType('Text' as any)
+      .find((node) => node.props.children === 'Created on this device from your recorded listening.');
+    assert.ok(note);
+    assert.equal(note.props.allowFontScaling, undefined);
+
+    const button = renderer.root.findByType('Row' as any);
+    assert.equal(button.props.disabled, true);
+    await act(async () => poster.props.onLayout({ nativeEvent: { layout: { width: 360, height: 660 } } }));
+    assert.equal(button.props.disabled, false);
+    await act(async () => { await button.props.onPress(); });
+    assert.equal(captures.length, 1);
+    assert.equal(captures[0].format, 'png');
+    assert.equal(captures[0].width, 1080);
+    assert.equal(captures[0].height, 1980);
+    assert.deepEqual(sharedFiles, ['file:///capture.png']);
+  } finally { await act(async () => renderer.unmount()); }
 });

@@ -10,22 +10,26 @@ export interface FavoritePodcastItem {
   href: string; recent: number; added: number;
   channel: PodcastChannel; episode?: PodcastEpisode;
 }
-export function useFavoritePodcasts(downloadedOnly = false) {
+export function useFavoritePodcasts(downloadedOnly = false, enabled = true) {
   useAuthStore((state) => state.auth); useAuthStore((state) => state.offline);
   const profile = profileScopeId();
   const filter = downloadedOnly ? ['downloaded'] : [];
   const channels = useQuery({
     queryKey: ['podcastFavoriteChannels', profile, ...filter],
     queryFn: () => guardDownloadedRead(() => listFavoriteChannels(downloadedOnly), profile),
+    enabled,
   });
   const episodes = useQuery({
     queryKey: ['podcastFavoriteEpisodes', profile, ...filter],
     queryFn: () => guardDownloadedRead(() => listFavoriteEpisodes(undefined, downloadedOnly), profile),
+    enabled,
   });
   const refreshChannels = channels.refetch, refreshEpisodes = episodes.refetch;
   useFocusEffect(useCallback(() => {
-    void refreshChannels(); void refreshEpisodes();
-  }, [refreshChannels, refreshEpisodes]));
+    if (enabled) {
+      void refreshChannels(); void refreshEpisodes();
+    }
+  }, [enabled, refreshChannels, refreshEpisodes]));
   const items = useMemo<FavoritePodcastItem[]>(() => [
     ...(channels.data ?? []).map((channel) => ({ kind: 'podcast' as const, id: channel.id, name: channel.title,
       by: channel.author, href: `/podcast/${channel.id}`, recent: channel.listenedAt, added: channel.favoritedAt, channel })),

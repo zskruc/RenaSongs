@@ -46,7 +46,10 @@ export default function SettingsScreen({ asTab = false }: { asTab?: boolean }) {
             label: t('Offline mode'), value: serverOffline,
             onChange: (on) => { if (on) { void goOffline(false); toast(t('Offline')); } else { void goOnline(); } router.replace('/(tabs)'); },
           }]} /> : null}
-          {auth ? <SettingRow label={t('Network')} icon="git-network-outline" chevron onPress={() => router.push('/settings/network')} /> : null}
+          {auth ? <>
+            <SettingRow label={t('Server account')} icon="person-outline" chevron onPress={() => router.push('/settings/account')} />
+            <SettingRow label={t('Network')} icon="git-network-outline" chevron onPress={() => router.push('/settings/network')} />
+          </> : null}
           <SettingRow label={offline && !auth ? t('Exit local mode') : t('Change profile')} icon="people-outline" chevron onPress={() => logout()} />
         </SettingsGroup>
         {SETTINGS_HOME_GROUPS.map((group) => <SettingsGroup key={group.title} title={t(group.title)}>

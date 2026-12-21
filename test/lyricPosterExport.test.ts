@@ -58,12 +58,14 @@ test('invalid capture data/URLs are not copied and partial copies are cleaned up
 test('cache cleanup is bounded to old generated posters and never removes a recently shared file', async () => {
   const base = 'file:///cache/lyric-posters/';
   const old = Date.now() - 8 * 24 * 60 * 60 * 1000;
-  for (let i=0; i<12; i++) h.files.set(`${base}lyrics-${old+i}-aaaaaa.png`,png());
+  for (let i=0; i<12; i++) h.files.set(`${base}${i % 2 ? 'story' : 'lyrics'}-${old+i}-aaaaaa.png`,png());
   const recent = `${base}lyrics-${Date.now()-10_000}-bbbbbb.png`;
   h.files.set(recent,png()); h.files.set(base+'user.png',png()); h.files.set('file:///capture.png',png());
-  const result = await materializeLyricPoster('file:///capture.png');
+  const result = await materializeLyricPoster('file:///capture.png', 'story');
   assert.equal(h.events.filter((event) => event.startsWith('delete:')).length,8);
+  assert.equal(h.files.has(`${base}story-${old+1}-aaaaaa.png`),false);
   assert.equal(h.files.has(recent),true);
   assert.equal(h.files.has(base+'user.png'),true);
+  assert.match(result.uri, /^file:\/\/\/cache\/lyric-posters\/story-\d+-[a-z0-9]+\.png$/);
   assert.equal(h.files.has(result.uri),true);
 });

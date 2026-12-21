@@ -6,7 +6,7 @@
 
 ## 当前测试版
 
-2026-11-01 发布 `v0.8.5.1-preview.6`，Android `versionCode 128`，使用现有 Glass 包名及签名。它是测试预发布，APK 已完成三星短时交互验证；不会被 `/releases/latest` 选作正式更新。源码及实际范围见 [本轮说明](./docs/ALBUM-ARTIST-PREVIEW-6.md) 与 [Changelog](./CHANGELOG.md)。下文 `v0.8.4` 命令保留为旧正式版流程示例，不代表当前预发布。
+当前测试预发布为 [`v0.8.11.1-preview.7`](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.11.1-preview.7)，Android `versionCode 217`，使用现有 Glass 包名及签名。三星实测范围见 [更新日志](./CHANGELOG.md#08111-preview7---2026-12-22)，通过 GitHub Release 手动下载。下文以 `v0.8.4` 演示正式版发布流程。
 
 预发布使用相应真实版本 tag、`--prerelease` 与版本匹配的 APK；不得把未做三星验收的本地动效实验放进该 tag 或附件。
 

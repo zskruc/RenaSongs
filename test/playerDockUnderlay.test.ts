@@ -177,14 +177,20 @@ function mini(initialRoot = '(tabs)', presentation = 'amll') {
   const retainedProgress = load('hooks/useRetainedDockProgress.ts', r);
   const dock = { progress: mutable(0.75), uiEnabled: mutable(true), amPlus: true,
     compact: true, hasSearch: true, enabled: true, scope: 'home', uiScope: mutable('home') };
+  const selection = { visible: false };
   const component = load('components/GlobalMiniPlayer.tsx', r, {
     'expo-router': route.router,
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 30, bottom: 20, left: 0, right: 0 }) },
     '@/lib/amppDock': amppDock,
     '@/lib/playerReveal': bus,
     '@/hooks/useTabBar': route.hook,
+    '@/hooks/useScreenBottomPadding': { useMiniPlayerSlot: () => ({
+      bottom: route.hook.useTabBarShown() ? 20 + amppDock.AMPP_DOCK.bottomGap + amppDock.AMPP_DOCK.navigationHeight + amppDock.AMPP_DOCK.gap : 28,
+      height: amppDock.AMPP_DOCK.miniHeight,
+    }) },
     '@/hooks/useLiquidDock': { COMPACT_DOCK_SIZE: 44, useLiquidDock: () => dock },
     '@/hooks/useRetainedDockProgress': retainedProgress,
+    '@/store/selectionBar': { useSelectionBar: (select: (state: typeof selection) => unknown) => select(selection) },
     '@/theme/motion': { motion: { duration: { fade: 200 }, reduceMotion: { decorative: 'system' } } },
     '@/theme': { MINI_PLAYER_GAP: 8, MINI_PLAYER_HEIGHT: 48, spacing: { sm: 8 }, TAB_BAR_BOTTOM_GAP: 0, TAB_BAR_HEIGHT: 62 },
     './MiniPlayer': { MiniPlayer: 'MiniPlayer' },
@@ -195,7 +201,7 @@ function mini(initialRoot = '(tabs)', presentation = 'amll') {
     route.context.segments = [root]; tree = r.render(() => component.GlobalMiniPlayer(), runPassive); return tree;
   }
   render(); r.ui();
-  return { r, dock, bus, render, tree: () => tree,
+  return { r, dock, selection, bus, render, tree: () => tree,
     wrapper: () => tree.props.children as Element,
     child: () => (tree.props.children as Element).props.children as Element,
     style: () => (tree.props.children as Element).props.style[1].updater(),
@@ -445,6 +451,22 @@ describe('player dock native clipping and material lifecycle', () => {
 });
 
 describe('GlobalMiniPlayer dismissal underlay', () => {
+  it('yields the MiniPlayer slot and touch targets to the focused selection bar', () => {
+    const h = mini();
+    h.selection.visible = true;
+    h.render();
+    assert.equal(h.style().opacity, 0);
+    assert.equal(h.wrapper().props.pointerEvents, 'none');
+    assert.equal(h.child().props.active, false);
+
+    h.selection.visible = false;
+    h.render();
+    h.finishOpacity();
+    assert.equal(h.style().opacity, 1);
+    assert.equal(h.wrapper().props.pointerEvents, 'box-none');
+    assert.equal(h.child().props.active, true);
+  });
+
   it('returns with the previously painted compact geometry even when child layout precedes provider restoration', () => {
     const h = mini();
     h.dock.progress.set(1); h.r.ui();

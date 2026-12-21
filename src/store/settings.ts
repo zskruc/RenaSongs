@@ -5,12 +5,14 @@ import { Platform } from 'react-native';
 import { create } from 'zustand';
 
 import { isLanguage, LANGUAGE_NAMES, type Language } from '@/i18n/languages';
+import { preferredSystemLanguage } from '@/i18n/systemLanguage';
 import { type TabSegment } from '@/lib/tabOrigin';
 import { hashKey } from '@/lib/localLibrary';
 import { cleanAudiobookContinueRewindSec } from '@/lib/audiobook';
 import { normalizeHomeTitle } from '@/lib/homeTitle';
 import { normalizeAccentSource, type AccentSource } from '@/lib/appAccent';
 import { normalizeAlbumStyle, normalizePlaylistStyle, normalizeUiStyle, type AlbumStyle, type PlaylistStyle, type UiStyle } from '@/lib/uiStyle';
+import { normalizeAlbumEditionDisplay, type AlbumEditionDisplay } from '@/lib/albumEdition';
 import { setPerfEnabled } from '@/lib/perfLog';
 import { profileScopeGuard } from '@/lib/profileScope';
 import { queryClient } from '@/lib/query';
@@ -833,6 +835,7 @@ interface SettingsState extends Omit<AutoSetters, CustomSetter> {
   /** Ceiling of that cache, in GB. */
   songCacheLimitGb: number;
   language: Language;
+  languageSelected: boolean;
   /** Show format/bitrate/Hi-Res label (player only). */
   showAudioQuality: boolean;
   audioQualityBadgeStyle: AudioQualityBadgeStyle;
@@ -1139,6 +1142,7 @@ interface SettingsState extends Omit<AutoSetters, CustomSetter> {
   uiStyle: UiStyle;
   /** Shared artist header, or a prior album layout (Volta/Minidisc in Apple Music). */
   albumStyle: AlbumStyle;
+  albumEditionDisplay: AlbumEditionDisplay;
   /** Playlist header choice; the previous compact layout stays immediately available. */
   playlistStyle: PlaylistStyle;
   /** Dark (the app's own look), light, or whichever one the device is in. */
@@ -1247,7 +1251,7 @@ const DEFAULTS = {
   downloadLosslessOnly: false,
   songCache: false,
   songCacheLimitGb: 4,
-  language: 'en' as Language,
+  language: preferredSystemLanguage(),
   showAudioQuality: false,
   audioQualityBadgeStyle: 'text' as AudioQualityBadgeStyle,
   audioQualityBadgeColors: false,
@@ -1397,6 +1401,7 @@ const DEFAULTS = {
   customAccentColor: '',
   uiStyle: 'spotify' as UiStyle,
   albumStyle: 'artist' as AlbumStyle,
+  albumEditionDisplay: 'below' as AlbumEditionDisplay,
   playlistStyle: 'artist' as PlaylistStyle,
   // Dark: the appearance the app was designed in. Light is opt-in.
   themeMode: 'dark' as ThemePreference,
@@ -1425,6 +1430,7 @@ function autoSetters(
       if (key === 'downloadConcurrency') value = normalizeDownloadConcurrency(value);
       if (key === 'audiobookContinueRewindSec') value = cleanAudiobookContinueRewindSec(typeof value === 'number' ? value : 10);
       if (key === 'albumStyle') value = normalizeAlbumStyle(value);
+      if (key === 'albumEditionDisplay') value = normalizeAlbumEditionDisplay(value);
       if (key === 'playlistStyle') value = normalizePlaylistStyle(value);
       set({ [key]: value } as Partial<SettingsState>);
       persist(snapshot(get));
@@ -1486,6 +1492,7 @@ function applySaved(raw: unknown, set: (partial: Partial<SettingsState>) => void
   if (parsed.audiobooksLayout === 'grid' || parsed.audiobooksLayout === 'list') set({ audiobooksLayout: parsed.audiobooksLayout });
   set({ uiStyle: normalizeUiStyle(parsed.uiStyle) });
   set({ albumStyle: normalizeAlbumStyle(parsed.albumStyle) });
+  set({ albumEditionDisplay: normalizeAlbumEditionDisplay(parsed.albumEditionDisplay) });
   set({ playlistStyle: normalizePlaylistStyle(parsed.playlistStyle) });
   // One switch used to blur both bars.
   if (typeof parsed.blurMiniPlayer !== 'boolean' && typeof parsed.blurBars === 'boolean') {
@@ -1836,12 +1843,13 @@ function applySaved(raw: unknown, set: (partial: Partial<SettingsState>) => void
 
 export const useSettings = create<SettingsState>((set, get) => ({
   ...DEFAULTS,
+  languageSelected: false,
   hydrated: false,
   loadedOnce: false,
   ...autoSetters(set, get),
 
   setLanguage: (language) => {
-    set({ language });
+    set({ language, languageSelected: true });
     void setItem(LANG_KEY, language); // global language, not per profile
   },
 
@@ -2065,8 +2073,9 @@ export const useSettings = create<SettingsState>((set, get) => ({
       }
       // Language is global, so it's applied even if another hydration took
       // over the per-profile part in the meantime.
-      if (isLanguage(lang)) {
-        set({ language: lang });
+      if (!get().languageSelected) {
+        if (isLanguage(lang)) set({ language: lang, languageSelected: true });
+        else set({ language: preferredSystemLanguage() });
       }
     } catch {
       // Factory values if the read failed (the reset used to happen before it),

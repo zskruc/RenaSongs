@@ -9,6 +9,7 @@ export default function PageLayoutSettings() {
   const t = useT(), router = useRouter();
   const uiStyle = useSettings((s) => s.uiStyle), setUiStyle = useSettings((s) => s.setUiStyle);
   const albumStyle = useSettings((s) => s.albumStyle), setAlbumStyle = useSettings((s) => s.setAlbumStyle);
+  const albumEdition = useSettings((s) => s.albumEditionDisplay), setAlbumEdition = useSettings((s) => s.setAlbumEditionDisplay);
   const playlistStyle = useSettings((s) => s.playlistStyle), setPlaylistStyle = useSettings((s) => s.setPlaylistStyle);
   const coverCorners = useSettings((s) => s.coverCorners), setCoverCorners = useSettings((s) => s.setCoverCorners);
   return <SettingsPage title={t('Page layouts')}><DockScrollView contentContainerStyle={settingsStyles.content}>
@@ -21,6 +22,11 @@ export default function PageLayoutSettings() {
       <SelectList<AlbumStyle> label={t('Album page style')} value={albumStyle} onChange={setAlbumStyle} options={[
         { value: 'primuse', label: t('Primuse') }, { value: 'artist', label: t('Artist page layout') },
         { value: 'volta', label: t('Volta') }, { value: 'minidisc', label: t('Minidisc') },
+      ]} />
+      <SelectList label={t('Album version display')} value={albumEdition} onChange={setAlbumEdition} options={[
+        { value: 'inline', label: t('Alongside album title') },
+        { value: 'below', label: t('Below album title') },
+        { value: 'hidden', label: t('Hide album version') },
       ]} />
       <SelectList<PlaylistStyle> label={t('Playlist page style')} value={playlistStyle} onChange={setPlaylistStyle} options={[
         { value: 'primuse', label: t('Primuse') }, { value: 'artist', label: t('Artist page layout') }, { value: 'compact', label: t('Compact layout') },

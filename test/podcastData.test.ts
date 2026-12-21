@@ -74,6 +74,11 @@ test('legacy podcast databases migrate subscriptions atomically and isolate favo
   await Db.saveEpisodeProgress('a', { id: 'show/old', channelId: 'show', positionSec: 73, durationSec: 300 });
   assert.deepEqual([...await Db.favoriteIds('a')], ['show']);
   assert.equal((await Db.listFavoriteChannels('a'))[0].listenedAt > 0, true);
+  const [subscription] = await Db.listAddedChannels('a');
+  assert.equal(subscription.id, 'show');
+  assert.ok(subscription.addedAt > 0);
+  assert.ok(subscription.listenedAt > 0);
+  assert.equal((await Db.listAddedChannels('b')).length, 0);
   assert.deepEqual([...await Db.favoriteIds('b')], []);
   assert.equal(await Db.getEpisodeProgress('b', 'show/old'), undefined);
   await Db.closePodcastDb('a');

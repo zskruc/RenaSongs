@@ -29,7 +29,7 @@ import { useDisplayAlbum } from '@/hooks/useLocalMetadata';
 import { songsLabel, useT } from '@/i18n';
 import { useAudiobookResume } from '@/hooks/useAudiobookResume';
 import { formatTotalDuration } from '@/lib/format';
-import { normalizeAlbumEdition, sharedAlbumEdition, visibleAlbumEdition } from '@/lib/albumEdition';
+import { albumEditionPresentation, normalizeAlbumEdition, sharedAlbumEdition } from '@/lib/albumEdition';
 import { profileScopeId, useAuthStore } from '@/store/auth';
 import { groupDownloadState, useDownloads } from '@/store/downloads';
 import { useMediaMenu } from '@/store/mediaMenu';
@@ -137,6 +137,7 @@ export default function AlbumScreen() {
   useTheme();
   const appleMusic = useSettings((s) => s.uiStyle === 'appleMusic');
   const albumStyle = useSettings((s) => s.albumStyle);
+  const editionDisplay = useSettings((s) => s.albumEditionDisplay);
   const primuse = albumStyle === 'primuse';
   const artistLayout = albumStyle === 'artist';
   const minidisc = albumStyle === 'minidisc' && appleMusic;
@@ -283,8 +284,11 @@ export default function AlbumScreen() {
     data.songs.some((s) => s.explicitStatus === 'explicit');
 
   const totalSec = data.songs.reduce((acc, s) => acc + (s.duration ?? 0), 0);
-  const title = displayedAlbum?.name ?? data.album.name;
-  const edition = visibleAlbumEdition(title, normalizeAlbumEdition(data.album.version) ?? sharedAlbumEdition(data.songs));
+  const { title, edition } = albumEditionPresentation(
+    displayedAlbum?.name ?? data.album.name,
+    normalizeAlbumEdition(data.album.version) ?? sharedAlbumEdition(data.songs),
+    editionDisplay,
+  );
   const editionParts = edition ? [edition] : [];
   const yearParts: string[] = [];
   if (data.album.year) yearParts.push(String(data.album.year));

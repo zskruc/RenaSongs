@@ -115,7 +115,9 @@ const SORT_LABEL: Record<SongListSort, string> = {
 const SONGS_HREF = '/browse/songs';
 
 export default function BrowseSongsScreen() {
-  return <SongsBrowser />;
+  const { downloaded } = useLocalSearchParams<{ downloaded?: string }>();
+  const hasServer = useAuthStore((state) => !!state.auth);
+  return <SongsBrowser downloaded={downloaded === '1' && hasServer} />;
 }
 
 export function SongsBrowser({ embedded, actionRef, searchOpen, downloaded, favorites }: BrowserProps) {
@@ -129,6 +131,8 @@ export function SongsBrowser({ embedded, actionRef, searchOpen, downloaded, favo
   // Rows stop growing at a reading measure and centre themselves (#131).
   const listPad = useListPadding(spacing.lg);
   const t = useT();
+  const title = downloaded ? t('Downloaded songs') : t('Songs');
+  const sourceHref = downloaded ? `${SONGS_HREF}?downloaded=1` : SONGS_HREF;
   // Through the hook, not straight off `colors`: it is what the light
   // appearance darkens, and what the marked pill and the card ticks repaint on.
   const accent = useAccent();
@@ -259,7 +263,7 @@ export function SongsBrowser({ embedded, actionRef, searchOpen, downloaded, favo
   const selecting = selectedIds !== null;
   const loading = favorites ? starred.isLoading || !filesReady || debounced !== query.trim() : isSearch ? searchPending : isLoading;
   const failed = favorites ? starred.isError && !starred.data : (isSearch && searchError) || isError;
-  const currentIndex = useCurrentTrackIndex(songs, SONGS_HREF, !loading && !failed);
+  const currentIndex = useCurrentTrackIndex(songs, sourceHref, !loading && !failed);
   const { list: listRef, bindList, rows } = useSongResultsList(songs);
   const rowScope = JSON.stringify([profile, filterKey, sort, isSearch ? debounced : null]);
   const locate = !selecting && currentIndex >= 0 ? (
@@ -360,7 +364,7 @@ export function SongsBrowser({ embedded, actionRef, searchOpen, downloaded, favo
             <BackChevron />
           )}
           <Text style={[styles.title, appleMusic && !selecting && appleMusicStyles.settingsTitle]} numberOfLines={1}>
-            {selecting ? t('{n} selected', { n: selectedIds.size }) : t('Songs')}
+            {selecting ? t('{n} selected', { n: selectedIds.size }) : title}
           </Text>
           {/* Embedded, the view menu is drawn by the Explore tab and this slot
               only carries the select-all. It keeps its width either way, so the
@@ -484,7 +488,7 @@ export function SongsBrowser({ embedded, actionRef, searchOpen, downloaded, favo
               // deselect the very song you entered selection with.
               if (justLongPressed.current === item.id) return;
               if (selecting) toggleSelect(item.id);
-              else void playQueue(songs, index, t('Songs'), SONGS_HREF);
+              else void playQueue(songs, index, title, sourceHref);
             };
             return grid ? (
               <View style={styles.gridCell}>
@@ -550,8 +554,8 @@ export function SongsBrowser({ embedded, actionRef, searchOpen, downloaded, favo
             ) : (
               <EmptyState
                 icon="musical-notes-outline"
-                title={t('No songs yet')}
-                subtitle={t('Your library looks empty.')}
+                title={downloaded ? t('Nothing here is downloaded') : t('No songs yet')}
+                subtitle={downloaded ? undefined : t('Your library looks empty.')}
               />
             )
           }

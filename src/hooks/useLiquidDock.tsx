@@ -8,6 +8,7 @@ import { AMPP_DOCK, amppSpringDamping } from '@/lib/amppDock';
 import { useGlassTuning } from '@/store/glassTuning';
 import { createLiquidDockScrollState, updateLiquidDockScroll, type LiquidDockScrollState } from '@/lib/liquidDock';
 import { currentSong, usePlayerStore } from '@/store/player';
+import { useSelectionBar } from '@/store/selectionBar';
 import { useSettings } from '@/store/settings';
 import { useTabBarShown } from './useTabBar';
 import { expandNativeDockScrollInput, isLiquidGlassAvailable, readNativeDockScrollIntent } from '../../modules/liquid-glass';
@@ -74,6 +75,7 @@ export function LiquidDockProvider({ children }: PropsWithChildren) {
   const amll = useSettings((state) => state.playerPresentation === 'amll');
   const withBar = useTabBarShown();
   const hasSong = usePlayerStore((state) => currentSong(state) !== null);
+  const selecting = useSelectionBar((state) => state.visible);
   const entries = useSettings((state) => state.bottomTabs);
   const amPlus = useGlassTuning((state) => state.mode === 'amPlus');
   const nativeInput = amPlus && isLiquidGlassAvailable && readNativeDockScrollIntent !== null;
@@ -89,7 +91,7 @@ export function LiquidDockProvider({ children }: PropsWithChildren) {
   const parkedCompact = useSharedValue(false);
   // The same dock is drawn on detail and settings screens when tabs are
   // visible there. Its interaction follows that visibility, not a tab route.
-  const enabled = withBar && hasSong && !keyboardVisible
+  const enabled = withBar && hasSong && !keyboardVisible && !selecting
     && entries.some((entry) => entry.key !== 'search' && entry.enabled);
   // AM++ keeps Search in the expanded capsule and detaches it while minimizing;
   // the previous appearance modes retain their independent Search control.

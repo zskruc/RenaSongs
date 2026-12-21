@@ -114,6 +114,185 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "anchor": "Share diagnostic report"
   },
   {
+    "id": "/settings/account",
+    "route": "/settings/account",
+    "title": "Server account",
+    "chinese": "服务器账号",
+    "section": "Server account",
+    "breadcrumbs": [
+      "Account",
+      "Server account"
+    ],
+    "aliases": [
+      "服务器账号"
+    ]
+  },
+  {
+    "id": "/settings/account#Username",
+    "route": "/settings/account",
+    "title": "Username",
+    "chinese": "用户名",
+    "section": "Server account",
+    "breadcrumbs": [
+      "Account",
+      "Server account"
+    ],
+    "aliases": [
+      "服务器账号"
+    ],
+    "anchor": "Username"
+  },
+  {
+    "id": "/settings/account#Signs in with",
+    "route": "/settings/account",
+    "title": "Signs in with",
+    "chinese": "登录方式",
+    "section": "Server account",
+    "breadcrumbs": [
+      "Account",
+      "Server account"
+    ],
+    "aliases": [
+      "服务器账号"
+    ],
+    "anchor": "Signs in with"
+  },
+  {
+    "id": "/settings/account#Save",
+    "route": "/settings/account",
+    "title": "Save",
+    "chinese": "保存",
+    "section": "Server account",
+    "breadcrumbs": [
+      "Account",
+      "Server account"
+    ],
+    "aliases": [
+      "服务器账号"
+    ],
+    "anchor": "Save"
+  },
+  {
+    "id": "/settings/account#Cancel",
+    "route": "/settings/account",
+    "title": "Cancel",
+    "chinese": "取消",
+    "section": "Server account",
+    "breadcrumbs": [
+      "Account",
+      "Server account"
+    ],
+    "aliases": [
+      "服务器账号"
+    ],
+    "anchor": "Cancel"
+  },
+  {
+    "id": "/settings/account#Name",
+    "route": "/settings/account",
+    "title": "Name",
+    "chinese": "名称",
+    "section": "Server account",
+    "breadcrumbs": [
+      "Account",
+      "Server account"
+    ],
+    "aliases": [
+      "服务器账号"
+    ],
+    "anchor": "Name"
+  },
+  {
+    "id": "/settings/account#Email",
+    "route": "/settings/account",
+    "title": "Email",
+    "chinese": "电子邮箱",
+    "section": "Server account",
+    "breadcrumbs": [
+      "Account",
+      "Server account"
+    ],
+    "aliases": [
+      "服务器账号"
+    ],
+    "anchor": "Email"
+  },
+  {
+    "id": "/settings/account#Edit account details",
+    "route": "/settings/account",
+    "title": "Edit account details",
+    "chinese": "编辑账号资料",
+    "section": "Server account",
+    "breadcrumbs": [
+      "Account",
+      "Server account"
+    ],
+    "aliases": [
+      "服务器账号"
+    ],
+    "anchor": "Edit account details"
+  },
+  {
+    "id": "/settings/account#Retry",
+    "route": "/settings/account",
+    "title": "Retry",
+    "chinese": "重试",
+    "section": "Server account",
+    "breadcrumbs": [
+      "Account",
+      "Server account"
+    ],
+    "aliases": [
+      "服务器账号"
+    ],
+    "anchor": "Retry"
+  },
+  {
+    "id": "/settings/account#Loading…",
+    "route": "/settings/account",
+    "title": "Loading…",
+    "chinese": "正在读取…",
+    "section": "Server account",
+    "breadcrumbs": [
+      "Account",
+      "Server account"
+    ],
+    "aliases": [
+      "服务器账号"
+    ],
+    "anchor": "Loading…"
+  },
+  {
+    "id": "/settings/account#Save password on this device",
+    "route": "/settings/account",
+    "title": "Save password on this device",
+    "chinese": "在本机保存新密码",
+    "section": "Server account",
+    "breadcrumbs": [
+      "Account",
+      "Server account"
+    ],
+    "aliases": [
+      "服务器账号"
+    ],
+    "anchor": "Save password on this device"
+  },
+  {
+    "id": "/settings/account#Change password",
+    "route": "/settings/account",
+    "title": "Change password",
+    "chinese": "修改密码",
+    "section": "Server account",
+    "breadcrumbs": [
+      "Account",
+      "Server account"
+    ],
+    "aliases": [
+      "服务器账号"
+    ],
+    "anchor": "Change password"
+  },
+  {
     "id": "/settings/audiobooks",
     "route": "/settings/audiobooks",
     "title": "Audiobooks",
@@ -3567,6 +3746,28 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "/settings/personalization#Volta",
       "/settings/personalization#Minidisc"
     ]
+  },
+  {
+    "id": "/settings/page-layouts#Album version display",
+    "route": "/settings/page-layouts",
+    "title": "Album version display",
+    "chinese": "专辑版本显示",
+    "section": "Page layouts",
+    "breadcrumbs": [
+      "Appearance & layout",
+      "Page layouts"
+    ],
+    "aliases": [
+      "外观与布局",
+      "页面布局",
+      "Alongside album title",
+      "与专辑标题同行",
+      "Below album title",
+      "在专辑标题下方",
+      "Hide album version",
+      "隐藏专辑版本"
+    ],
+    "anchor": "Album version display"
   },
   {
     "id": "/settings/page-layouts#Playlist page style",

@@ -21,12 +21,16 @@ const transpile = (value: string) => ts.transpileModule(value, { compilerOptions
 const authCode = transpile(source('store/auth.ts'));
 class SubsonicRequestError extends Error { network = true; }
 
-function openSession(disk: Map<string, string>, ping = async () => {}, reachable = async () => true) {
+function openSession(disk: Map<string, string>, ping = async () => {}, reachable = async () => true, options: {
+  backend?: Record<string, unknown>;
+  beforeWrite?: (key: string) => void;
+} = {}) {
   const read: string[] = [], calls: string[] = [];
   const api: Record<string, any> = {};
-  const write = async (key: string, value: string) => { disk.set(key, value); };
+  const write = async (key: string, value: string) => { options.beforeWrite?.(key); disk.set(key, value); };
   const mocks: Record<string, unknown> = {
-    zustand: { create }, '@/api/backend': { ping, reachable, SubsonicRequestError, normalizeUrl: (url: string) => url },
+    zustand: { create }, '@/api/backend': { ping, reachable, SubsonicRequestError, normalizeUrl: (url: string) => url, ...options.backend },
+    '@/i18n': { tg: (message: string) => message },
     '@/lib/serverUrls': { primaryUrl: (auth: typeof a & { scopeUrl?: string }) => auth.scopeUrl ?? auth.serverUrl },
     '@/lib/perfLog': { timed: (_label: string, job: () => unknown) => job(), bump() {} },
     '@/lib/localLibrary': { clearLocalCatalog() {}, folderSetKey: (uris: string[]) => [...uris].sort().join('|') },
@@ -45,6 +49,100 @@ function openSession(disk: Map<string, string>, ping = async () => {}, reachable
   } });
   return { auth: api.useAuthStore, scope: api.profileScopeId, read, calls };
 }
+
+test('saving a rotated Jellyfin password keeps device ID, active address, scope, and offline mode', async () => {
+  const owner = { ...a, serverUrl: 'https://active.test', scopeUrl: a.serverUrl, urls: [a.serverUrl, 'https://active.test'],
+    autoUrl: true, serverType: 'jellyfin', jfToken: 'old', jfDeviceId: 'this-device', jfUserId: 'user-a' };
+  const disk = new Map([[KEY, JSON.stringify(owner)], [PROFILES, JSON.stringify([owner, b])], [OFFLINE, '1']]);
+  const reauth: unknown[][] = [];
+  let session = openSession(disk, undefined, undefined, { backend: {
+    makeAuth: async (...args: unknown[]) => { reauth.push(args); return { ...owner, jfToken: 'renewed' }; },
+  } });
+  await session.auth.getState().hydrate();
+  const oldScope = session.scope();
+  await session.auth.getState().savePassword('new-password');
+  assert.deepEqual(reauth[0], [owner.serverUrl, 'a', 'new-password', 'jellyfin', undefined, false, 'this-device']);
+  session = openSession(disk);
+  await session.auth.getState().hydrate();
+  const saved = session.auth.getState();
+  assert.equal(session.scope(), oldScope);
+  assert.equal(saved.offline, true);
+  assert.equal(saved.auth.serverUrl, owner.serverUrl);
+  assert.equal(saved.auth.autoUrl, true);
+  assert.equal(saved.auth.jfToken, 'renewed');
+  assert.equal(saved.profiles[0].jfDeviceId, 'this-device');
+  assert.equal(saved.profiles[1].username, 'b');
+});
+
+test('cold boot recovers verified credentials when the second storage write fails', async () => {
+  const owner = { ...a, token: 'old', salt: 'old-salt' };
+  const disk = new Map([[KEY, JSON.stringify(owner)], [PROFILES, JSON.stringify([owner])]]);
+  const session = openSession(disk, undefined, undefined, {
+    beforeWrite: (key) => { if (key === KEY) throw new Error('active storage failure'); },
+    backend: { makeAuth: async () => ({ ...owner, token: 'renewed', salt: 'renewed-salt' }) },
+  });
+  await session.auth.getState().hydrate();
+  await assert.rejects(session.auth.getState().savePassword('new-password'), /active storage failure/);
+  assert.equal(JSON.parse(disk.get(KEY)!).token, 'old');
+  const reopened = openSession(disk);
+  await reopened.auth.getState().hydrate();
+  assert.equal(reopened.auth.getState().auth.token, 'renewed');
+  assert.equal(reopened.scope(), 'https://a.test|a');
+});
+
+test('switching accounts cancels a pending password edit before the mutation', async () => {
+  const disk = new Map([[KEY, JSON.stringify(a)], [PROFILES, JSON.stringify([a, b])]]);
+  let release!: () => void;
+  const waiting = new Promise<void>((resolve) => { release = resolve; });
+  let mutated = false;
+  const session = openSession(disk, undefined, undefined, { backend: {
+    changeServerPassword: async (_owner: unknown, _current: string, _next: string, checkOwner: () => void) => {
+      await waiting;
+      checkOwner();
+      mutated = true;
+    },
+  } });
+  await session.auth.getState().hydrate();
+  const result = assert.rejects(session.auth.getState().changePassword('old', 'new'), /active profile changed/);
+  await session.auth.getState().switchProfile(b);
+  release();
+  await result;
+  assert.equal(mutated, false);
+  assert.equal(JSON.parse(disk.get(KEY)!).username, 'b');
+});
+
+test('API-key profiles never use password management requests', async () => {
+  const owner = { ...a, apiKey: 'test-key' };
+  const disk = new Map([[KEY, JSON.stringify(owner)], [PROFILES, JSON.stringify([owner])]]);
+  const session = openSession(disk);
+  await session.auth.getState().hydrate();
+  await assert.rejects(session.auth.getState().savePassword('new'), /unavailable/);
+  await assert.rejects(session.auth.getState().changePassword('old', 'new'), /unavailable/);
+  assert.deepEqual(JSON.parse(disk.get(KEY)!), owner);
+});
+
+test('Navidrome clears email on the authenticated user while preserving the rest of the user document', async () => {
+  const calls: { url: string; method?: string; body?: string }[] = [];
+  const user = { id: 'own-user', name: 'Current Name', email: 'old@example.test', userName: 'a', isAdmin: false };
+  const api: Record<string, any> = {};
+  const fakeFetch = async (url: string, init: { method?: string; body?: string }) => {
+    calls.push({ url, method: init.method, body: init.body });
+    if (url.endsWith('/auth/login')) return Response.json({ token: 'valid-session', id: user.id });
+    if (init.method === 'GET') return Response.json(user);
+    return new Response(null, { status: 204 });
+  };
+  const mocks: Record<string, unknown> = {
+    'expo-file-system': {}, 'expo/fetch': { fetch: fakeFetch },
+    './deadline': { withDeadline: async (_ms: number, work: (signal: AbortSignal) => unknown) => work(new AbortController().signal) },
+    './netGate': { assertCanRequest() {} }, '@/lib/perfLog': { netTally() {} },
+    '@/i18n': { tg: (value: string) => value },
+  };
+  runInNewContext(transpile(source('api/navidrome.ts')), { exports: api, require: (name: string) => mocks[name] });
+  await api.updateOwnAccount(a, 'current-password', { email: '' }, () => {});
+  assert.equal(calls.at(-1)?.url, `${a.serverUrl}/api/user/own-user`);
+  assert.equal(calls.at(-1)?.method, 'PUT');
+  assert.deepEqual(JSON.parse(calls.at(-1)?.body ?? ''), { ...user, email: '' });
+});
 
 const downloadSource = source('store/downloads.ts');
 const downloadAst = ts.createSourceFile('downloads.ts', downloadSource, ts.ScriptTarget.Latest, true);

@@ -72,7 +72,7 @@ import {
 } from '@/lib/backgroundPlayback';
 import { isManualOffline } from '@/api/netGate';
 import { favoriteLabel, favoriteState, onFavoritesChange, toggleFavorite } from '@/lib/remoteFavorite';
-import { musicAffinity, musicGenreTags } from '@/lib/musicAffinity';
+import { MAX_UNTAGGED_RADIO_TRACKS, musicGenreTags, radioTrackAffinity } from '@/lib/musicAffinity';
 import type { Remap } from '@/lib/navidromeRemap';
 import { remapSong } from '@/lib/navidromeRemap';
 import { noteOwnReport } from '@/lib/ownReports';
@@ -1887,6 +1887,7 @@ const SIMILAR_ARTISTS = 4;
 const SONGS_PER_SIMILAR_ARTIST = 5;
 /** Songs a batch aims for (the queue is then extended by up to 10). */
 const BATCH_SIZE = 12;
+const MIN_RADIO_BATCH = 6;
 
 /**
  * Top songs by artists similar to the seed's. This is the tier that actually
@@ -1949,26 +1950,34 @@ async function radioCandidates(auth: SubsonicAuth, seed: Song, have: Set<string>
     if (!owns()) return [];
     context.push(...(album?.songs.filter((song) => classify(song) === 'music') ?? []));
   }
-  const fits = musicAffinity(context, related.artists);
+  const genres = musicGenreTags(context);
+  const affinity = radioTrackAffinity(genres, [seed], related.artists);
+  const untagged: Song[] = [];
 
-  /** Adds what fits from a pool, in random order and respecting the cap. */
+  const append = (song: Song) => {
+    if (seen.has(song.id)) return;
+    const artist = song.artistId ?? song.artist ?? '';
+    const count = perArtist.get(artist) ?? 0;
+    if (count >= MAX_PER_ARTIST) return;
+    perArtist.set(artist, count + 1);
+    seen.add(song.id);
+    picked.push(song);
+  };
+
+  /** Save possible substitutes until every pool has offered its genre matches. */
   const take = (songs: readonly Song[]) => {
-    for (const s of dealt([...songs])) {
+    for (const song of dealt([...songs])) {
       if (picked.length >= BATCH_SIZE) return;
-      if (s.url || s.unavailable || seen.has(s.id) || classify(s) !== 'music' || isDislikedSong(s) || !fits(s)) continue;
-      const artist = s.artistId ?? s.artist ?? '';
-      const n = perArtist.get(artist) ?? 0;
-      if (n >= MAX_PER_ARTIST) continue;
-      perArtist.set(artist, n + 1);
-      seen.add(s.id);
-      picked.push(s);
+      if (song.url || song.unavailable || seen.has(song.id) || classify(song) !== 'music' || isDislikedSong(song)) continue;
+      const tier = affinity(song);
+      if (tier === 'primary') append(song);
+      if (tier === 'untagged') untagged.push(song);
     }
   };
 
   take([...similar, ...related.songs, ...own]);
 
-  const genres = musicGenreTags(context).slice(0, 3);
-  for (const tier of [...genres.map((genre) => () => getRandomSongs(20, genre)), () => getRandomSongs(50)]) {
+  for (const tier of [...genres.slice(0, 3).map((genre) => () => getRandomSongs(20, genre)), () => getRandomSongs(50)]) {
     if (picked.length >= BATCH_SIZE) break;
     try {
       const tracks = await tier();
@@ -1977,6 +1986,11 @@ async function radioCandidates(auth: SubsonicAuth, seed: Song, have: Set<string>
     } catch {
       continue; // this tier failed; the next one might work
     }
+  }
+  const fallbackLimit = Math.min(MIN_RADIO_BATCH, picked.length + MAX_UNTAGGED_RADIO_TRACKS);
+  for (const song of untagged) {
+    if (picked.length >= fallbackLimit) break;
+    append(song);
   }
   return picked;
 }
@@ -4437,6 +4451,8 @@ export interface PlayerState {
        * next album you pressed play on come out shuffled too.
        */
       shuffled?: boolean;
+      /** Keep a filtered list within its displayed tracks, even when shuffle links are configured. */
+      restrictToSource?: boolean;
       /** Reopening a saved queue preserves its identity and can keep its saved order and mode. */
       savedQueueId?: string;
       savedSession?: Pick<ListeningSession, 'shuffle' | 'repeat' | 'speed' | 'queueDealt' | 'position' | 'space'>
@@ -4770,7 +4786,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     }
     set({ chapterStop: null });
     const links = tools?.links ?? [];
-    if (!opts?.ordered && (opts?.shuffled || get().shuffle) && links.length && !songs.some((song) => !!song.url || !!song.podcastChannelId || isAudiobookTrack(song))) {
+    if (!opts?.ordered && !opts?.restrictToSource && (opts?.shuffled || get().shuffle) && links.length && !songs.some((song) => !!song.url || !!song.podcastChannelId || isAudiobookTrack(song))) {
       songs = expandShuffleLinks(songs, links);
       if (useAuthStore.getState().offline) songs = markUnplayableOffline(songs);
     }
@@ -5405,6 +5421,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     const next = moveIn(get(), from, to);
     if (!next) return;
     set(next);
+    saveQueueLocal();
     scheduleSync();
   },
 
@@ -5919,7 +5936,13 @@ useSettings.subscribe((next, before) => {
     || next.preferDownloads !== before.preferDownloads || next.autoplaySimilar !== before.autoplaySimilar)
     syncPlaybackPowerPolicy();
 });
-useEqualizer.subscribe((next, before) => { if (next.enabled !== before.enabled) syncPlaybackPowerPolicy(); });
+useEqualizer.subscribe((next, before) => {
+  if (next.enabled === before.enabled) return;
+  for (const player of players) {
+    if (player) next.attach(player);
+  }
+  syncPlaybackPowerPolicy();
+});
 useDownloads.subscribe((next, before) => { if (next.files !== before.files) syncPlaybackPowerPolicy(); });
 usePodcastDownloads.subscribe((next, before) => { if (next.files !== before.files) syncPlaybackPowerPolicy(); });
 useSongCache.subscribe((next, before) => { if (next.entries !== before.entries) syncPlaybackPowerPolicy(); });

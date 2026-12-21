@@ -24,6 +24,7 @@ import java.util.concurrent.CancellationException
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.min
 
@@ -39,6 +40,32 @@ class ListeningToolsModule : Module() {
   private val dispatcher = executor.asCoroutineDispatcher()
   override fun definition() = ModuleDefinition {
     Name("ResonusListeningTools")
+    AsyncFunction("listLocalMusicDirectory") Coroutine { text: String ->
+      val resolver = appContext.reactContext?.contentResolver ?: error("Music directory context unavailable")
+      withContext(Dispatchers.IO) { listSafDirectory(resolver, Uri.parse(text)) }
+    }
+    AsyncFunction("openLocalTagFile") Coroutine { text: String ->
+      val resolver = appContext.reactContext?.contentResolver ?: error("Tag file context unavailable")
+      var opened: LocalTagFile? = null
+      try {
+        withContext(Dispatchers.IO) { LocalTagFile.open(resolver, Uri.parse(text)).also { opened = it } }
+      } catch (error: CancellationException) {
+        runCatching { opened?.close() }
+        throw error
+      }
+    }
+    Class(LocalTagFile::class) {
+      // Expo requires a constructor at registration time. The async factory
+      // owns opening descriptors and handing the resulting object to JS.
+      Constructor { error("Use openLocalTagFile to open a tag file") }
+      Property("size") { file -> file.size }
+      AsyncFunction("read") Coroutine { file: LocalTagFile, position: Double, length: Int ->
+        withContext(Dispatchers.IO) { file.read(position, length) }
+      }
+      AsyncFunction("close") Coroutine { file: LocalTagFile ->
+        withContext(Dispatchers.IO) { file.close() }
+      }
+    }
     Function("cancelLoudness") { id: String -> active.get()?.takeIf { it.id == id }?.cancelled = true }
     Function("releaseAlignmentAudio") { text: String ->
       val context = appContext.reactContext?.applicationContext

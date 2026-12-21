@@ -1,8 +1,15 @@
 diff --git a/lib/commonjs/components/ReorderableListCore.js b/lib/commonjs/components/ReorderableListCore.js
-index 2e5bea3f18742f06844cf03555547af440bacc31..dfc4801e31f32bed371164e0896775f4857651de 100644
 --- a/lib/commonjs/components/ReorderableListCore.js
 +++ b/lib/commonjs/components/ReorderableListCore.js
-@@ -253,7 +253,7 @@ const ReorderableListCore = ({
+@@ -24,6 +24,7 @@ const ReorderableListCore = ({
+   autoscrollSpeedScale = 1,
+   autoscrollDelay = _constants.AUTOSCROLL_CONFIG.delay,
+   autoscrollActivationDelta = 5,
++  animatedAutoscroll = true,
+   animationDuration = 200,
+   onLayout,
+   onReorder,
+@@ -251,7 +252,7 @@ const ReorderableListCore = ({
      }
      return panGestureHandler;
    }, [panActivateAfterLongPress, panEnabled, panGestureHandler]);
@@ -11,8 +18,113 @@ index 2e5bea3f18742f06844cf03555547af440bacc31..dfc4801e31f32bed371164e0896775f4
    const setScrollEnabled = (0, _react.useCallback)(enabled => {
      currentScrollEnabled.value = enabled;
  
+@@ -292,9 +293,6 @@ const ReorderableListCore = ({
+     lastDragDirectionPivot.value = null;
+     currentItemDragCenterXY.value = null;
+   }, [state, draggedIndex, dragXY, dragScrollTranslationXY, scrollViewDragScrollTranslationXY, dragDirection, lastDragDirectionPivot, currentItemDragCenterXY]);
+-  const resetSharedValuesAfterAnimations = (0, _react.useCallback)(() => {
+-    setTimeout((0, _reactNativeReanimated.runOnUI)(resetSharedValues), animationDurationProp.value);
+-  }, [resetSharedValues, animationDurationProp]);
+   const markCells = (fromIndex, toIndex) => {
+     if (!markedCellsRef.current) {
+       markedCellsRef.current = new Map();
+@@ -311,15 +309,29 @@ const ReorderableListCore = ({
+       }
+     }
+   };
+-  const reorder = (fromIndex, toIndex) => {
+-    (0, _reactNativeReanimated.runOnUI)(resetSharedValues)();
+-    if (fromIndex !== toIndex) {
+-      markCells(fromIndex, toIndex);
+-      onReorder({
+-        from: fromIndex,
+-        to: toIndex
+-      });
+-    }
++  const dropTimer = (0, _react.useRef)(undefined);
++  const mounted = (0, _react.useRef)(true);
++  (0, _react.useEffect)(() => {
++    mounted.current = true;
++    return () => {
++      mounted.current = false;
++      clearTimeout(dropTimer.current);
++    };
++  }, []);
++
++  const reorder = (fromIndex, toIndex, delay) => {
++    if (!mounted.current) return;
++    const apply = () => {
++      (0, _reactNativeReanimated.runOnUI)(resetSharedValues)();
++      if (fromIndex !== toIndex && fromIndex >= 0 && toIndex >= 0 &&
++          fromIndex < data.length && toIndex < data.length) {
++        markCells(fromIndex, toIndex);
++        onReorder({from: fromIndex, to: toIndex});
++      }
++    };
++    clearTimeout(dropTimer.current);
++    if (delay > 0) dropTimer.current = setTimeout(apply, delay);
++    else apply();
+   };
+   const recomputeLayout = (0, _react.useCallback)((from, to) => {
+     'worklet';
+@@ -411,9 +423,10 @@ const ReorderableListCore = ({
+       }
+ 
+       // Trigger onDragEnd event.
+-      let e = {
++      const e = {
+         from: draggedIndex.value,
+-        to: currentIndex.value
++        to: currentIndex.value,
++        cancelled: gestureState.value !== _reactNativeGestureHandler.State.END
+       };
+       onDragEnd === null || onDragEnd === void 0 || onDragEnd(e);
+       const handlers = dragEndHandlers.value[draggedIndex.value];
+@@ -428,23 +441,21 @@ const ReorderableListCore = ({
+       const draggedItemSize = itemSize.value[currentIndex.value];
+       const newPositionXY = currentIndex.value > draggedIndex.value ? draggedItemOffset - currentItemOffset : draggedItemOffset - currentItemOffset + (draggedItemSize - currentItemSize);
+       runDefaultDragAnimations('end');
+-      if (dragXY.value !== newPositionXY) {
+-        // Animate dragged item to its new slot on release.
++
++      const canAnimate = Number.isFinite(newPositionXY) && dragXY.value !== newPositionXY;
++      if (canAnimate) {
+         dragXY.value = (0, _reactNativeReanimated.withTiming)(newPositionXY, {
+           duration: animationDurationProp.value,
+-          easing: _reactNativeReanimated.Easing.out(_reactNativeReanimated.Easing.ease)
+-        }, () => {
+-          (0, _reactNativeReanimated.runOnJS)(reorder)(draggedIndex.value, currentIndex.value);
++          easing: _reactNativeReanimated.Easing.out(_reactNativeReanimated.Easing.ease),
+         });
+-      } else if (draggedIndex.value !== currentIndex.value) {
+-        // User might drag and release the item exactly on its target slot.
+-        (0, _reactNativeReanimated.runOnJS)(reorder)(draggedIndex.value, currentIndex.value);
+-      } else {
+-        // User might drag and release the item without moving it so,
+-        // since the animation end callback is not executed in that case
+-        // we need to reset values as the reorder function would do.
+-        (0, _reactNativeReanimated.runOnJS)(resetSharedValuesAfterAnimations)();
+       }
++
++      // A virtualized cell can lose its animation during edge scrolling.
++      // Finish the drop from the release indices even if that animation ends early.
++      (0, _reactNativeReanimated.runOnJS)(reorder)(
++        e.from, e.to,
++        canAnimate || e.from === e.to ? animationDurationProp.value : 0,
++      );
+     }
+   });
+   const computeHiddenArea = (0, _react.useCallback)(() => {
+@@ -582,7 +593,7 @@ const ReorderableListCore = ({
+           listRef = scrollViewContainerRef;
+         }
+         const scrollToValue = scrollOffset + autoscrollIncrement;
+-        (0, _reactNativeReanimated.scrollTo)(listRef, horizontalProp.value ? scrollToValue : 0, horizontalProp.value ? 0 : scrollToValue, true);
++        (0, _reactNativeReanimated.scrollTo)(listRef, horizontalProp.value ? scrollToValue : 0, horizontalProp.value ? 0 : scrollToValue, animatedAutoscroll);
+       }
+     }
+   });
 diff --git a/lib/commonjs/components/ScrollViewContainer.js b/lib/commonjs/components/ScrollViewContainer.js
-index af3441673d5ef7208aa02b86e387ffed8c8486be..3160c4a6887565f0947f879949cbc409b18d0444 100644
 --- a/lib/commonjs/components/ScrollViewContainer.js
 +++ b/lib/commonjs/components/ScrollViewContainer.js
 @@ -33,7 +33,7 @@ const ScrollViewContainerWithRef = ({
@@ -25,10 +137,17 @@ index af3441673d5ef7208aa02b86e387ffed8c8486be..3160c4a6887565f0947f879949cbc409
      scrollViewScrollOffsetXY.value = horizontalProp.value ? e.contentOffset.x : e.contentOffset.y;
    }, [scrollViewScrollOffsetXY]);
 diff --git a/lib/module/components/ReorderableListCore.js b/lib/module/components/ReorderableListCore.js
-index 3b394e70604563e5886a72f19d33f06fda792bc7..9aab8b240a9238fbd01f738a6ed8b6bc4712645f 100644
 --- a/lib/module/components/ReorderableListCore.js
 +++ b/lib/module/components/ReorderableListCore.js
-@@ -245,7 +245,7 @@ const ReorderableListCore = ({
+@@ -16,6 +16,7 @@ const ReorderableListCore = ({
+   autoscrollSpeedScale = 1,
+   autoscrollDelay = AUTOSCROLL_CONFIG.delay,
+   autoscrollActivationDelta = 5,
++  animatedAutoscroll = true,
+   animationDuration = 200,
+   onLayout,
+   onReorder,
+@@ -243,7 +244,7 @@ const ReorderableListCore = ({
      }
      return panGestureHandler;
    }, [panActivateAfterLongPress, panEnabled, panGestureHandler]);
@@ -37,8 +156,113 @@ index 3b394e70604563e5886a72f19d33f06fda792bc7..9aab8b240a9238fbd01f738a6ed8b6bc
    const setScrollEnabled = useCallback(enabled => {
      currentScrollEnabled.value = enabled;
  
+@@ -284,9 +285,6 @@ const ReorderableListCore = ({
+     lastDragDirectionPivot.value = null;
+     currentItemDragCenterXY.value = null;
+   }, [state, draggedIndex, dragXY, dragScrollTranslationXY, scrollViewDragScrollTranslationXY, dragDirection, lastDragDirectionPivot, currentItemDragCenterXY]);
+-  const resetSharedValuesAfterAnimations = useCallback(() => {
+-    setTimeout(runOnUI(resetSharedValues), animationDurationProp.value);
+-  }, [resetSharedValues, animationDurationProp]);
+   const markCells = (fromIndex, toIndex) => {
+     if (!markedCellsRef.current) {
+       markedCellsRef.current = new Map();
+@@ -303,15 +301,29 @@ const ReorderableListCore = ({
+       }
+     }
+   };
+-  const reorder = (fromIndex, toIndex) => {
+-    runOnUI(resetSharedValues)();
+-    if (fromIndex !== toIndex) {
+-      markCells(fromIndex, toIndex);
+-      onReorder({
+-        from: fromIndex,
+-        to: toIndex
+-      });
+-    }
++  const dropTimer = useRef(undefined);
++  const mounted = useRef(true);
++  useEffect(() => {
++    mounted.current = true;
++    return () => {
++      mounted.current = false;
++      clearTimeout(dropTimer.current);
++    };
++  }, []);
++
++  const reorder = (fromIndex, toIndex, delay) => {
++    if (!mounted.current) return;
++    const apply = () => {
++      runOnUI(resetSharedValues)();
++      if (fromIndex !== toIndex && fromIndex >= 0 && toIndex >= 0 &&
++          fromIndex < data.length && toIndex < data.length) {
++        markCells(fromIndex, toIndex);
++        onReorder({from: fromIndex, to: toIndex});
++      }
++    };
++    clearTimeout(dropTimer.current);
++    if (delay > 0) dropTimer.current = setTimeout(apply, delay);
++    else apply();
+   };
+   const recomputeLayout = useCallback((from, to) => {
+     'worklet';
+@@ -403,9 +415,10 @@ const ReorderableListCore = ({
+       }
+ 
+       // Trigger onDragEnd event.
+-      let e = {
++      const e = {
+         from: draggedIndex.value,
+-        to: currentIndex.value
++        to: currentIndex.value,
++        cancelled: gestureState.value !== State.END
+       };
+       onDragEnd === null || onDragEnd === void 0 || onDragEnd(e);
+       const handlers = dragEndHandlers.value[draggedIndex.value];
+@@ -420,23 +433,21 @@ const ReorderableListCore = ({
+       const draggedItemSize = itemSize.value[currentIndex.value];
+       const newPositionXY = currentIndex.value > draggedIndex.value ? draggedItemOffset - currentItemOffset : draggedItemOffset - currentItemOffset + (draggedItemSize - currentItemSize);
+       runDefaultDragAnimations('end');
+-      if (dragXY.value !== newPositionXY) {
+-        // Animate dragged item to its new slot on release.
++
++      const canAnimate = Number.isFinite(newPositionXY) && dragXY.value !== newPositionXY;
++      if (canAnimate) {
+         dragXY.value = withTiming(newPositionXY, {
+           duration: animationDurationProp.value,
+-          easing: Easing.out(Easing.ease)
+-        }, () => {
+-          runOnJS(reorder)(draggedIndex.value, currentIndex.value);
++          easing: Easing.out(Easing.ease),
+         });
+-      } else if (draggedIndex.value !== currentIndex.value) {
+-        // User might drag and release the item exactly on its target slot.
+-        runOnJS(reorder)(draggedIndex.value, currentIndex.value);
+-      } else {
+-        // User might drag and release the item without moving it so,
+-        // since the animation end callback is not executed in that case
+-        // we need to reset values as the reorder function would do.
+-        runOnJS(resetSharedValuesAfterAnimations)();
+       }
++
++      // A virtualized cell can lose its animation during edge scrolling.
++      // Finish the drop from the release indices even if that animation ends early.
++      runOnJS(reorder)(
++        e.from, e.to,
++        canAnimate || e.from === e.to ? animationDurationProp.value : 0,
++      );
+     }
+   });
+   const computeHiddenArea = useCallback(() => {
+@@ -574,7 +585,7 @@ const ReorderableListCore = ({
+           listRef = scrollViewContainerRef;
+         }
+         const scrollToValue = scrollOffset + autoscrollIncrement;
+-        scrollTo(listRef, horizontalProp.value ? scrollToValue : 0, horizontalProp.value ? 0 : scrollToValue, true);
++        scrollTo(listRef, horizontalProp.value ? scrollToValue : 0, horizontalProp.value ? 0 : scrollToValue, animatedAutoscroll);
+       }
+     }
+   });
 diff --git a/lib/module/components/ScrollViewContainer.js b/lib/module/components/ScrollViewContainer.js
-index 44403dda5ad4c54c9c509d4360343e1d6abf4126..d58bca0593e773838f416918d8d180786b2b03a8 100644
 --- a/lib/module/components/ScrollViewContainer.js
 +++ b/lib/module/components/ScrollViewContainer.js
 @@ -25,7 +25,7 @@ const ScrollViewContainerWithRef = ({
@@ -50,11 +274,39 @@ index 44403dda5ad4c54c9c509d4360343e1d6abf4126..d58bca0593e773838f416918d8d18078
    const handleScroll = useAnimatedScrollHandler(e => {
      scrollViewScrollOffsetXY.value = horizontalProp.value ? e.contentOffset.x : e.contentOffset.y;
    }, [scrollViewScrollOffsetXY]);
+diff --git a/lib/typescript/types/props.d.ts b/lib/typescript/types/props.d.ts
+--- a/lib/typescript/types/props.d.ts
++++ b/lib/typescript/types/props.d.ts
+@@ -33,6 +33,8 @@ export interface ReorderableListDragEndEvent {
+      * Index where the dragged item was released.
+      */
+     to: number;
++    /** True if the gesture did not end with a pointer release. */
++    cancelled: boolean;
+ }
+ type OmittedProps = 'onScroll' | 'scrollEventThrottle' | 'removeClippedSubviews' | 'CellRendererComponent' | 'numColumns';
+ export interface ReorderableListRenderItemInfo<T> {
+@@ -80,6 +82,8 @@ export interface ReorderableListProps<T> extends Omit<FlatListProps<T>, OmittedP
+      * Default iOS: `100`.
+      */
+     autoscrollDelay?: number;
++    /** Animate each automatic scroll step. Default: `true`. */
++    animatedAutoscroll?: boolean;
+     /**
+      * Allows configuring the delta for autoscroll activation when dragging an item in the same direction as the autoscroll.
+      * This is particularly useful when an item is dragged within the autoscroll area to account for minor unintentional movements.
 diff --git a/src/components/ReorderableListCore.tsx b/src/components/ReorderableListCore.tsx
-index 908155c30015a456375b41d845b3e4f26c39e065..ab9033f88cd5f05ae46e4133b565d98f99bb7e47 100644
 --- a/src/components/ReorderableListCore.tsx
 +++ b/src/components/ReorderableListCore.tsx
-@@ -424,7 +424,7 @@ const ReorderableListCore = <T,>(
+@@ -81,6 +81,7 @@ const ReorderableListCore = <T,>(
+     autoscrollSpeedScale = 1,
+     autoscrollDelay = AUTOSCROLL_CONFIG.delay,
+     autoscrollActivationDelta = 5,
++    animatedAutoscroll = true,
+     animationDuration = 200,
+     onLayout,
+     onReorder,
+@@ -420,7 +421,7 @@ const ReorderableListCore = <T,>(
  
    const gestureHandler = useMemo(
      () =>
@@ -63,8 +315,116 @@ index 908155c30015a456375b41d845b3e4f26c39e065..ab9033f88cd5f05ae46e4133b565d98f
      [panGestureHandlerWithPropOptions],
    );
  
+@@ -483,9 +484,6 @@ const ReorderableListCore = <T,>(
+     currentItemDragCenterXY,
+   ]);
+ 
+-  const resetSharedValuesAfterAnimations = useCallback(() => {
+-    setTimeout(runOnUI(resetSharedValues), animationDurationProp.value);
+-  }, [resetSharedValues, animationDurationProp]);
+ 
+   const markCells = (fromIndex: number, toIndex: number) => {
+     if (!markedCellsRef.current) {
+@@ -504,13 +502,29 @@ const ReorderableListCore = <T,>(
+     }
+   };
+ 
+-  const reorder = (fromIndex: number, toIndex: number) => {
+-    runOnUI(resetSharedValues)();
++  const dropTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
++  const mounted = useRef(true);
++  useEffect(() => {
++    mounted.current = true;
++    return () => {
++      mounted.current = false;
++      clearTimeout(dropTimer.current);
++    };
++  }, []);
+ 
+-    if (fromIndex !== toIndex) {
+-      markCells(fromIndex, toIndex);
+-      onReorder({from: fromIndex, to: toIndex});
+-    }
++  const reorder = (fromIndex: number, toIndex: number, delay: number) => {
++    if (!mounted.current) return;
++    const apply = () => {
++      runOnUI(resetSharedValues)();
++      if (fromIndex !== toIndex && fromIndex >= 0 && toIndex >= 0 &&
++          fromIndex < data.length && toIndex < data.length) {
++        markCells(fromIndex, toIndex);
++        onReorder({from: fromIndex, to: toIndex});
++      }
++    };
++    clearTimeout(dropTimer.current);
++    if (delay > 0) dropTimer.current = setTimeout(apply, delay);
++    else apply();
+   };
+ 
+   const recomputeLayout = useCallback(
+@@ -659,7 +673,11 @@ const ReorderableListCore = <T,>(
+         }
+ 
+         // Trigger onDragEnd event.
+-        let e = {from: draggedIndex.value, to: currentIndex.value};
++        const e = {
++          from: draggedIndex.value,
++          to: currentIndex.value,
++          cancelled: gestureState.value !== State.END,
++        };
+         onDragEnd?.(e);
+ 
+         const handlers = dragEndHandlers.value[draggedIndex.value];
+@@ -682,27 +700,20 @@ const ReorderableListCore = <T,>(
+ 
+         runDefaultDragAnimations('end');
+ 
+-        if (dragXY.value !== newPositionXY) {
+-          // Animate dragged item to its new slot on release.
+-          dragXY.value = withTiming(
+-            newPositionXY,
+-            {
+-              duration: animationDurationProp.value,
+-              easing: Easing.out(Easing.ease),
+-            },
+-            () => {
+-              runOnJS(reorder)(draggedIndex.value, currentIndex.value);
+-            },
+-          );
+-        } else if (draggedIndex.value !== currentIndex.value) {
+-          // User might drag and release the item exactly on its target slot.
+-          runOnJS(reorder)(draggedIndex.value, currentIndex.value);
+-        } else {
+-          // User might drag and release the item without moving it so,
+-          // since the animation end callback is not executed in that case
+-          // we need to reset values as the reorder function would do.
+-          runOnJS(resetSharedValuesAfterAnimations)();
++        const canAnimate = Number.isFinite(newPositionXY) && dragXY.value !== newPositionXY;
++        if (canAnimate) {
++          dragXY.value = withTiming(newPositionXY, {
++            duration: animationDurationProp.value,
++            easing: Easing.out(Easing.ease),
++          });
+         }
++
++        // A virtualized cell can lose its animation during edge scrolling.
++        // Finish the drop from the release indices even if that animation ends early.
++        runOnJS(reorder)(
++          e.from, e.to,
++          canAnimate || e.from === e.to ? animationDurationProp.value : 0,
++        );
+       }
+     },
+   );
+@@ -923,7 +934,7 @@ const ReorderableListCore = <T,>(
+             listRef,
+             horizontalProp.value ? scrollToValue : 0,
+             horizontalProp.value ? 0 : scrollToValue,
+-            true,
++            animatedAutoscroll,
+           );
+         }
+       }
 diff --git a/src/components/ScrollViewContainer.tsx b/src/components/ScrollViewContainer.tsx
-index da02ba97f7c611c2aaec178fffe1d5982eaae846..4c7d13c1bb01626dae91df569dba4d7e8dfc2de9 100644
 --- a/src/components/ScrollViewContainer.tsx
 +++ b/src/components/ScrollViewContainer.tsx
 @@ -43,7 +43,7 @@ const ScrollViewContainerWithRef = (
@@ -76,3 +436,24 @@ index da02ba97f7c611c2aaec178fffe1d5982eaae846..4c7d13c1bb01626dae91df569dba4d7e
  
    const handleScroll = useAnimatedScrollHandler(
      e => {
+diff --git a/src/types/props.ts b/src/types/props.ts
+--- a/src/types/props.ts
++++ b/src/types/props.ts
+@@ -56,6 +56,8 @@ export interface ReorderableListDragEndEvent {
+    * Index where the dragged item was released.
+    */
+   to: number;
++  /** True if the gesture did not end with a pointer release. */
++  cancelled: boolean;
+ }
+ 
+ type OmittedProps =
+@@ -118,6 +120,8 @@ export interface ReorderableListProps<T>
+    * Default iOS: `100`.
+    */
+   autoscrollDelay?: number;
++  /** Animate each automatic scroll step. Default: `true`. */
++  animatedAutoscroll?: boolean;
+   /**
+    * Allows configuring the delta for autoscroll activation when dragging an item in the same direction as the autoscroll.
+    * This is particularly useful when an item is dragged within the autoscroll area to account for minor unintentional movements.

@@ -28,10 +28,11 @@ import { StorageAccessFramework } from 'expo-file-system/legacy';
  */
 import * as MediaLibrary from 'expo-media-library/legacy';
 
+import { listLocalMusicDirectory, openLocalTagFile, type LocalMusicDirectoryEntry } from '../../modules/listening-tools';
 import { type Song } from '@/api/subsonic';
-import { bump } from '@/lib/perfLog';
+import { bump, timed } from '@/lib/perfLog';
 import { useScanProgress } from '@/store/scanProgress';
-import { isFlac, isMp4, readFlacTags, readMp4Tags } from './containerTags';
+import { isFlac, isMp4, readFlacTags, readMp4Tags, type ByteReader } from './containerTags';
 import { base64ToUint8, parseID3, type ID3Tags } from './id3';
 import * as Db from './localDb';
 import { getItem, setItem } from './storage';
@@ -242,14 +243,14 @@ async function readBytes(uri: string, position: number, length: number): Promise
  * expensive hop into native and is only needed for the ID3v1 fallback, dealt
  * with separately and lazily.
  */
-async function readTagBuffer(uri: string, maxBytes: number): Promise<Uint8Array | null> {
+async function readTagBuffer(read: ByteReader, maxBytes: number): Promise<Uint8Array | null> {
   try {
-    const head = await readBytes(uri, 0, 10);
+    const head = await read(0, 10);
     if (head.length < 10 || head[0] !== 0x49 || head[1] !== 0x44 || head[2] !== 0x33) {
       return head;
     }
     const tagSize = ((head[6] & 0x7f) << 21) | ((head[7] & 0x7f) << 14) | ((head[8] & 0x7f) << 7) | (head[9] & 0x7f);
-    return await readBytes(uri, 0, Math.min(10 + tagSize, maxBytes));
+    return await read(0, Math.min(10 + tagSize, maxBytes));
   } catch {
     return null;
   }
@@ -270,15 +271,39 @@ async function readTagBuffer(uri: string, maxBytes: number): Promise<Uint8Array 
  * If there is still no title, it tries ID3v1 at the end, reading the file size
  * to get there.
  */
-export async function readTags(uri: string, maxBytes = TAG_CAP): Promise<ID3Tags | null> {
-  const buf = await readTagBuffer(uri, maxBytes);
+export async function readTags(uri: string, maxBytes = TAG_CAP, listedSize?: number): Promise<ID3Tags | null> {
+  const file = await openLocalTagFile(uri).catch(() => null);
+  if (file) {
+    let readFailed = false;
+    const read: ByteReader = async (position, length) => {
+      try {
+        return await file.read(position, length);
+      } catch (error) {
+        readFailed = true;
+        throw error;
+      }
+    };
+    try {
+      const tags = await readTagsFrom(read, uri, maxBytes, file.size ?? listedSize);
+      if (!readFailed) return tags;
+    } finally {
+      await file.close().catch(() => {});
+    }
+    // A failed seek can occur after the provider opened successfully. Re-read
+    // the whole tag using the legacy stream, so the result is from one reader.
+  }
+  return readTagsFrom((position, length) => readBytes(uri, position, length), uri, maxBytes, listedSize);
+}
+
+async function readTagsFrom(source: ByteReader, uri: string, maxBytes: number, listedSize?: number): Promise<ID3Tags | null> {
+  const buf = await readTagBuffer(source, maxBytes);
   if (!buf) return null;
   // M4A and FLAC keep their tags in their own way, not in ID3 (#249). The text
   // pass leaves their cover out the same way, for the second pass to fetch.
   if (isMp4(buf) || isFlac(buf)) {
     // A read past the end of the file is an empty one, not a failed scan.
     const read = (position: number, length: number) =>
-      readBytes(uri, position, length).catch(() => new Uint8Array(0));
+      source(position, length).catch(() => new Uint8Array(0));
     const withCover = maxBytes > TEXT_TAG_BYTES;
     try {
       return isMp4(buf) ? await readMp4Tags(read, withCover, maxBytes) : await readFlacTags(read, withCover, maxBytes);
@@ -288,7 +313,7 @@ export async function readTags(uri: string, maxBytes = TAG_CAP): Promise<ID3Tags
   }
   let tags = parseID3(buf);
   if (maxBytes < TAG_CAP && tags.cutFrame && (tags.cutFrame !== 'APIC' || !tags.title)) {
-    const full = await readTagBuffer(uri, TAG_CAP);
+    const full = await readTagBuffer(source, TAG_CAP);
     if (full) tags = parseID3(full);
   }
   // Only when ID3v2 gave no title do we go to the end for an ID3v1 tag. That is
@@ -296,10 +321,13 @@ export async function readTags(uri: string, maxBytes = TAG_CAP): Promise<ID3Tags
   // paid here rather than on every file.
   if (!tags.title) {
     try {
-      const info = await FileSystem.getInfoAsync(uri);
-      const fileSize = info.exists ? ((info as any).size as number) || 0 : 0;
-      if (fileSize > 128) {
-        const v1 = parseID3(await readBytes(uri, fileSize - 128, 128));
+      let fileSize = listedSize;
+      if (fileSize === undefined) {
+        const info = await FileSystem.getInfoAsync(uri);
+        fileSize = info.exists && !info.isDirectory ? info.size : 0;
+      }
+      if (fileSize !== undefined && fileSize > 128) {
+        const v1 = parseID3(await source(fileSize - 128, 128));
         if (v1.title) {
           tags.title = v1.title;
           tags.artist = tags.artist || v1.artist;
@@ -734,9 +762,9 @@ interface Previous {
   force?: boolean;
 }
 
-async function fillKnownAlbumEdition(known: Song, uri: string): Promise<Song> {
+async function fillKnownAlbumEdition(known: Song, uri: string, listedSize?: number): Promise<Song> {
   if (known.albumEditionScanned) return { ...known };
-  const tags = await readTags(uri, TEXT_TAG_BYTES).catch(() => null);
+  const tags = await readTags(uri, TEXT_TAG_BYTES, listedSize).catch(() => null);
   return tags
     ? { ...known, albumVersion: tags.albumVersion, albumEditionScanned: true }
     : { ...known };
@@ -946,6 +974,9 @@ interface FolderFile {
   filename: string;
   uri: string;
   dirUri: string;
+  /** Native listings supply last-modified time when the provider exposes it. */
+  listedModifiedMs?: number;
+  listedSize?: number;
   /** The `artist.jpg` of the nearest folder above that has one. */
   artistImage?: string;
 }
@@ -974,50 +1005,66 @@ function leafName(uri: string): string {
  * Walks one folder over SAF: the music in it, and what lies beside the music.
  * No file is opened, so this is also what a check for new music costs.
  */
-async function listFolder(treeUri: string, found?: (n: number) => void): Promise<FolderListing> {
+async function listFolder(treeUri: string, current: () => boolean, found?: (n: number) => void): Promise<FolderListing> {
   const listing: FolderListing = { complete: true, files: [], covers: new Map(), playlists: [] };
 
-  async function walk(dirUri: string, depth: number, artistImage?: string, above?: string): Promise<void> {
+  async function walk(dirUri: string, dirName: string, depth: number, artistImage?: string, above?: string): Promise<void> {
+    checkScan(current);
     // Ten deep, for the same reason: Genre/Artist/Album/Disc is five before
     // anybody has done anything unusual, and a folder that falls outside is
     // music that silently is not there.
     if (depth > 10 || listing.files.length >= MAX_SCAN_SONGS) { listing.complete = false; return; }
-    let entries: string[];
+    let entries: LocalMusicDirectoryEntry[];
+    let providerMetadata = false;
     try {
-      entries = await StorageAccessFramework.readDirectoryAsync(dirUri);
+      const native = await listLocalMusicDirectory(dirUri);
+      checkScan(current);
+      providerMetadata = native !== null;
+      entries = native ?? (await StorageAccessFramework.readDirectoryAsync(dirUri)).map((uri) => ({ uri }));
     } catch {
+      checkScan(current);
       listing.complete = false;
       return;
     }
-    const names = entries.map(leafName);
+    checkScan(current);
+    const names = entries.map((entry) => entry.name ?? leafName(entry.uri));
     const cover =
-      entries[names.findIndex((n) => COVER_FILE.test(n))] ??
-      (DISC_DIR.test(leafName(dirUri)) ? above : undefined);
+      entries.find((entry, i) => entry.directory !== true && COVER_FILE.test(names[i]))?.uri ??
+      (DISC_DIR.test(dirName) ? above : undefined);
     if (cover) listing.covers.set(dirUri, cover);
-    const artist = entries[names.findIndex((n) => ARTIST_FILE.test(n))] ?? artistImage;
-    const before = listing.files.length;
+    const artist = entries.find((entry, i) => entry.directory !== true && ARTIST_FILE.test(names[i]))?.uri ?? artistImage;
+    let count = 0;
     for (let i = 0; i < entries.length; i++) {
-      const entryUri = entries[i];
-      if (AUDIO_EXT.test(names[i])) {
+      if (listing.files.length >= MAX_SCAN_SONGS) { listing.complete = false; break; }
+      const entry = entries[i];
+      const name = names[i];
+      if (entry.directory === true) {
+        await walk(entry.uri, name, depth + 1, artist, cover);
+      } else if (AUDIO_EXT.test(name)) {
         listing.files.push({
-          id: `local:${entryUri}`,
-          filename: titleFromFilename(names[i]),
-          uri: entryUri,
+          id: `local:${entry.uri}`,
+          filename: titleFromFilename(name),
+          uri: entry.uri,
           dirUri,
           artistImage: artist,
+          // Legacy getInfoAsync(content:) opens the audio and returns no
+          // modification time on Android. An explicit unknown skips that I/O.
+          listedModifiedMs: providerMetadata ? entry.modifiedMs ?? 0 : undefined,
+          listedSize: entry.size,
         });
-      } else if (PLAYLIST_FILE.test(names[i])) {
-        listing.playlists.push(entryUri);
-      } else if (!/\.[a-z0-9]{1,5}$/i.test(names[i])) {
-        await walk(entryUri, depth + 1, artist, cover);
+        count++;
+      } else if (PLAYLIST_FILE.test(name)) {
+        listing.playlists.push(entry.uri);
+      } else if (entry.directory === undefined && !/\.[a-z0-9]{1,5}$/i.test(name)) {
+        await walk(entry.uri, name, depth + 1, artist, cover);
       }
     }
     // Once per folder: walking a large tree over SAF is not instant, and
     // without this the screen sits dead until the reading starts.
-    if (listing.files.length > before) found?.(listing.files.length - before);
+    if (count) found?.(count);
   }
 
-  await walk(treeUri, 0);
+  await walk(treeUri, leafName(treeUri), 0);
   if (listing.files.length >= MAX_SCAN_SONGS) { listing.complete = false; noteCapped(); }
   return listing;
 }
@@ -1041,7 +1088,8 @@ async function scanFolder(
   useScanProgress.getState().begin();
   let catalog: LocalCatalog;
   try {
-    const listing = listed ?? (await listFolder(treeUri, (n) => useScanProgress.getState().tick(n)));
+    const listing = listed ?? (await timed('local scan · folder listing', () =>
+      listFolder(treeUri, current, (n) => useScanProgress.getState().tick(n))));
     checkScan(current);
     if (!listing.complete) throw new Error('Could not read every music folder');
     playlistFiles.set(dbName('folder', treeUri), listing.playlists);
@@ -1050,22 +1098,24 @@ async function scanFolder(
 
     useScanProgress.getState().start(rawSongs.length);
     const bump = progressBumper(rawSongs.length);
-    const songs = await mapPool(rawSongs, SCAN_CONCURRENCY, async (raw) => {
+    const songs = await timed('local scan · folder tags', () => mapPool(rawSongs, SCAN_CONCURRENCY, async (raw) => {
+      checkScan(current);
       let known = previous?.songs.get(raw.id);
+      let mtime = raw.listedModifiedMs;
       if (known && previous?.force) {
-        // SAF gives no date with the listing, so noticing a retag is one stat
-        // per file; the tag read is what is skipped (#338).
-        if (songNeedsReread(known, await readMtime(raw.uri))) known = undefined;
+        mtime ??= await readMtime(raw.uri);
+        if (songNeedsReread(known, mtime)) known = undefined;
       }
       let song: Song;
       if (known) {
-        song = previous?.force ? await fillKnownAlbumEdition(known, raw.uri) : { ...known };
+        song = previous?.force ? await fillKnownAlbumEdition(known, raw.uri, raw.listedSize) : { ...known };
       } else {
         let tags = null;
-        let mtime = 0;
         try {
-          // SAF gives no mtime in readDirectoryAsync; it is read alongside the tags.
-          [tags, mtime] = await Promise.all([readTags(raw.uri, TEXT_TAG_BYTES), readMtime(raw.uri)]);
+          [tags, mtime] = await Promise.all([
+            readTags(raw.uri, TEXT_TAG_BYTES, raw.listedSize),
+            mtime ?? readMtime(raw.uri),
+          ]);
         } catch {
           // If the ID3 read fails, the filename will have to do.
         }
@@ -1079,11 +1129,12 @@ async function scanFolder(
         if (raw.dirUri !== treeUri) assignFolderAlbum(base, raw.dirUri, !!tags?.album);
         song = base as Song;
       }
+      checkScan(current);
       const artistKey = normKey(song.artist || UNKNOWN_ARTIST);
       if (raw.artistImage && !artistImages.has(artistKey)) artistImages.set(artistKey, raw.artistImage);
       bump();
       return song;
-    });
+    }));
     songs.sort((a, b) => a.title.localeCompare(b.title));
     // A folder's image is the cover of the album that folder is (see
     // `assignFolderAlbum`); the chosen root is not an album.
@@ -1095,19 +1146,20 @@ async function scanFolder(
     }
     // Inside the `try`: building the catalog still reads the covers, one per
     // album, and that takes time, so the indicator has to stay up.
-    catalog = await buildCatalog(songs, {
+    catalog = await timed('local scan · folder artwork', () => buildCatalog(songs, {
       known: previous?.covers, knownArtists: previous?.artists,
       fresh: previous?.force, current, namespace: treeUri,
       albums: albumImages,
       artists: artistImages,
-    });
+    }));
   } finally {
     if (closeWhenDone) useScanProgress.getState().done();
   }
 
   checkScan(current);
+  await timed('local scan · folder DB write', () => saveCatalogToDisk('folder', treeUri, catalog));
+  checkScan(current);
   catalogCache.set(key, catalog);
-  await saveCatalogToDisk('folder', treeUri, catalog);
   return catalog;
 }
 
@@ -1142,12 +1194,10 @@ export function localPlaylistFiles(sourceMode: string, uris: string[]): string[]
  * Looks at the source again and, if the files in it are not the ones the
  * catalog was made from, brings the catalog up to date. True if it changed.
  *
- * Looking is a walk of the folders with no file opened. Updating reads the tags
- * of the files that are new and keeps the rest as they were read, covers
- * included, so copying a record onto the phone costs that record. A file
- * retagged in place keeps its old tags in folder mode, where SAF does not hand
- * its date over with the listing: `force` — the manual "Rescan" — opens every
- * file for its date and reads again only the ones that moved (#338).
+ * Looking is a walk of the folders with no audio file opened. Updating reads
+ * tags of new files and keeps the other metadata and covers. The manual
+ * "Rescan" also compares each file's last-modified time to find retagged files,
+ * using directory metadata when the provider exposes it.
  */
 export async function refreshSource(sourceMode: string, uris: string[], force = false, externalCurrent = () => true): Promise<boolean> {
   const owner = scanOwner(), current = () => owner() && externalCurrent();
@@ -1160,7 +1210,9 @@ export async function refreshSource(sourceMode: string, uris: string[], force = 
   let listings: FolderListing[] = [];
   let device: DeviceFile[] = [];
   if (sourceMode === 'folder') {
-    for (const uri of uris) listings.push(await listFolder(uri));
+    for (const uri of uris) {
+      listings.push(await timed('local scan · folder listing', () => listFolder(uri, current)));
+    }
     const ids = new Set(listings.flatMap((l) => l.files.map((f) => f.id)));
     // Only a complete walk can delete missing songs. Permission/provider
     // failures must retain the previous catalog, including nested folders.
@@ -1200,7 +1252,7 @@ export async function refreshSource(sourceMode: string, uris: string[], force = 
       if (uris.length > 1) {
         checkScan(current);
         const merged = mergeCatalogs(perFolder);
-        await saveCatalogToDisk('folder', setKey, merged);
+        await timed('local scan · folder DB write', () => saveCatalogToDisk('folder', setKey, merged));
       }
     } finally {
       useScanProgress.getState().done();

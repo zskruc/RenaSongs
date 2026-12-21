@@ -434,6 +434,21 @@ export async function listChannels(scope: string): Promise<PodcastChannel[]> {
   });
 }
 
+/** Subscription dates and last playback drive the library's existing sort modes. */
+export async function listAddedChannels(scope: string): Promise<(PodcastChannel & { addedAt: number; listenedAt: number })[]> {
+  const db = await podcastDb(scope);
+  return serialized(async () => {
+    const rows = await db.getAllAsync<{ data: string; added_at: number; listened_at: number | null }>(
+      `SELECT c.data, a.added_at, p.listened_at
+       FROM podcast_added a JOIN podcast_channels c ON c.id = a.channel_id
+       LEFT JOIN (SELECT channel_id, MAX(updated_at) AS listened_at FROM podcast_progress GROUP BY channel_id) p
+         ON p.channel_id = c.id
+       ORDER BY COALESCE(c.last_published_at, 0) DESC, c.title COLLATE NOCASE ASC`,
+    );
+    return rows.map((row) => ({ ...JSON.parse(row.data) as PodcastChannel, addedAt: row.added_at, listenedAt: row.listened_at ?? 0 }));
+  });
+}
+
 export async function addChannel(scope: string, id: string, current: () => boolean = () => true): Promise<void> {
   if (!current()) throw new Error('Podcast scope changed');
   const db = await podcastDb(scope);

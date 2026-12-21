@@ -2,6 +2,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { MINI_PLAYER_GAP, MINI_PLAYER_HEIGHT, spacing, TAB_BAR_BOTTOM_GAP, TAB_BAR_HEIGHT } from '@/theme';
 import { useGlassTuning } from '@/store/glassTuning';
+import { useSelectionBar } from '@/store/selectionBar';
 import { AMPP_DOCK } from '@/lib/amppDock';
 import { useMiniPlayerShown, useTabBarShown } from './useTabBar';
 
@@ -17,30 +18,27 @@ import { useMiniPlayerShown, useTabBarShown } from './useTabBar';
  * the navigation bar wherever there is one, and at the bottom otherwise.
  */
 export function useScreenBottomPadding(): number {
+  const { bottom, height } = useMiniPlayerSlot();
+  return bottom + height + spacing.md;
+}
+
+export function useMiniPlayerSlot(): { bottom: number; height: number } {
   const insets = useSafeAreaInsets();
   const withBar = useTabBarShown();
   const amPlus = useGlassTuning((state) => state.mode === 'amPlus');
   const miniBottom = withBar ? insets.bottom + (amPlus
     ? AMPP_DOCK.bottomGap + AMPP_DOCK.navigationHeight + AMPP_DOCK.gap
     : TAB_BAR_BOTTOM_GAP + TAB_BAR_HEIGHT + MINI_PLAYER_GAP) : insets.bottom + spacing.sm;
-  return miniBottom + (amPlus ? AMPP_DOCK.miniHeight : MINI_PLAYER_HEIGHT) + spacing.md;
+  return { bottom: miniBottom, height: amPlus ? AMPP_DOCK.miniHeight : MINI_PLAYER_HEIGHT };
 }
 
 /**
- * Where something that floats over the screen has to sit: the toast and the
- * multi-select bar. Unlike the padding above, which reserves the MiniPlayer's
- * room whether or not anything is playing so a list doesn't reflow the moment
- * a song starts, this follows what is actually down there. A bar hanging 72 px
- * up in the air over an empty screen is the whole reason it isn't the same
- * number.
+ * Toasts and other overlays clear the MiniPlayer slot if it contains a player
+ * or selection actions. The list padding reserves that slot even when empty.
  */
 export function useFloatingBottom(): number {
-  const insets = useSafeAreaInsets();
-  const withBar = useTabBarShown();
+  const { bottom, height } = useMiniPlayerSlot();
   const withMini = useMiniPlayerShown();
-  const amPlus = useGlassTuning((state) => state.mode === 'amPlus');
-  const base = withBar ? insets.bottom + (amPlus
-    ? AMPP_DOCK.bottomGap + AMPP_DOCK.navigationHeight + AMPP_DOCK.gap
-    : TAB_BAR_BOTTOM_GAP + TAB_BAR_HEIGHT + MINI_PLAYER_GAP) : insets.bottom + spacing.sm;
-  return base + (withMini ? (amPlus ? AMPP_DOCK.miniHeight : MINI_PLAYER_HEIGHT) + spacing.md : spacing.md);
+  const selecting = useSelectionBar((state) => state.visible);
+  return bottom + (withMini || selecting ? height : 0) + spacing.md;
 }

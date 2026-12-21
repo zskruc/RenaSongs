@@ -46,7 +46,7 @@ import { DailyRecommendationsSection } from '@/components/DailyRecommendationsSe
 import { Cover } from '@/components/Cover';
 import { FavoritesArt } from '@/components/FavoritesArt';
 import { Message } from '@/components/Message';
-import { OfflineIndicator } from '@/components/OfflineIndicator';
+import { HomeConnectionStatus } from '@/components/HomeConnectionStatus';
 import { PlaylistCard } from '@/components/PlaylistCard';
 import { usePlaylistOrganization } from '@/store/playlistOrganization';
 import { PodcastEpisodeCard } from '@/components/PodcastEpisodeCard';
@@ -1163,7 +1163,7 @@ export default function HomeScreen() {
 
   // Detects if the server is unreachable (shares cache with the "newest" section).
   // Online only: locally there is no server and the key is also used by QuickGrid.
-  const { isError: serverUnreachable } = useQuery({
+  const { isError: serverUnreachable, isSuccess: serverReady } = useQuery({
     queryKey: ['albumList', 'newest'],
     queryFn: () => getAlbumList('newest'),
     enabled: !!auth && !offline,
@@ -1211,23 +1211,13 @@ export default function HomeScreen() {
                 measure differently depending on the chosen font. Shrinking and
                 trimming, no text can push the buttons off-screen. */}
             <View style={styles.headerLeft}>
-              {/* Nothing beside the greeting in the local profile. There used to
-                  be a phone in the accent colour here, and it was the one thing
-                  on the screen saying which profile you were in. That is the
-                  trouble with it: the local profile is not a state you are
-                  waiting to come out of, it is where somebody has chosen to be,
-                  and a permanent badge for it is decoration. Offline is a
-                  different matter and still says so, on the right. */}
-              {/* The screen's name when there is no greeting, where Explore and
-                  Your library have theirs. */}
               <Text style={[styles.greeting, appleMusic && voltaStyles.title]} numberOfLines={1}>
                 {resolveHomeTitle(customHomeTitle, showGreeting, greeting, t('Home'))}
               </Text>
             </View>
             <View style={[styles.headerRight, appleMusic && voltaStyles.headerRight]}>
-              {/* Before the buttons, and dimmer than them, so it reads as a state
-                  and not as something to press. */}
-              <OfflineIndicator />
+              <HomeConnectionStatus ready={serverReady} unreachable={serverUnreachable}
+                style={appleMusic ? voltaStyles.headerButton : undefined} />
               {/* In the order the user put them in, and only the ones left on
                   (Settings › Appearance › Home buttons). */}
               {homeButtons.map(({ key, enabled }) =>

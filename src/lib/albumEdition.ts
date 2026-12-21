@@ -2,6 +2,12 @@ import type { Song } from '@/api/subsonic';
 
 const VERSION_TAGS = ['ALBUMVERSION', 'MUSICBRAINZ_ALBUMCOMMENT', 'MUSICBRAINZ ALBUM COMMENT'];
 
+export type AlbumEditionDisplay = 'inline' | 'below' | 'hidden';
+
+export function normalizeAlbumEditionDisplay(value: unknown): AlbumEditionDisplay {
+  return value === 'inline' || value === 'hidden' ? value : 'below';
+}
+
 export function normalizeAlbumEdition(value: unknown): string | undefined {
   return typeof value === 'string' ? value.replace(/\0/g, '').trim() || undefined : undefined;
 }
@@ -50,4 +56,20 @@ export function visibleAlbumEdition(title: string, value: unknown): string | und
 export function albumEditionSearchText(title: string, value: unknown): string {
   const edition = visibleAlbumEdition(title, value);
   return edition ? `${title} ${edition}` : title;
+}
+
+/** Move only a bracketed suffix that matches the album's explicit version. */
+export function albumEditionPresentation(title: string, value: unknown, display: AlbumEditionDisplay) {
+  const edition = normalizeAlbumEdition(value);
+  if (!edition) return { title };
+  const extra = visibleAlbumEdition(title, edition);
+  if (display === 'inline') return { title: extra ? `${title} (${extra})` : title };
+
+  const trailing = /^(.*?)(?:\(([^()]*)\)|（([^（）]*)）|\[([^\[\]]*)\]|【([^【】]*)】)\s*$/u.exec(title);
+  const base = trailing?.[1].trimEnd();
+  const suffix = trailing?.slice(2).find((part) => part !== undefined)?.trim();
+  if (base && suffix?.normalize('NFKC').toLowerCase() === edition.normalize('NFKC').toLowerCase()) {
+    return { title: base, edition: display === 'below' ? edition : undefined };
+  }
+  return { title, edition: display === 'below' ? extra : undefined };
 }
