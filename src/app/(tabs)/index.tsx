@@ -14,6 +14,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { useScrollTopOnReselect } from '@/hooks/useScrollTopOnReselect';
 import Animated from 'react-native-reanimated';
 
 
@@ -1089,6 +1090,8 @@ function HomeHeaderButton({ which }: { which: HomeButtonKey }) {
 }
 
 export default function HomeScreen() {
+  const scrollRef = useRef<ScrollView>(null);
+  useScrollTopOnReselect('index', scrollRef);
   const dockScroll = useLiquidDockScrollHandler();
   const appleMusic = useSettings((s) => s.uiStyle === 'appleMusic');
   // Repaints on a change of appearance or accent: a stack keeps this screen
@@ -1192,6 +1195,7 @@ export default function HomeScreen() {
     <AppleHomeContext.Provider value={appleMusic}>
     <SafeAreaView style={styles.safe} edges={['top']}>
       <Animated.ScrollView
+        ref={scrollRef}
         onScroll={dockScroll}
         scrollEventThrottle={16}
         contentContainerStyle={[styles.content, { paddingBottom: bottomPad }]}

@@ -14,7 +14,7 @@ const mocks: Record<string, string> = {
   './auth': 'export const useAuthStore = { getState: () => ({ auth: globalThis.__recentSearchTest.auth, offline: false }) };',
   './settings': 'export const useSettings = { getState: () => globalThis.__recentSearchTest.preferences };',
   '@/lib/serverUrls': 'export const primaryUrl = (auth) => auth.serverUrl;',
-  '@/lib/storage': 'export const getItem = (key) => globalThis.__recentSearchTest.read(key); export const setItem = async (key, value) => { globalThis.__recentSearchTest.storage.set(key, value); };',
+  '@/lib/storage': 'export const getItem = (key) => globalThis.__recentSearchTest.read(key); export const setItem = async (key, value) => { globalThis.__recentSearchTest.storage.set(key, value); }; export const deleteItem = async (key) => { globalThis.__recentSearchTest.storage.delete(key); };',
 };
 const hook = registerHooks({
   resolve(specifier, context, next) {

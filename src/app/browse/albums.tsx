@@ -8,6 +8,7 @@ import { GlassBackdrop, GlassPressable } from '@/components/glass';
 import Icon from '@/components/Icon';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams } from 'expo-router';
+import { useScrollTopOnReselect } from '@/hooks/useScrollTopOnReselect';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -158,6 +159,7 @@ export function AlbumsBrowser({ embedded, actionRef, searchOpen, downloaded, fav
   // would only look at already-scrolled pages — it would seem to work and
   // leave half the library out. So it asks the server.
   const listRef = useRef<GHFlatList<Album>>(null);
+  useScrollTopOnReselect(embedded ? 'explore' : undefined, listRef);
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
 

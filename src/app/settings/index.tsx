@@ -1,10 +1,12 @@
 /** A short settings directory organized around listening, interface and maintenance. */
 import { useRouter } from 'expo-router';
-import { Pressable, Text, View } from 'react-native';
+import { useRef } from 'react';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import Icon from '@/components/Icon';
 import { DockScrollView } from '@/components/DockScrollView';
 import { SettingsDestinationRow } from '@/components/SettingsCategoryPage';
 import { ScreenHeader, SettingRow, SettingsGroup, SettingsSafeArea, SwitchList, settingsStyles } from '@/components/SettingsUI';
+import { useScrollTopOnReselect } from '@/hooks/useScrollTopOnReselect';
 import { useT } from '@/i18n';
 import { SETTINGS_HOME_GROUPS } from '@/lib/settingsNavigation';
 import { useAuthStore } from '@/store/auth';
@@ -14,6 +16,8 @@ import { useToast } from '@/store/toast';
 import { fontSize, radius, themed, useTheme } from '@/theme';
 
 export default function SettingsScreen({ asTab = false }: { asTab?: boolean }) {
+  const scrollRef = useRef<ScrollView>(null);
+  useScrollTopOnReselect(asTab ? 'options' : undefined, scrollRef);
   const theme = useTheme(), router = useRouter(), t = useT();
   useSettings((s) => s.appFont);
   const auth = useAuthStore((s) => s.auth), offline = useAuthStore((s) => s.offline);
@@ -28,7 +32,7 @@ export default function SettingsScreen({ asTab = false }: { asTab?: boolean }) {
   return <SettingsSafeArea>
     <ScreenHeader title={t('Settings')} back={!asTab} />
     <View style={settingsStyles.pane}>
-      <DockScrollView contentContainerStyle={settingsStyles.content}>
+      <DockScrollView ref={scrollRef} contentContainerStyle={settingsStyles.content}>
         <Pressable accessibilityRole="button" accessibilityLabel={t('Search settings')}
           onPress={() => router.push('/settings/search')} style={({ pressed }) => [styles.searchRow, pressed && { opacity: 0.65 }]}>
           <Icon name="search" size={20} color={theme.textSecondary} />

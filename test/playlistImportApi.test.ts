@@ -50,6 +50,7 @@ function harness() {
     rememberSongs: (_songs: Song[]) => {}, clearFavs: () => assert.fail('no favorites are pending'),
     clearRatings: () => assert.fail('no ratings are pending'), removePlays: () => assert.fail('no plays are pending') };
   const backend = {
+    SubsonicRequestError: class extends Error {},
     async getPlaylists(auth: SubsonicAuth) { calls.push({ action: 'list', owner: auth }); await server.onList(); return plain(server.existing); },
     async createPlaylist(auth: SubsonicAuth, title: string) { calls.push({ action: 'create', owner: auth, value: title }); await server.onCreate(); return server.createdId; },
     async getPlaylist(auth: SubsonicAuth, id: string) {

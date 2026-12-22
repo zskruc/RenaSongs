@@ -18,6 +18,7 @@ import { GlassBackdrop, GlassPressable } from '@/components/glass';
 import Icon from '@/components/Icon';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams } from 'expo-router';
+import { useScrollTopOnReselect } from '@/hooks/useScrollTopOnReselect';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -265,6 +266,7 @@ export function SongsBrowser({ embedded, actionRef, searchOpen, downloaded, favo
   const failed = favorites ? starred.isError && !starred.data : (isSearch && searchError) || isError;
   const currentIndex = useCurrentTrackIndex(songs, sourceHref, !loading && !failed);
   const { list: listRef, bindList, rows } = useSongResultsList(songs);
+  useScrollTopOnReselect(embedded ? 'explore' : undefined, listRef);
   const rowScope = JSON.stringify([profile, filterKey, sort, isSearch ? debounced : null]);
   const locate = !selecting && currentIndex >= 0 ? (
     <LocateCurrentTrackButton onPress={() => {

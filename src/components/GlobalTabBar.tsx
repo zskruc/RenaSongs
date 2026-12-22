@@ -352,7 +352,7 @@ export function GlobalTabBar() {
    * player. Fading, being early or late by a few frames costs a little more or
    * a little less of something already almost transparent.
    */
-  const fade = useSharedValue(shown ? 1 : 0);
+  const fade = useSharedValue(1);
   // The blur redraws every frame it is on screen, invisible or not, so it goes
   // once the bar has faded out.
   const [blurOn, setBlurOn] = useState(shown);
@@ -362,16 +362,16 @@ export function GlobalTabBar() {
     return () => { motionEnabled.set(false); };
   }, [shown, underlayMaterial, materialOn, motionEnabled]);
   if (shown && !blurOn) setBlurOn(true);
-  useEffect(() => {
-    // Straight back on the way in: coming out of the player the bar was there
-    // before and belongs there again, and until the modal finishes dismissing
-    // nobody can see it anyway.
-    fade.value = shown || underlay.reveal
+  const visible = shown || underlay.reveal || underlay.returning;
+  useLayoutEffect(() => {
+    // Once the outgoing bar is unmounted, restore the opacity before it can
+    // mount again. A newly mounted bar must not depend on a later style flush.
+    fade.value = visible || !blurOn
       ? 1
       : withTiming(0, { duration: motion.duration.exit }, (done) => {
           if (done) scheduleOnRN(setBlurOn, false);
         });
-  }, [shown, underlay.reveal, fade]);
+  }, [visible, blurOn, fade]);
   const fadeStyle = useAnimatedStyle(() => ({ opacity: underlay.reveal || underlay.returning ? 1 : fade.value }));
   const searchDockStyle = useAnimatedStyle(() => ({
     // One opacity owner: Reanimated applies animated styles by update order,
@@ -587,7 +587,7 @@ export function GlobalTabBar() {
 
   // The queue replaces the player's clipped underlay. Its native glass must
   // leave with that clip, before an inherited fade can paint over the queue.
-  if (queueCover || (tabs.length === 0 && !searchTab)) return null;
+  if (queueCover || (!visible && !blurOn) || (tabs.length === 0 && !searchTab)) return null;
   return (
     <PlayerDockUnderlay active={underlay.reveal}>
     {tabs.length > 0 ? (

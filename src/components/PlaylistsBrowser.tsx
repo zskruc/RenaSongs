@@ -20,15 +20,17 @@ import Icon from '@/components/Icon';
 import { useDownloadedPlaylistState } from '@/hooks/useDownloadedPlaylists';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Dimensions,
   Pressable,
+  FlatList,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { useScrollTopOnReselect } from '@/hooks/useScrollTopOnReselect';
 import Animated from 'react-native-reanimated';
 
 import { COVER, coverArtUrl, getPlaylists, type Playlist } from '@/api/data';
@@ -72,6 +74,8 @@ export function PlaylistsBrowser({ embedded, actionRef, searchOpen, downloaded, 
 }) {
   const downloadedState = useDownloadedPlaylistState();
   const complete = downloadedState.data;
+  const listRef = useRef<FlatList<Playlist>>(null);
+  useScrollTopOnReselect(embedded ? 'explore' : undefined, listRef);
   const dockScroll = useLiquidDockScrollHandler();
   const t = useT();
   const lang = useSettings((s) => s.language);
@@ -148,6 +152,7 @@ export function PlaylistsBrowser({ embedded, actionRef, searchOpen, downloaded, 
     </>
   ) : (
     <Animated.FlatList
+      ref={listRef}
       onScroll={dockScroll}
       scrollEventThrottle={16}
       {...listPerf}

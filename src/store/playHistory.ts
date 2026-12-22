@@ -33,7 +33,7 @@ export function mergeHistoryEntries(...groups: readonly HistoryEntry[][]): Histo
 }
 interface PlayHistoryState { entries: HistoryEntry[]; hydrated: boolean; record(song: Song): void; clear(): (() => void) | undefined; hydrate(): Promise<void> }
 let currentKey = '', ready = false, generation = 0, revision = 0;
-let reading: { key: string; promise: Promise<void> } | undefined;
+let reading: { key: string; current: () => boolean; promise: Promise<void> } | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined, tail: Promise<unknown> = Promise.resolve();
 const pending = new Map<string, { entries: HistoryEntry[]; version: number; deleted: number }>();
 const versions = new Map<string, number>(), deleted = new Map<string, number>(), duringRead = new Map<string, HistoryEntry[]>();
@@ -63,7 +63,9 @@ export const usePlayHistory = create<PlayHistoryState>((set, get) => ({
     if (currentKey !== key) { currentKey = key; ready = false; set({ entries: [], hydrated: false }); }
     const fresh = { song, playedAt: Date.now() }, entries = mergeHistoryEntries([fresh], get().entries);
     if (!ready) duringRead.set(key, mergeHistoryEntries([fresh], duringRead.get(key) ?? []));
-    set({ entries }); if (ready) schedule(key, entries);
+    set({ entries });
+    if (ready) schedule(key, entries);
+    else void get().hydrate();
   },
   clear() {
     const key = storageKey(), previous = get().entries, owns = captureLyricOwner();
@@ -74,7 +76,8 @@ export const usePlayHistory = create<PlayHistoryState>((set, get) => ({
   },
   hydrate() {
     const key = storageKey(), owns = captureLyricOwner();
-    if (reading?.key === key) return reading.promise;
+    if (currentKey === key && ready) return Promise.resolve();
+    if (reading?.key === key && reading.current()) return reading.promise;
     const token = ++generation;
     if (currentKey !== key) set({ entries: [] }); currentKey = key; ready = false;
     const check = () => token === generation && storageKey() === key && owns();
@@ -102,7 +105,7 @@ export const usePlayHistory = create<PlayHistoryState>((set, get) => ({
         ready = true; set({ entries, hydrated: true }); if (extra.length) schedule(key, entries);
       } catch { if (check()) { ready = false; set({ hydrated: true }); } }
     })();
-    reading = { key, promise }; void promise.finally(() => { if (reading?.promise === promise) reading = undefined; }); return promise;
+    reading = { key, current: check, promise }; void promise.finally(() => { if (reading?.promise === promise) reading = undefined; }); return promise;
   },
 }));
 export async function exportPlayHistory(current: () => boolean = () => true): Promise<HistoryEntry[]> {

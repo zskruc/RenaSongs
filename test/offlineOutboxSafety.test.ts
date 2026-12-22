@@ -22,6 +22,7 @@ function harness() {
   const api = load('store/offlineQueue.ts', { zustand: { create: createStore }, './auth': authModule,
     '@/lib/localLibrary': { hashKey: (s: string) => s.replace(/[^a-z0-9]/gi, '_') }, '@/lib/navidromeRemap': { remapOutbox }, '@/lib/serverUrls': { primaryUrl: (a: any) => a.serverUrl },
     'expo-file-system/legacy': { documentDirectory: 'file:///test/', getInfoAsync: async (file: string) => ({ exists: files.has(file) }), makeDirectoryAsync: async () => {},
+      deleteAsync: async (file: string) => { files.delete(file); },
       readAsStringAsync: async (file: string) => { const text = files.get(file); const held = holdRead; holdRead = undefined; if (held) await held; if (failRead) throw new Error('Locked'); return text; },
       writeAsStringAsync: async (file: string, text: string) => { if (failWrite) throw new Error('Full'); writes.push(file); files.set(file, text); } } });
   const owner = load('lib/lyricOwner.ts', { '@/store/auth': authModule });
@@ -53,6 +54,7 @@ function flushHarness() {
   const h = harness(); let repairFailure = false, creates = 0, reorders = 0, ratingCalls = 0;
   let ids: string[] = [], failFill = true; let afterCreate = async () => {};
   class RequestError extends Error { code: number; network: boolean; constructor(code: number, network = false) { super('Server error'); this.code = code; this.network = network; } }
+  let onStar: (id: string) => Promise<void> = async () => { throw new RequestError(70); };
   const tree = ts.createSourceFile('data.ts', readFileSync(new URL('../src/api/data.ts', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true);
   const functions = ['flushOutbox', 'createFreshServerPlaylist'].map((name) => tree.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === name)!.getText(tree)).join('\n');
   const context: Record<string, any> = { canEditTracks, exports: {}, useAuthStore: h.auth, profileScopeId: h.authModule.profileScopeId,
@@ -61,11 +63,12 @@ function flushHarness() {
       createPlaylist: async () => { creates++; await afterCreate(); return 'real'; }, getPlaylist: async () => ({ playlist: { id: 'real', name: 'List', owner: 'A', songCount: ids.length }, songs: ids.map((id) => ({ id, title: id })) }),
       reorderPlaylist: async (_a: unknown, _p: string, value: string[]) => { reorders++; if (failFill) throw new Error('Disconnected'); ids = [...value]; },
       updatePlaylist: async () => {}, setRating: async () => { ratingCalls++; throw new RequestError(70); },
-      star: async () => { throw new RequestError(70); } },
+      star: async (_auth: unknown, id: string) => onStar(id), unstar: async (_auth: unknown, id: string) => onStar(id) },
     require: (key: string) => { if (key === '@/store/playlistOrganization') return { organizePlaylist: async () => {} };
       assert.equal(key, '@/lib/navidromeRepair'); return { repairIfMigrated: async () => { if (repairFailure) throw new Error('Repair unverified'); } }; } };
   runInNewContext(ts.transpileModule(functions + '\nexports.flush=flushOutbox', { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, context);
-  return { ...h, flush: () => context.exports.flush(h.a, h.api.outboxFileFor(h.a)), counts: () => ({ creates, reorders, ratingCalls }), repairFailure: () => { repairFailure = true; }, allowFill: () => { failFill = false; }, onCreate: (fn: () => Promise<void>) => { afterCreate = fn; } };
+  return { ...h, flush: () => context.exports.flush(h.a, h.api.outboxFileFor(h.a)), counts: () => ({ creates, reorders, ratingCalls }), repairFailure: () => { repairFailure = true; }, allowFill: () => { failFill = false; }, onCreate: (fn: () => Promise<void>) => { afterCreate = fn; },
+    onStar: (fn: (id: string) => Promise<void>) => { onStar = fn; }, networkError: () => new RequestError(0, true) };
 }
 test('actual reconnect flush never recreates the playlist when its first fill fails, and retains code70 intents durably', async () => {
   const h = flushHarness(); h.q().setPlaylist('tmp_p', { created: true, name: 'List', songIds: ['a', 'a'] }); h.q().setRating('gone', 4); h.q().setFav('gone', 'song', true); await h.flush();
@@ -78,9 +81,30 @@ test('a code70 response after an unverified ID repair remains retryable rather t
   const h = flushHarness(); h.repairFailure(); h.q().setRating('old-id', 5); await h.flush();
   assert.equal(h.disk(h.a).ratings['old-id'], 5); assert.equal(h.disk(h.a).blockedRatings['old-id'], undefined);
 });
+test('connection loss stops the whole flush, retaining untouched and concurrently edited operations', async () => {
+  const h = flushHarness(), calls: string[] = [];
+  for (const id of ['sent', 'edited', 'connection-dropped', 'not-attempted']) h.q().setFav(id, 'song', true);
+  h.q().setRating('rated', 3);
+  h.q().setPlaylist('tmp_p', { created: true, name: 'List' });
+  h.onStar(async (id) => {
+    calls.push(id);
+    if (id === 'edited') h.q().setFav(id, 'song', false);
+    if (id === 'connection-dropped') throw h.networkError();
+  });
+  await h.flush();
+  assert.deepEqual(calls, ['sent', 'edited', 'connection-dropped']);
+  assert.deepEqual(h.counts(), { creates: 0, reorders: 0, ratingCalls: 0 });
+  const pending = h.disk(h.a);
+  assert.deepEqual(Object.keys(pending.favs), ['edited', 'connection-dropped', 'not-attempted']);
+  assert.equal(pending.favs.edited.starred, false);
+  assert.equal(pending.ratings.rated, 3);
+  assert.equal(pending.playlists.tmp_p.name, 'List');
+});
+
 test('profile deletion fences an already queued outbox read and cannot recreate the removed file', async () => {
   const h = harness(), gate = deferred(); h.seed(h.a, { plays: [{ id: 'old', at: 1 }] }); h.holdRead(gate.promise); h.q().addPlay('new', 2); await tick();
   const stop = h.api.stopOfflineQueueProfile(h.a); gate.resolve(); await stop; assert.equal(h.writes.length, 0);
+  assert.equal(h.files.has(h.api.outboxFileFor(h.a)), false);
   assert.throws(() => h.q().addPlay('later', 3), /deleted/);
 });
 

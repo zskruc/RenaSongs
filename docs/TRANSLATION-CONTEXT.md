@@ -5,7 +5,7 @@
      `src/i18n/context.jsonc`, and where a string shows up is read off the
      code, so both are fixed at the source and this page follows. -->
 
-Every string the app can show, under the screen it shows up on. 2396 of them.
+Every string the app can show, under the screen it shows up on. 2397 of them.
 The second column is only filled in where the English is ambiguous on its own
 If one tripped you up and the column is empty, that is worth telling us, and
 the answer goes into `src/i18n/context.jsonc` where the next translator of the
@@ -127,6 +127,7 @@ you are actually typing into, which is easier than reading it here.
 | `Playlist exported` |  |
 | `Plays` | How many times the song has been played |
 | `Podcast smart lists` |  |
+| `Quality` | Audio quality of a shared link: the original file or a selected bitrate and codec |
 | `Rate` | Verb: give it stars. Used for a song and for an artist. Not "bitrate" |
 | `Rating` | The stars given to the song. Not a bitrate, not a review |
 | `Recents` | Library section and its sort order: recently opened items |
@@ -1858,7 +1859,6 @@ you are actually typing into, which is easier than reading it here.
 | `Not used` | Replaces the codec's value when that network's quality is `Original`. Nothing is transcoded then, so the codec setting has nothing to do and the row is greyed out |
 | `Offline artwork` |  |
 | `Offline library` | In the storage bar: the room the offline copy of the library takes. The same thing the line under it calls `Library metadata copy`, so the two should agree |
-| `Original` | Quality option: the file exactly as it is on the server, nothing transcoded. It also appears in quotes inside two descriptions on those screens, so use the same wording in all three |
 | `Other` | Two places, and the same word does for both: in that storage bar, the space used by things other than downloads; and on an artist's page, the last shelf of the discography, holding the records that fit none of the kinds above it |
 | `Pending changes` | A line of the storage breakdown: favourites and edits made offline, waiting to go up to the server |
 | `Playlist covers` | One line of the storage breakdown in Settings › Downloads: how much room the playlist cover images take. It is a size, not a setting |
@@ -2720,7 +2720,6 @@ you are actually typing into, which is easier than reading it here.
 | `On mobile data only` | A value of when a downloaded song is played from the file instead of streamed |
 | `On opening with nothing playing, take the newer queue another player left on the server.` |  |
 | `Only if it is the original file` | One of the values of “Play downloaded songs from the phone” |
-| `Original` | Quality option: the file exactly as it is on the server, nothing transcoded. It also appears in quotes inside two descriptions on those screens, so use the same wording in all three |
 | `Pause and resume fade` |  |
 | `Pick up the queue from other players` | A switch: whether to take the queue another player left on the server when the app is opened with nothing playing |
 | `Play downloaded songs from the phone` |  |
@@ -3250,7 +3249,6 @@ you are actually typing into, which is easier than reading it here.
 | `Could not save local corrections. Existing values were kept.` |  |
 | `Local metadata saved` |  |
 | `Local song corrections` |  |
-| `Original` | Quality option: the file exactly as it is on the server, nothing transcoded. It also appears in quotes inside two descriptions on those screens, so use the same wording in all three |
 | `Original metadata restored` |  |
 | `Preview` |  |
 | `Restore original metadata` |  |
@@ -3473,6 +3471,7 @@ you are actually typing into, which is easier than reading it here.
 | `Open website` |  |
 | `OpenList music plays on this device.` |  |
 | `Organize & explore` |  |
+| `Original` | Quality option: the file exactly as it is on the server, nothing transcoded. It also appears in quotes inside two descriptions on those screens, so use the same wording in all three |
 | `Output device` |  |
 | `Password` | The password field, on the login screen and wherever the server asks again |
 | `Password sign-in is unavailable for this profile.` |  |

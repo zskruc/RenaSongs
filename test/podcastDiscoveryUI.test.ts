@@ -91,6 +91,7 @@ function harness(offline = false) {
     '@/components/EmptyState': { EmptyState: 'EmptyState' }, '@/components/glass': { GlassPressable: 'Button' },
     '@/components/Icon': { __esModule: true, default: 'Icon' }, '@/components/Message': { Message: 'Message' },
     '@/components/PodcastMenuSheet': { openPodcastMenu: (value: any) => menus.push(value), openPodcastEpisodeMenu() {} },
+    '@/hooks/useScrollTopOnReselect': { useScrollTopOnReselect() {} },
     '@/hooks/useLiquidDock': { useLiquidDockScrollHandler: () => undefined },
     '@/hooks/useScreenBottomPadding': { useScreenBottomPadding: () => 150 }, '@/hooks/useScreenSize': { useListPadding: () => 20 },
     '@/hooks/usePodcastEpisodeSort': { usePodcastEpisodeSort: (episodes: any[]) => ({ episodes, order: preferredOrder, openSort() {}, sortSheet: null }) },

@@ -1,8 +1,9 @@
 /** Recent searches, kept per profile, for the Search screen. */
 import { create } from 'zustand';
 
+import type { SubsonicAuth } from '@/api/subsonic';
 import { primaryUrl } from '@/lib/serverUrls';
-import { getItem, setItem } from '@/lib/storage';
+import { deleteItem, getItem, setItem } from '@/lib/storage';
 import { useAuthStore } from './auth';
 import { useSettings } from './settings';
 
@@ -42,6 +43,10 @@ function safe(s: string): string {
   return s.replace(/[^A-Za-z0-9._-]/g, '_');
 }
 
+function accountKey(auth: SubsonicAuth): string {
+  return `resonus.recentSearches.server.${safe(primaryUrl(auth))}.${safe(auth.username)}`;
+}
+
 /**
  * One history per PROFILE, not per mode. A server account that goes offline is
  * the same account with the same history; keying it by mode meant the list in
@@ -51,7 +56,7 @@ function safe(s: string): string {
  */
 function storageKey(): string {
   const { auth, offline } = useAuthStore.getState();
-  if (auth) return `resonus.recentSearches.server.${safe(primaryUrl(auth))}.${safe(auth.username)}`;
+  if (auth) return accountKey(auth);
   if (offline) return 'resonus.recentSearches.offline';
   return 'resonus.recentSearches';
 }
@@ -74,6 +79,17 @@ export function ownsRecentSearches(owner: string | null): boolean {
 
 function persist(owner: string, items: RecentItem[]) {
   pendingWrite = pendingWrite.then(() => setItem(owner, JSON.stringify(items))).catch(() => {});
+}
+
+export async function clearRecentSearchesProfile(auth: SubsonicAuth): Promise<void> {
+  const key = accountKey(auth);
+  if (useRecentSearches.getState().owner === key) {
+    readGeneration++;
+    useRecentSearches.setState({ items: [], owner: null });
+  }
+  // Remove it after any native SecureStore write already queued for this key.
+  pendingWrite = pendingWrite.then(() => deleteItem(key));
+  await pendingWrite;
 }
 
 function isRecentItem(x: unknown): x is RecentItem {

@@ -213,7 +213,7 @@ function apiHarness() {
   const owner = { username: 'one', serverUrl: 'https://one.test' };
   const useAuthStore = createStore(() => ({ auth: owner, offline: false }));
   const profileScopeId = () => useAuthStore.getState().auth.username;
-  let xml = '', bodyWait: Promise<void> | undefined, status = 200;
+  let xml = '', bodyWait: Promise<void> | undefined, status = 200, etag = 'test-etag';
   const requests: { url: string; headers: Record<string, string>; signal: AbortSignal }[] = [];
   const downloaded: { channel: any; episodes: any[]; automatic: boolean }[] = [];
   const invalidations: string[] = [];
@@ -221,7 +221,7 @@ function apiHarness() {
     '@/lib/httpCooldown': { readDiscoveryEndpoint: createEndpointReader() },
     'expo/fetch': { fetch: async (url: string, options: any) => {
       requests.push({ url, ...options });
-      return { status, ok: status >= 200 && status < 300, headers: { get: (name: string) => name === 'etag' ? 'test-etag' : null },
+      return { status, ok: status >= 200 && status < 300, headers: { get: (name: string) => name === 'etag' ? etag : null },
         text: async () => { if (bodyWait) await bodyWait; return xml; } };
     } },
     './netGate': { assertCanRequest() {}, isManualOffline: () => false, OfflineError: class extends Error {} },
@@ -241,7 +241,8 @@ function apiHarness() {
   const Api = compile('../src/api/podcasts.ts', imports);
   const feed = (ids: string[]) => `<rss><channel><title>Example show</title>${ids.map((id, i) => `<item><guid>${id}</guid><title>${id}</title><pubDate>${new Date(2026, 0, 20 - i).toUTCString()}</pubDate><enclosure url="https://audio.test/${id}.mp3" type="audio/mpeg"/></item>`).join('')}</channel></rss>`;
   return { ...h, Api, downloaded, useAuthStore, requests, setFeed: (ids: string[]) => { xml = feed(ids); },
-    setXml: (value: string) => { xml = value; }, setStatus: (value: number) => { status = value; }, waitBody: (value?: Promise<void>) => { bodyWait = value; } };
+    setXml: (value: string) => { xml = value; }, setStatus: (value: number) => { status = value; },
+    setEtag: (value: string) => { etag = value; }, waitBody: (value?: Promise<void>) => { bodyWait = value; } };
 }
 
 test('full metadata becomes usable before artwork settles, while background art keeps its own account owner', async () => {
@@ -336,6 +337,37 @@ test('conditional304 preserves episodes and clears a previous feed error without
   assert.equal((await h.Api.listAllEpisodes(ch.id)).length, 1);
   assert.equal(h.requests[1].headers['if-none-match'], 'test-etag');
   assert.equal(h.downloaded.length, 0);
+});
+
+test('a temporary empty RSS keeps published episodes, cover, validators and saved audio', async () => {
+  const h = apiHarness(), profile = hash('one'), url = 'https://feed.test/rss';
+  h.setFeed(['saved', 'ordinary']);
+  const show = await h.Api.refreshChannel(url);
+  const initial = await h.Db.listAllEpisodes(profile, show.id);
+  await h.Db.saveDownload(profile, initial[0], 'file:///saved.mp3', 80);
+  await h.Db.saveChannel(profile, { ...show, artFile: 'file:///cover.jpg' });
+  h.setEtag('temporary-empty');
+  h.setFeed([]);
+  await assert.rejects(h.Api.refreshChannel(url), (error: any) => error.code === 'notFeed');
+  const kept = await h.Db.getChannel(profile, show.id);
+  assert.equal(kept.error, 'notFeed');
+  assert.equal(kept.etag, 'test-etag');
+  assert.equal(kept.artFile, 'file:///cover.jpg');
+  assert.equal(kept.episodeCount, 2);
+  assert.deepEqual(plain(await h.Db.listAllEpisodes(profile, show.id)), plain(initial));
+  assert.equal((await h.Db.listDownloads(profile))[initial[0].id], 'file:///saved.mp3');
+  h.setStatus(304);
+  assert.equal((await h.Api.refreshChannel(url)).error, undefined);
+  assert.equal(h.requests.at(-1)?.headers['if-none-match'], 'test-etag');
+});
+
+test('a newly opened RSS can legitimately have an empty catalog', async () => {
+  const h = apiHarness();
+  h.setFeed([]);
+  const show = await h.Api.refreshChannel('https://feed.test/empty');
+  assert.equal(show.episodeCount, 0);
+  assert.equal(show.syncComplete, true);
+  assert.equal(show.error, undefined);
 });
 
 test('same-account simultaneous feed refreshes share one request and release their ticket afterwards', async () => {

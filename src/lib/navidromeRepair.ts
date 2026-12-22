@@ -19,14 +19,14 @@
  *   independently idempotent, so a repair that dies halfway is retried rather
  *   than rolled back, and the second run finishes what the first started.
  */
-import { getSong, type SubsonicAuth } from '@/api/subsonic';
-import { remapCatalogIds, someSongIds } from '@/lib/downloadsDb';
+import { getSongByExactId, type SubsonicAuth } from '@/api/subsonic';
+import { allSongs, CatalogCollisionError, remapCatalogIds, someSongIds } from '@/lib/downloadsDb';
 import { remapMirrorIds } from '@/lib/mirrorDb';
 import { canonicalId } from '@/lib/navidromeIds';
 import { probeCandidates, probeMigration, type Verdict } from '@/lib/navidromeMigration';
-import { getItem, setItem } from '@/lib/storage';
+import { deleteItem, getItem, setItem } from '@/lib/storage';
 import { pathsFor as mirrorPathsFor } from '@/store/libraryMirror';
-import { serverDir } from '@/store/downloads';
+import { serverDir, useDownloads } from '@/store/downloads';
 import { useAuthStore } from '@/store/auth';
 import { useAutoDownloads } from '@/store/autoDownloads';
 import { useOfflineQueue } from '@/store/offlineQueue';
@@ -37,7 +37,8 @@ import { hashKey } from '@/lib/localLibrary';
 import { primaryUrl } from '@/lib/serverUrls';
 
 /** What a profile has been found to be, once it has been looked at. */
-type Mark = 'repaired' | 'not-migrated';
+type Mark = 'repaired' | 'not-migrated' | 'partial';
+const PROBE_REVISION = '2';
 
 function markKey(auth: SubsonicAuth): string {
   return `resonus.idRepair.${hashKey(`${primaryUrl(auth)}|${auth.username}`)}`;
@@ -45,6 +46,10 @@ function markKey(auth: SubsonicAuth): string {
 
 function versionKey(auth: SubsonicAuth): string {
   return `${markKey(auth)}.version`;
+}
+
+function probeKey(auth: SubsonicAuth): string {
+  return `${markKey(auth)}.probe`;
 }
 
 /**
@@ -72,13 +77,20 @@ function versionKey(auth: SubsonicAuth): string {
 export async function noteServerVersion(auth: SubsonicAuth, version: string): Promise<void> {
   if (!version) return;
   const key = versionKey(auth);
+  if (clearing.has(markKey(auth))) return;
   // Second line of defence for the same reason `ping` has the first: this
   // reads SecureStore, and it is reached from the path that decides whether
   // the app is online.
   if (versionInMemory.get(key) === version) return;
   const seen = versionInMemory.get(key) ?? (await getItem(key));
+  if (clearing.has(markKey(auth))) return;
   versionInMemory.set(key, version);
-  if (seen !== version) await setItem(key, version).catch(() => {});
+  if (seen !== version) {
+    const write = (versionWrites.get(key) ?? Promise.resolve()).then(() => setItem(key, version)).catch(() => {});
+    versionWrites.set(key, write);
+    await write;
+    if (versionWrites.get(key) === write) versionWrites.delete(key);
+  }
 
   const mark = await repairMark(auth);
   if (mark === 'repaired') return;
@@ -98,7 +110,8 @@ export async function noteServerVersion(auth: SubsonicAuth, version: string): Pr
   // could not conclude anything about, which is the case that wants retrying.
   // A profile with nothing downloaded costs no requests at all, since
   // `candidatesFor` has nothing to ask about.
-  if (mark === null || (seen !== null && seen !== version)) {
+  const revision = await getItem(probeKey(auth)).catch(() => null);
+  if (mark === null || mark === 'partial' || revision !== PROBE_REVISION || (seen !== null && seen !== version)) {
     void repairIfMigrated(auth).catch(() => {});
   }
 }
@@ -121,9 +134,23 @@ export function repairStatus(): string {
 
 /** What each profile last answered with, so the check above costs no disk. */
 const versionInMemory = new Map<string, string>();
+const versionWrites = new Map<string, Promise<void>>();
 
 /** One in-flight look per profile, so several callers share the answer. */
 const running = new Map<string, Promise<Verdict>>();
+const clearing = new Set<string>();
+
+export async function clearNavidromeRepairProfile(auth: SubsonicAuth): Promise<void> {
+  const key = markKey(auth), version = versionKey(auth);
+  clearing.add(key);
+  try {
+    await Promise.allSettled([running.get(key), versionWrites.get(version)]);
+    versionInMemory.delete(version);
+    await Promise.all([deleteItem(key), deleteItem(version), deleteItem(probeKey(auth))]);
+  } finally {
+    clearing.delete(key);
+  }
+}
 
 /**
  * Whether this profile has already been settled.
@@ -164,6 +191,9 @@ async function candidatesFor(auth: SubsonicAuth): Promise<string[]> {
  */
 export async function repairIfMigrated(auth: SubsonicAuth): Promise<Verdict> {
   const key = markKey(auth);
+  const active = () => !clearing.has(key) && useAuthStore.getState().auth === auth && !useAuthStore.getState().offline;
+  const catalogReady = () => active() && Object.keys(useDownloads.getState().active).length === 0;
+  if (!active()) return 'inconclusive';
   const already = running.get(key);
   if (already) return already;
 
@@ -183,7 +213,8 @@ export async function repairIfMigrated(auth: SubsonicAuth): Promise<Verdict> {
 
     const { verdict } = await probeMigration(candidates, async (id) => {
       try {
-        return (await getSong(auth, id)) !== null;
+        if (!active()) return undefined;
+        return (await getSongByExactId(auth, id)) !== null;
       } catch {
         // Could not ask. Not a "no": see the probe's own note on why that
         // distinction is the whole safety of this.
@@ -191,9 +222,10 @@ export async function repairIfMigrated(auth: SubsonicAuth): Promise<Verdict> {
       }
     });
 
+    if (!active()) return 'inconclusive';
     if (verdict === 'not-migrated') {
       outcome = 'server has not migrated';
-      await setItem(key, 'not-migrated').catch(() => {});
+      await Promise.all([setItem(key, 'not-migrated'), setItem(probeKey(auth), PROBE_REVISION)]).catch(() => {});
       return verdict;
     }
     if (verdict !== 'migrated') {
@@ -204,8 +236,25 @@ export async function repairIfMigrated(auth: SubsonicAuth): Promise<Verdict> {
     // Proof in hand. The catalog first: it is the only one of the three
     // holding something that cannot simply be asked for again.
     let done: { songs: number; albums: number };
+    let mapId = canonicalId;
+    let conflicts = 0;
+    const dir = serverDir(auth);
     try {
-      done = await remapCatalogIds(serverDir(auth), canonicalId);
+      try {
+        done = await remapCatalogIds(dir, mapId, catalogReady);
+      } catch (e) {
+        if (!(e instanceof CatalogCollisionError)) throw e;
+        // Retain both copies and leave their album group alone. Other albums
+        // can still be migrated without deleting or relinking either file.
+        const held = new Set(e.pairs.map((pair) => pair.from));
+        const songs = await allSongs(dir);
+        for (const song of songs) if (held.has(song.id) && song.albumId) held.add(song.albumId);
+        for (const song of songs) if (song.albumId && held.has(song.albumId)) held.add(song.id);
+        conflicts = e.pairs.length;
+        mapId = (id) => held.has(id) ? id : canonicalId(id);
+        if (!active()) return 'inconclusive';
+        done = await remapCatalogIds(dir, mapId, catalogReady);
+      }
     } catch (e) {
       // Left unmarked on purpose, so the next attempt tries again rather than
       // believing this one worked.
@@ -217,23 +266,26 @@ export async function repairIfMigrated(auth: SubsonicAuth): Promise<Verdict> {
     // reached from a request that outlived a profile switch, and repairing one
     // account's mirror under another's name is the shape of #34.
     const mirror = mirrorPathsFor(auth);
-    await remapMirrorIds(mirror.dir, mirror.profile, canonicalId).catch(() => {});
-
-    useOfflineQueue.getState().remapIds(canonicalId);
+    await remapMirrorIds(mirror.dir, mirror.profile, mapId).catch(() => {});
     // Cheaper to refill than to remap.
     await clearSongCacheFor(auth).catch(() => {});
 
     // The three that are only visible, after the three that hold data. Each is
     // in memory as well as on disk and each belongs to whichever profile is
     // loaded, so they are only right to touch when that is this one.
-    if (useAuthStore.getState().auth === auth) {
-      remapQueueIds(canonicalId);
-      usePins.getState().remapIds(canonicalId);
-      useAutoDownloads.getState().remapIds(canonicalId);
+    if (active()) {
+      useOfflineQueue.getState().remapIds(mapId);
+      remapQueueIds(mapId);
+      usePins.getState().remapIds(mapId);
+      useAutoDownloads.getState().remapIds(mapId);
+      await useDownloads.getState().hydrate().catch(() => {});
     }
 
-    outcome = `repaired: ${done.songs} songs, ${done.albums} albums`;
-    await setItem(key, 'repaired').catch(() => {});
+    outcome = `repaired: ${done.songs} songs, ${done.albums} albums`
+      + (conflicts ? `; ${conflicts} conflicting records retained` : '');
+    if (!clearing.has(key)) {
+      await Promise.all([setItem(key, conflicts ? 'partial' : 'repaired'), setItem(probeKey(auth), PROBE_REVISION)]).catch(() => {});
+    }
     return verdict;
   })().finally(() => running.delete(key));
 

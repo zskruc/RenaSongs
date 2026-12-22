@@ -4,6 +4,7 @@ import { GlassBackdrop, GlassPressable } from '@/components/glass';
 import Icon from '@/components/Icon';
 import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams } from 'expo-router';
+import { useScrollTopOnReselect } from '@/hooks/useScrollTopOnReselect';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Dimensions,
@@ -145,6 +146,7 @@ export function ArtistsBrowser({ embedded, actionRef, searchOpen, downloaded, fa
   // The filter bar sits above the toolbar, outside the scroll: both stay put
   // while the list moves under them, so neither can live inside it.
   const listRef = useRef<GHFlatList<Artist>>(null);
+  useScrollTopOnReselect(embedded ? 'explore' : undefined, listRef);
   const [searching, setSearching] = useState(false);
 
   function clearSearch() {

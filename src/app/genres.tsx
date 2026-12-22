@@ -6,12 +6,14 @@
 import { GlassBackdrop, GlassPressable } from '@/components/glass';
 import Icon from '@/components/Icon';
 import { useQuery } from '@tanstack/react-query';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import {
+  FlatList,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { useScrollTopOnReselect } from '@/hooks/useScrollTopOnReselect';
 import Animated from 'react-native-reanimated';
 
 import { type Genre } from '@/api/backend';
@@ -53,6 +55,8 @@ export default function GenresScreen() {
 }
 
 export function GenresBrowser({ embedded, searchOpen }: BrowserProps) {
+  const listRef = useRef<FlatList<Genre>>(null);
+  useScrollTopOnReselect(embedded ? 'explore' : undefined, listRef);
   const appleMusic = useAppleMusicStyle();
   const dockScroll = useLiquidDockScrollHandler();
   // Repaints on a change of appearance or accent: a stack keeps this screen
@@ -132,6 +136,7 @@ export function GenresBrowser({ embedded, searchOpen }: BrowserProps) {
         <Message text={t("Couldn't load genres.")} onRetry={() => refetch()} />
       ) : (
         <Animated.FlatList
+          ref={listRef}
       onScroll={dockScroll}
       scrollEventThrottle={16}
         {...listPerf}

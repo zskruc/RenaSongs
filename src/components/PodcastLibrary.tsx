@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'expo-router';
-import { ActivityIndicator, Pressable, RefreshControl, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { memo, useMemo, useState } from 'react';
+import { memo, useMemo, useRef, useState } from 'react';
 import { listAddedChannels, podcastCover, queueEpisode } from '@/api/podcasts';
 import { isManualOffline } from '@/api/netGate';
 import { useFavoritePodcasts, type FavoritePodcastItem } from '@/hooks/useFavoritePodcasts';
@@ -10,6 +10,7 @@ import { useLibraryPullRefresh } from '@/hooks/useLibraryPullRefresh';
 import { useLiquidDockScrollHandler } from '@/hooks/useLiquidDock';
 import { useScreenBottomPadding } from '@/hooks/useScreenBottomPadding';
 import { useListPadding } from '@/hooks/useScreenSize';
+import { useScrollTopOnReselect } from '@/hooks/useScrollTopOnReselect';
 import { useT } from '@/i18n';
 import { matches, sortItems } from '@/lib/librarySort';
 import { listPerf } from '@/lib/listPerf';
@@ -53,7 +54,11 @@ const FavoritePodcastRow = memo(function FavoritePodcastRow({ item, profile, off
   return episode ? row : <Link href={item.href} asChild>{row}</Link>;
 });
 
-export function PodcastLibrary({ query = '', favoritesOnly = true }: { query?: string; favoritesOnly?: boolean }) {
+export function PodcastLibrary({ query = '', favoritesOnly = true, inLibraryTab }: {
+  query?: string; favoritesOnly?: boolean; inLibraryTab?: boolean;
+}) {
+  const listRef = useRef<FlatList<FavoritePodcastItem>>(null);
+  useScrollTopOnReselect(inLibraryTab ? 'library' : undefined, listRef);
   useTheme(); const t = useT(), scroll = useLiquidDockScrollHandler(), bottom = useScreenBottomPadding();
   const padding = useListPadding(spacing.lg), sort = useSettings((state) => state.librarySort);
   const profile = useAuthStore(() => profileScopeId());
@@ -88,7 +93,7 @@ export function PodcastLibrary({ query = '', favoritesOnly = true }: { query?: s
   const rows = useMemo(() => sortItems(items.filter((item) => matches(query, item.name, item.by)
     && !(hidden && offline && item.episode && !files[item.id])), sort, (item) => item.name,
   (item) => sort === 'recent' ? item.recent : item.added), [items, query, sort, hidden, offline, files]);
-  return <Animated.FlatList {...listPerf} data={rows} keyExtractor={(item) => `${item.kind}:${item.id}`}
+  return <Animated.FlatList ref={listRef} {...listPerf} data={rows} keyExtractor={(item) => `${item.kind}:${item.id}`}
     contentContainerStyle={{ paddingHorizontal: padding, paddingBottom: bottom, gap: spacing.md }}
     onScroll={scroll} scrollEventThrottle={16} keyboardShouldPersistTaps="handled"
     ListHeaderComponent={<DownloadedFavoritesFilter enabled={onlyDownloaded}

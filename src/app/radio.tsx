@@ -12,17 +12,19 @@ import { isManualOffline } from '@/api/netGate';
 import { publicStreamUrl } from '@/lib/discoveryPreferences';
 import { captureLyricOwner } from '@/lib/lyricOwner';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
   Pressable,
   RefreshControl,
   ScrollView,
+  FlatList,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { useScrollTopOnReselect } from '@/hooks/useScrollTopOnReselect';
 import Animated from 'react-native-reanimated';
 
 import {
@@ -71,6 +73,8 @@ export function RadioBrowser(props: BrowserProps) {
   return <RadioBrowserContent key={profileScopeId()} {...props} />;
 }
 function RadioBrowserContent({ embedded, actionRef, searchOpen }: BrowserProps) {
+  const listRef = useRef<FlatList<RadioStation>>(null);
+  useScrollTopOnReselect(embedded ? 'explore' : undefined, listRef);
   const appleMusic = useAppleMusicStyle();
   const dockScroll = useLiquidDockScrollHandler();
   // Repaints on a change of appearance or accent: a stack keeps this screen
@@ -262,6 +266,7 @@ function RadioBrowserContent({ embedded, actionRef, searchOpen }: BrowserProps) 
         <Message text={t("Couldn't load radio stations.")} onRetry={() => refetch()} />
       ) : (
         <Animated.FlatList
+          ref={listRef}
       onScroll={dockScroll}
       scrollEventThrottle={16}
           {...listPerf}

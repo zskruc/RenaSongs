@@ -56,6 +56,22 @@ test('captured-key background writes, stale Undo and deletion cannot cross a pro
   assert.equal(h.disk.has(h.key('A')), false); assert.ok(h.disk.has(h.key('B')));
 });
 
+test('playing after a transient read failure recovers saved music without losing plays made while unread', async () => {
+  const h = history(), store = h.mod.usePlayHistory;
+  h.disk.set(h.key('A'), JSON.stringify([{ song: { id: 'protected', title: 'Protected' }, playedAt: 1 }]));
+  h.failRead(true);
+  await store.getState().hydrate();
+  store.getState().record({ id: 'buffered', title: 'Buffered' });
+  await turn();
+  assert.equal(h.writes.length, 0);
+  h.failRead(false);
+  store.getState().record({ id: 'retried', title: 'Retried' });
+  await turn();
+  await h.mod.flushPlayHistory();
+  assert.deepEqual(new Set(JSON.parse(h.disk.get(h.key('A'))!).map((row: any) => row.song.id)),
+    new Set(['protected', 'buffered', 'retried']));
+});
+
 test('production local-count repository uses MAX on repeated imports, surfaces failed reads and fences deletes', async () => {
   const disk = new Map<string, string>([['resonus.localPlayCounts.A', '{"old":7,"same":5}']]); let current: Record<string, number> = {}, fail = false;
   const counts = createProfilePlayCounts({ currentProfile: () => 'A', delay: 60000, read: async (key) => { if (fail) throw new Error('Locked'); return disk.get(key) ?? null; },

@@ -94,6 +94,7 @@ function harness() {
     '@/hooks/useLyrics': { useLyrics: () => ({}) },
     '@/hooks/useMenuPresentationActive': { useMenuPresentationActive: () => menuActive },
     '@/components/PlainLyrics': { PlainLyrics: 'PlainLyrics' },
+    '@/components/SkipPeek': { useSkipPeek: () => ({ show() {}, hide() {}, content: null }) },
     '@/i18n': { useT: () => (text: string) => text },
     '@/lib/amllPlayerLayout': layoutRules,
     '@/lib/amllLyricPlayback': { seekAndPlayAmllLyricLine() {} },

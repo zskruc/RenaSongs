@@ -3,6 +3,7 @@
  * The playback, lyrics, queue and output actions remain Resonus's own.
  */
 import { useIsFocused } from 'expo-router';
+import { useSkipPeek } from '@/components/SkipPeek';
 import { NavigationBar } from 'expo-navigation-bar';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -176,6 +177,7 @@ export function AmllPlayerScreen() {
     pushOnce(songAlbumHref(song.albumId, song.id));
   }, [metadataBinding, interactive, liveStream, song]);
   const controlsActive = interactive && (!showLyrics || horizontal);
+  const skipPeek = useSkipPeek(controlsActive, song?.id);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => setForeground(state === 'active'));
@@ -381,6 +383,7 @@ export function AmllPlayerScreen() {
                   <AmllPlayerControls width={layout.leftWidth} viewportWidth={window.width} viewportHeight={layout.referenceHeight}
                     horizontal={horizontal} fontScale={window.fontScale} playing={playing} buffering={buffering}
                     onPrevious={previous} onToggle={toggle} onNext={next} onLongPressPlay={stop}
+                    onLongPressSkip={skipPeek.show} onReleaseSkip={skipPeek.hide} skipPreview={skipPeek.content}
                     showLyrics={showLyrics} onLyrics={switchLyrics} onOutput={() => setOutputOpen(true)}
                     onQueue={() => pushOnce('/queue')} outputLabel={remoteName ? `${t('Devices')}: ${remoteName}` : t('Devices')}
                     active={controlsActive}

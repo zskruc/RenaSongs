@@ -7,7 +7,7 @@ import ts from 'typescript';
 
 const source = readFileSync(new URL('../src/store/player.ts', import.meta.url), 'utf8');
 const ast = ts.createSourceFile('player.ts', source, ts.ScriptTarget.Latest, true);
-const functions = new Set(['safeKey', 'queueStorageKey', 'queueRequestOwner', 'ownsQueueRequest', 'savedSpeed', 'isRepeatMode',
+const functions = new Set(['safeKey', 'serverQueueKey', 'queueStorageKey', 'queueRequestOwner', 'ownsQueueRequest', 'savedSpeed', 'isRepeatMode',
   'queueSnapshotMatches', 'commitQueuePayload', 'savePositionCheckpoint', 'saveQueueLocal', 'clearQueueLocal',
   'isOpenListTrack', 'currentSong', 'reloadCurrent']);
 const variables = new Set(['queueDirty', 'queueContentVersion', 'queueSaveContext', 'queueWriteTails', 'lastPositionCheckpointAt',

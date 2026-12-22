@@ -142,6 +142,12 @@ export function nextPlayable(
   return null;
 }
 
+/** Previous stays in the current list and never wraps. */
+export function previousPlayable(index: number, ok: (index: number) => boolean): number | null {
+  for (let i = index - 1; i >= 0; i--) if (ok(i)) return i;
+  return null;
+}
+
 /** The current song goes first, or with `keepHead` (UPnP, whose indices must
  *  not move) only what is coming is dealt. */
 export function shuffleOn(

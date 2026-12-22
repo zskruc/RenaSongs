@@ -267,35 +267,39 @@ export default function RootLayout() {
     initAppLocale();
   }, []);
 
+  useEffect(() => { void hydrate(); }, [hydrate]);
+
   /**
    * And this much again whenever the profile changes, because it is the
    * profile's: its downloads, its mirror, its libraries, its server.
    */
   useEffect(() => {
+    if (hydrating) return;
+    let active = true;
+    const ownsProfile = () => active && profileScopeId() === currentProfile;
     // Everything below is the profile's, and read under its own key: the
     // settings, what you searched, what you played, what you pinned. Read
     // before the session is restored they come back as factory defaults, which
     // is what happened when they were moved up to the effect above.
-    const authReady = hydrate();
-    void authReady.then(() => {
-      useSettings.getState().hydrate();
-      useRecentSearches.getState().hydrate();
-      usePlayCounts.getState().hydrate();
-      usePlayHistory.getState().hydrate();
-      useSortPrefs.getState().hydrate();
-      void useLastPlayed.getState().hydrate();
-      void usePins.getState().hydrate();
-      void useAutoDownloads.getState().hydrate();
-    });
+    void useSettings.getState().hydrate();
+    void useRecentSearches.getState().hydrate();
+    void usePlayCounts.getState().hydrate();
+    void usePlayHistory.getState().hydrate();
+    void useSortPrefs.getState().hydrate();
+    void useLastPlayed.getState().hydrate();
+    void usePins.getState().hydrate();
+    void useAutoDownloads.getState().hydrate();
     // Restore the session first so downloads hydrate from the correct account.
     // The song cache first: offline, what the restored queue can play is read
     // from both, and the queue waits on the downloads alone.
-    const downloadsReady = authReady.then(async () => {
+    const downloadsReady = (async () => {
       await useListeningTools.getState().load().catch(() => {});
+      if (!ownsProfile()) return;
       await useSongCache.getState().hydrate();
+      if (!ownsProfile()) return;
       await useDownloads.getState().hydrate();
-      await usePodcastDownloads.getState().hydrate();
-    });
+      if (ownsProfile()) await usePodcastDownloads.getState().hydrate();
+    })();
     // Mirror + outbox for offline. Offline it is the library, so it is opened
     // right away: a query could otherwise resolve before it is readable and
     // stay empty until manually reloaded. Online nothing reads it, only writes
@@ -312,20 +316,22 @@ export default function RootLayout() {
         useLibraryMirror.getState().load(),
         useOfflineQueue.getState().load(),
       ]).then(() => {
-        if (useAuthStore.getState().offline) {
+        if (ownsProfile() && useAuthStore.getState().offline) {
           void queryClient.invalidateQueries({ queryKey: ['playlists'] });
           void queryClient.invalidateQueries({ queryKey: ['starred'] });
         }
       });
     const mirrorReady = useAuthStore.getState().offline
       ? startMirror()
-      : new Promise<void>((resolve) => setTimeout(() => resolve(startMirror()), MIRROR_DELAY_MS));
+      : new Promise<void>((resolve) => setTimeout(() => {
+        resolve(ownsProfile() ? startMirror() : undefined);
+      }, MIRROR_DELAY_MS));
     // Clearing out a mirror grown before there was a rule for what belongs in
     // it. After the downloads, never before: an album whose songs are on disk
     // is worth keeping, and until they're hydrated it doesn't look like it.
     void Promise.all([downloadsReady, mirrorReady]).then(() => {
-      useLibraryMirror.getState().prune(useDownloads.getState());
-    });
+      if (ownsProfile()) useLibraryMirror.getState().prune(useDownloads.getState());
+    }).catch(() => {});
     // The server may be a different one, so where it answers is asked again.
     checkAutoUrlNow();
     // Libraries: hydrates the saved filter and refreshes the server list.
@@ -334,9 +340,10 @@ export default function RootLayout() {
       .hydrate()
       .then(() => {
         const current = useAuthStore.getState().auth;
-        if (current) void useLibraries.getState().load(current);
-      });
-  }, [hydrate, activeProfile]);
+        if (current && ownsProfile()) void useLibraries.getState().load(current);
+      }).catch(() => {});
+    return () => { active = false; };
+  }, [hydrating, currentProfile]);
 
   // On entering a profile (server or local), resumes the saved queue
   // (without playing): first the device copy, then the server copy if not.
@@ -355,6 +362,24 @@ export default function RootLayout() {
   usePodcastStorageMaintenance(maintenanceReady);
   usePodcastAutoRefresh(maintenanceReady);
   useLocalAutoRefresh(maintenanceReady);
+  const navidromeProfile = auth?.serverType === 'navidrome';
+  useEffect(() => {
+    if (!maintenanceReady || !navidromeProfile || offline) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = (state: string) => {
+      clearTimeout(timer);
+      if (state !== 'active') return;
+      timer = setTimeout(() => {
+        const owner = useAuthStore.getState().auth;
+        if (owner?.serverType === 'navidrome' && profileScopeId() === currentProfile && AppState.currentState === 'active') {
+          void import('@/lib/staleDownloads').then(({ fixStaleDownloads }) => fixStaleDownloads(owner)).catch(() => {});
+        }
+      }, 60_000);
+    };
+    schedule(AppState.currentState);
+    const subscription = AppState.addEventListener('change', schedule);
+    return () => { subscription.remove(); clearTimeout(timer); };
+  }, [currentProfile, maintenanceReady, navidromeProfile, offline]);
 
   // Keep screen awake (setting). The native flag only acts with the app in
   // the foreground, so it doesn't waste extra battery in the background.

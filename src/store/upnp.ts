@@ -10,7 +10,6 @@ import { requireOptionalNativeModule } from 'expo-modules-core';
 import { create } from 'zustand';
 
 import { coverArtUrl as serverCoverArtUrl, streamUrl, type Song } from '@/api/backend';
-import { COVER } from '@/api/data';
 import { transcodeTarget } from '@/lib/audioQuality';
 import { localFileUrl, publishLocalFiles, stopLocalHttp } from '@/lib/localHttp';
 import { localCoverUrl } from '@/lib/localLibrary';
@@ -385,28 +384,26 @@ function firstNonBlank(...values: (string | undefined | null)[]): string | undef
   return values.find((value) => value?.trim())?.trim();
 }
 
-function buildUpnpTrackInfo(song: Song) {
+function artworkSource(song: Song): string | undefined {
+  const cover = song.albumId ?? song.coverArt;
+  if (servedByPhone(song)) return localCoverUrl(cover);
   const auth = useAuthStore.getState().auth;
+  return auth ? serverCoverArtUrl(auth, cover, 160) : undefined;
+}
+
+function buildUpnpTrackInfo(song: Song) {
   const listedArtists = firstNonBlank(song.artists?.map((a) => a.name).filter(Boolean).join(', '));
   const listedAlbumArtists = firstNonBlank(song.albumArtists?.map((a) => a.name).filter(Boolean).join(', '));
-  // The picture comes from wherever the song does, and by the same test: a
-  // cover on the server is no use to a renderer being handed a file off this
-  // phone, which is what a download casts as with the server out of reach.
-  // The phone's own copy goes out through the same door as the audio, and
-  // `localFilesOf` opens it under exactly this condition — the two have to
-  // agree or the URL points at something nobody published.
-  const cover = song.albumId ?? song.coverArt;
-  const artworkUrl = servedByPhone(song)
-    ? localFileUrl(localCoverUrl(cover))
-    : auth
-      ? serverCoverArtUrl(auth, cover, COVER.card)
-      : undefined;
+  const source = artworkSource(song);
+  const thumbnail = localFileUrl(source);
+  const artworkUrl = thumbnail ?? (source?.startsWith('http') ? source : undefined);
   return {
     title: song.title,
     artist: firstNonBlank(song.artist, listedArtists, listedAlbumArtists),
     albumArtist: listedAlbumArtists,
     album: firstNonBlank(song.album),
     artworkUrl,
+    artworkProfile: thumbnail ? 'JPEG_TN' : undefined,
     durationSec: song.duration ?? 0,
   };
 }
@@ -464,31 +461,18 @@ function buildUpnpTrackUrl(song: Song): string | undefined {
   return serverStreamUrl(song) ?? localFileUrl(song.localUri);
 }
 
-/** The image mime of a cover this phone wrote, which it named for its format. */
-function coverMime(uri: string): string {
-  return uri.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
-}
-
-/**
- * The files these songs would need served from the phone: the ones no server
- * can be asked for, and the covers that go with them.
- *
- * Nothing else is published. A renderer can only ask for what is in here, so
- * this is also the whole of what the network can reach.
- */
-function localFilesOf(songs: Song[]): { uri: string; mime: string }[] {
-  const files: { uri: string; mime: string }[] = [];
+/** Publish per-session audio files and thumbnail sources under opaque keys. */
+function localFilesOf(songs: Song[]): { uri: string; mime: string; thumbnail?: boolean }[] {
+  const files: { uri: string; mime: string; thumbnail?: boolean }[] = [];
   const seen = new Set<string>();
-  const add = (uri: string | undefined, mime: string) => {
+  const add = (uri: string | undefined, mime: string, thumbnail?: boolean) => {
     if (!uri || seen.has(uri)) return;
     seen.add(uri);
-    files.push({ uri, mime });
+    files.push({ uri, mime, thumbnail });
   };
   for (const song of songs) {
-    if (!servedByPhone(song)) continue;
-    add(song.localUri, castMime(song));
-    const cover = localCoverUrl(song.albumId ?? song.coverArt);
-    if (cover) add(cover, coverMime(cover));
+    if (servedByPhone(song)) add(song.localUri, castMime(song));
+    add(artworkSource(song), 'image/jpeg', true);
   }
   return files;
 }

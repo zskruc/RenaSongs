@@ -74,10 +74,12 @@ import { localHttpAvailable } from '@/lib/localHttp';
 import { pushOnce } from '@/lib/pushOnce';
 import { getItem, setItem } from '@/lib/storage';
 import { useArtistPicker } from '@/store/artistPicker';
+import { useSkipPeek } from '@/components/SkipPeek';
 import { useAuthStore } from '@/store/auth';
 import { useJukebox } from '@/store/jukebox';
 import { usePodcastPreferences } from '@/store/podcastPreferences';
 import {
+  adjacentSkipIndex,
   currentSong,
   mixSeedOf,
   playingQueued,
@@ -686,21 +688,18 @@ function ResonusPlayerScreen() {
   // especially bad with autoplay on: from the first track it jumped to the last
   // (a freshly autoplay-added one), stranding the user far from the start (#35).
   const jumpTo = usePlayerStore((s) => s.jumpTo);
-  const index = usePlayerStore((s) => s.index);
-  const queueLen = usePlayerStore((s) => s.queue.length);
-  const canPrev = queueLen > 1 && index > 0;
-  const canNext = queueLen > 1 && (index < queueLen - 1 || repeat === 'all');
+  // Re-evaluate the eligible neighbors as soon as connectivity changes.
+  useAuthStore((s) => s.offline);
   // Neighbors in the queue, so the carousel can show them when dragging. Absent
   // at the edges (no wrap), so there's nothing to drag toward past the ends.
   // Stable references: only re-renders if the song changes.
-  const prevSong = usePlayerStore((s) =>
-    s.queue.length > 1 && s.index > 0 ? s.queue[s.index - 1] : undefined,
-  );
+  const prevSong = usePlayerStore((s) => s.queue[adjacentSkipIndex(s, 'previous') ?? -1]);
   const nextSong = usePlayerStore((s) => {
-    if (s.queue.length <= 1) return undefined;
-    if (s.index < s.queue.length - 1) return s.queue[s.index + 1];
-    return s.repeat === 'all' ? s.queue[0] : undefined;
+    return s.queue[adjacentSkipIndex(s, 'next') ?? -1];
   });
+  const canPrev = !!prevSong;
+  const canNext = !!nextSong;
+  const skipPeek = useSkipPeek(useIsFocused(), song?.id);
   const prevCover = coverOf(prevSong);
   const nextCover = coverOf(nextSong);
   /**
@@ -740,18 +739,8 @@ function ResonusPlayerScreen() {
    * travel is given back instead.
    */
   const commitSwipe = (advance: 1 | -1) => {
-    const { queue, index: i, repeat: r } = usePlayerStore.getState();
-    const to =
-      advance === 1
-        ? i < queue.length - 1
-          ? i + 1
-          : r === 'all' && queue.length > 1
-            ? 0
-            : -1
-        : i > 0
-          ? i - 1
-          : -1;
-    if (to < 0) {
+    const to = adjacentSkipIndex(usePlayerStore.getState(), advance === 1 ? 'next' : 'previous');
+    if (to === null) {
       spinsSV.value -= advance;
       offset.value = withSpring(-spinsSV.value * screenW, { damping: 20, stiffness: 200 });
       return;
@@ -1448,6 +1437,7 @@ function ResonusPlayerScreen() {
           <SeekBar duration={duration} style={styles.progress} tint={trackTint} />
 
           <View style={styles.controls}>
+            {skipPeek.content}
             <GlassPressable
               hitSlop={10}
               accessibilityRole="button"
@@ -1465,6 +1455,9 @@ function ResonusPlayerScreen() {
               accessibilityRole="button"
               accessibilityLabel={t('Previous')}
               onPress={previous}
+              delayLongPress={260}
+              onLongPress={() => skipPeek.show('previous')}
+              onPressOut={skipPeek.hide}
             >
               <Icon name="play-skip-back" size={34} color={ink} />
             </GlassPressable>
@@ -1543,6 +1536,9 @@ function ResonusPlayerScreen() {
               accessibilityRole="button"
               accessibilityLabel={t('Next')}
               onPress={next}
+              delayLongPress={260}
+              onLongPress={() => skipPeek.show('next')}
+              onPressOut={skipPeek.hide}
             >
               <Icon name="play-skip-forward" size={34} color={ink} />
             </GlassPressable>

@@ -936,6 +936,17 @@ export async function getSong(auth: SubsonicAuth, id: string): Promise<Song | nu
   }
 }
 
+/** Migration probes require the literal ID, without the normal alias retry. */
+export async function getSongByExactId(auth: SubsonicAuth, id: string): Promise<Song | null> {
+  try {
+    const res = await request<{ song?: Song }>(auth, 'getSong.view', { id }, false, true);
+    return res.song?.id === id ? res.song : null;
+  } catch (e) {
+    if (e instanceof SubsonicRequestError && e.code === ERR_NOT_FOUND) return null;
+    throw e;
+  }
+}
+
 export async function getSongsByGenre(
   auth: SubsonicAuth,
   genre: string,
@@ -2048,6 +2059,33 @@ export const jukeboxSkip = (auth: SubsonicAuth, index: number, offsetSec = 0) =>
 export const jukeboxSetGain = (auth: SubsonicAuth, gain: number) =>
   jukeboxControl(auth, 'setGain', { gain: Math.max(0, Math.min(1, gain)) });
 
+interface UserRoles {
+  jukeboxRole?: boolean;
+  shareRole?: boolean;
+}
+
+/**
+ * `getUser` for the signed-in account, shared. Both role checks below ask for
+ * it, and they ask at the same moment on every start: one request answers
+ * both. Kept a minute, so that a role is never read from a stale answer for
+ * long, and dropped on failure so that the next ask goes to the server again.
+ */
+const userRoles = new WeakMap<SubsonicAuth, { at: number; p: Promise<UserRoles | undefined> }>();
+const USER_ROLES_TTL = 60_000;
+
+function getUserRoles(auth: SubsonicAuth): Promise<UserRoles | undefined> {
+  const hit = userRoles.get(auth);
+  if (hit && Date.now() - hit.at < USER_ROLES_TTL) return hit.p;
+  const p = request<{ user?: UserRoles }>(auth, 'getUser.view', { username: auth.username }).then(
+    (res) => res.user,
+  );
+  userRoles.set(auth, { at: Date.now(), p });
+  p.catch(() => {
+    if (userRoles.get(auth)?.p === p) userRoles.delete(auth);
+  });
+  return p;
+}
+
 /**
  * Does the server allow jukebox mode for this user? Deduced from the
  * `jukeboxRole` returned by `getUser`. Any failure (missing endpoint,
@@ -2055,10 +2093,7 @@ export const jukeboxSetGain = (auth: SubsonicAuth, gain: number) =>
  */
 export async function hasJukeboxRole(auth: SubsonicAuth): Promise<boolean> {
   try {
-    const res = await request<{ user?: { jukeboxRole?: boolean } }>(auth, 'getUser.view', {
-      username: auth.username,
-    });
-    return res.user?.jukeboxRole === true;
+    return (await getUserRoles(auth))?.jukeboxRole === true;
   } catch {
     return false;
   }
@@ -2093,6 +2128,18 @@ export async function createShare(
   return { id: share.id, url: share.url };
 }
 
+/** The public link of a share made elsewhere (see `createTranscodedShare`). */
+export async function getShareUrl(auth: SubsonicAuth, id: string): Promise<string> {
+  const res = await request<{ shares?: { share?: { id: string; url?: string }[] } }>(
+    auth,
+    'getShares.view',
+    {},
+  );
+  const url = res.shares?.share?.find((s) => s.id === id)?.url;
+  if (!url) throw new SubsonicRequestError('The server did not return a link', false);
+  return url;
+}
+
 /**
  * Can this user create shares? From the `shareRole` of `getUser`, the same way
  * jukebox is detected. Any failure (endpoint missing, sharing disabled on the
@@ -2101,10 +2148,7 @@ export async function createShare(
  */
 export async function hasShareRole(auth: SubsonicAuth): Promise<boolean> {
   try {
-    const res = await request<{ user?: { shareRole?: boolean } }>(auth, 'getUser.view', {
-      username: auth.username,
-    });
-    return res.user?.shareRole === true;
+    return (await getUserRoles(auth))?.shareRole === true;
   } catch (e) {
     // A server that answered and said no is an answer, and `false` is the right
     // one. A connection that never got there is not, and answering `false` for

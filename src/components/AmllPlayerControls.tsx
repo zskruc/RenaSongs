@@ -46,7 +46,7 @@ function Glyph({ name, size, rotate = 0 }: { name: string; size: number; rotate?
     contentFit="contain" transition={0} recyclingKey={name} accessible={false} pointerEvents="none" />;
 }
 
-function MediaButton({ label, size, visualSize = size, active, selected, onPress, onLongPress, children, kind = 'media' }: {
+function MediaButton({ label, size, visualSize = size, active, selected, onPress, onLongPress, onRelease, children, kind = 'media' }: {
   label: string;
   size: number;
   visualSize?: number;
@@ -54,6 +54,7 @@ function MediaButton({ label, size, visualSize = size, active, selected, onPress
   selected?: boolean;
   onPress: () => void;
   onLongPress?: () => void;
+  onRelease?: () => void;
   children: ReactNode;
   kind?: 'media' | 'toggle' | 'menu';
 }) {
@@ -82,6 +83,7 @@ function MediaButton({ label, size, visualSize = size, active, selected, onPress
         onPress();
       }}
       onLongPress={onLongPress ? () => { if (canAct()) onLongPress(); } : undefined}
+      delayLongPress={onRelease ? 260 : undefined}
       onPressIn={() => {
         if (!canAct()) return;
         cancelAnimation(scale);
@@ -90,6 +92,7 @@ function MediaButton({ label, size, visualSize = size, active, selected, onPress
       }}
       onPressOut={() => {
         if (!live.current.mounted) return;
+        onRelease?.();
         if (!canAct()) { scale.set(1); highlight.set(0); return; }
         scale.set(withTiming(1, { ...PRESS_TIMING, duration: 140 }));
         highlight.set(withTiming(canAct() && live.current.hovered ? 2 / 15 : 0,
@@ -166,12 +169,15 @@ export interface AmllPlayerControlsProps extends AmllPlayerBottomActionsProps {
   onToggle: () => void;
   onNext: () => void;
   onLongPressPlay?: () => void;
+  onLongPressSkip?: (action: 'previous' | 'next') => void;
+  onReleaseSkip?: () => void;
+  skipPreview?: ReactNode;
 }
 
 export function AmllPlayerControls(props: AmllPlayerControlsProps) {
   const { width, viewportWidth = width, viewportHeight, horizontal, fontScale = 1, active = true,
     playing, buffering = false, progress, volume,
-    onPrevious, onToggle, onNext, onLongPressPlay } = props;
+    onPrevious, onToggle, onNext, onLongPressPlay, onLongPressSkip, onReleaseSkip, skipPreview } = props;
   const t = useT();
   const layout = amllPlayerControlLayout({ width, viewportWidth, viewportHeight, horizontal, fontScale, showVolume: !!volume });
   const labels: Record<AmllTransportAction, string> = {
@@ -195,12 +201,16 @@ export function AmllPlayerControls(props: AmllPlayerControlsProps) {
           {layout.slots.map(({ action, left, top, size }) => <View key={action}
             style={{ position: 'absolute', left, top }}>
             <MediaButton label={labels[action]} size={size} active={active} onPress={handlers[action]}
-              onLongPress={action === 'toggle' ? onLongPressPlay : undefined}>
+              onLongPress={action === 'toggle' ? onLongPressPlay : () => onLongPressSkip?.(action)}
+              onRelease={action === 'toggle' ? undefined : onReleaseSkip}>
               {glyph(action)}
             </MediaButton>
           </View>)}
         </View>
       </ScrollView>
+      {skipPreview ? <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: layout.transportTop }}>
+        {skipPreview}
+      </View> : null}
       {!horizontal ? <View style={{ position: 'absolute', left: 0, top: layout.auxiliaryTop }}>
         <AmllPlayerBottomActions {...props} active={active} />
       </View> : null}

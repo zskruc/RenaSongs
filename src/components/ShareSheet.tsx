@@ -31,7 +31,7 @@ import { useAccent } from '@/hooks/useAccent';
 import { useBottomSheetAnim } from '@/hooks/useBottomSheetAnim';
 import { useT } from '@/i18n';
 import { canShareDownloads, shareItem } from '@/lib/share';
-import { useSettings, SHARE_EXPIRIES, type ShareExpiry } from '@/store/settings';
+import { useSettings, BITRATE_OPTIONS, SHARE_EXPIRIES, SHARE_FORMATS, type ShareExpiry } from '@/store/settings';
 import { useSharePicker, type ShareTarget } from '@/store/sharePicker';
 import { useToast } from '@/store/toast';
 import { colors, fontSize, spacing, themed } from '@/theme';
@@ -92,6 +92,11 @@ function ShareContent({ target, session }: { target: ShareTarget; session: numbe
   const setLastUsed = useSettings((s) => s.setShareExpiry);
   const downloads = useSettings((s) => s.shareDownloadable);
   const setDownloads = useSettings((s) => s.setShareDownloadable);
+  const bitRate = useSettings((s) => s.shareBitRate);
+  const setBitRate = useSettings((s) => s.setShareBitRate);
+  const format = useSettings((s) => s.shareFormat);
+  const setFormat = useSettings((s) => s.setShareFormat);
+  const [pickingQuality, setPickingQuality] = useState(false);
   // Only Navidrome can be told this, and only through its own API. Elsewhere
   // the row isn't there rather than being there and doing nothing.
   const canDownloads = canShareDownloads();
@@ -159,7 +164,8 @@ function ShareContent({ target, session }: { target: ShareTarget; session: numbe
     if (!isOpenSession() || inFlight.current) return;
     inFlight.current = true;
     setSharing(true);
-    const res = await shareItem(target.id, target.name, expiresAt, canDownloads && downloads);
+    const quality = canDownloads && bitRate > 0 ? { format, maxBitRate: bitRate } : null;
+    const res = await shareItem(target.id, target.name, expiresAt, canDownloads && downloads, quality);
     // The authorized share still completes; only its old card's UI work is
     // discarded if another selection opened while the server/system was busy.
     if (!isOpenSession()) return;
@@ -237,6 +243,32 @@ function ShareContent({ target, session }: { target: ShareTarget; session: numbe
                       thumbColor={colors.knob}
                     />
                   </Pressable>
+                  <Pressable
+                    style={({ pressed }) => [styles.row, pressed && { opacity: 0.6 }]}
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: pickingQuality }}
+                    onPress={() => setPickingQuality((open) => !open)}
+                  >
+                    <Text style={styles.rowText}>{t('Quality')}</Text>
+                    <Text style={styles.qualityValue}>{bitRate ? `${bitRate} kbps · ${FORMAT_LABELS[format]}` : t('Original')}</Text>
+                    <Icon name={pickingQuality ? 'chevron-up' : 'chevron-down'} size={18} color={colors.textSecondary} />
+                  </Pressable>
+                  {pickingQuality ? (
+                    <View style={styles.choices}>
+                      <View style={styles.chips}>
+                        {BITRATE_OPTIONS.map(({ value, label }) => (
+                          <QualityChoice key={value} label={value ? label : t('Original')}
+                            selected={value === bitRate} accent={accent} onPress={() => setBitRate(value)} />
+                        ))}
+                      </View>
+                      {bitRate > 0 ? <View style={styles.chips}>
+                        {SHARE_FORMATS.map((item) => (
+                          <QualityChoice key={item} label={FORMAT_LABELS[item]} selected={item === format}
+                            accent={accent} onPress={() => setFormat(item)} />
+                        ))}
+                      </View> : null}
+                    </View>
+                  ) : null}
                 </>
               ) : null}
             </>
@@ -257,6 +289,18 @@ function ShareContent({ target, session }: { target: ShareTarget; session: numbe
   );
 }
 
+const FORMAT_LABELS = { mp3: 'MP3', opus: 'Opus', aac: 'AAC' };
+
+function QualityChoice({ label, selected, accent, onPress }: {
+  label: string; selected: boolean; accent: string; onPress: () => void;
+}) {
+  return <Pressable onPress={onPress} accessibilityRole="radio" accessibilityState={{ selected }}
+    style={({ pressed }) => [styles.chip, selected && { backgroundColor: accent, borderColor: accent },
+      pressed && { opacity: 0.6 }]}>
+    <Text style={[styles.qualityValue, selected && { color: colors.onAccent }]}>{label}</Text>
+  </Pressable>;
+}
+
 const styles = themed((colors) => ({
   scroll: { flexShrink: 1, minHeight: 0 },
   divider: { height: 1, backgroundColor: colors.border, marginBottom: spacing.sm },
@@ -268,4 +312,8 @@ const styles = themed((colors) => ({
     paddingVertical: spacing.md,
   },
   rowText: { color: colors.text, fontSize: fontSize.md, flex: 1 },
+  qualityValue: { color: colors.textSecondary, fontSize: fontSize.sm },
+  choices: { gap: spacing.sm, paddingBottom: spacing.md },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  chip: { borderWidth: 1, borderColor: colors.border, borderRadius: 999, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
 }));

@@ -7,16 +7,18 @@ import { MediaCollectionFilter, matchesMediaCollection, type CollectionFilter } 
 import { GlassBackdrop, GlassPressable } from '@/components/glass';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
   RefreshControl,
   ScrollView,
+  FlatList,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { useScrollTopOnReselect } from '@/hooks/useScrollTopOnReselect';
 import Animated from 'react-native-reanimated';
 
 import {
@@ -105,6 +107,10 @@ export function PodcastsBrowser({ embedded, actionRef, searchOpen, downloaded, f
   const [adding, setAdding] = useState(false);
   const [managing, setManaging] = useState(false);
   const [mode, setMode] = useState<'shows' | PodcastLibraryFilter>('shows');
+  const channelList = useRef<FlatList<PodcastChannel>>(null);
+  const episodeList = useRef<FlatList<Awaited<ReturnType<typeof readPodcastLibrary>>[number]>>(null);
+  useScrollTopOnReselect(embedded && mode === 'shows' ? 'explore' : undefined, channelList);
+  useScrollTopOnReselect(embedded && mode !== 'shows' ? 'explore' : undefined, episodeList);
   const [query, setQuery] = useState('');
   const [settledQuery, setSettledQuery] = useState('');
   const [refreshing, setRefreshing] = useState(false);
@@ -248,7 +254,7 @@ export function PodcastsBrowser({ embedded, actionRef, searchOpen, downloaded, f
       ) : null}
 
       {mode === 'shows' ? <MediaCollectionFilter kind="podcast" value={collection} onChange={setCollection} /> : null}
-      {mode !== 'shows' ? <Animated.FlatList {...listPerf} onScroll={dockScroll} scrollEventThrottle={16} data={libraryRows}
+      {mode !== 'shows' ? <Animated.FlatList ref={episodeList} {...listPerf} onScroll={dockScroll} scrollEventThrottle={16} data={libraryRows}
         keyExtractor={(item) => item.episode.id} contentContainerStyle={{ paddingHorizontal: listPad, paddingBottom: bottomPad, gap: 12 }}
         onEndReached={() => { if (query.trim() === settledQuery && library.hasNextPage && !library.isFetchingNextPage) void library.fetchNextPage(); }} onEndReachedThreshold={.5}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { void refresh(); }} tintColor={colors.accent} />}
@@ -272,6 +278,7 @@ export function PodcastsBrowser({ embedded, actionRef, searchOpen, downloaded, f
         <Message text={t("Couldn't load your podcasts.")} onRetry={() => refetch()} />
       ) : (
         <Animated.FlatList
+          ref={channelList}
       onScroll={dockScroll}
       scrollEventThrottle={16}
           {...listPerf}

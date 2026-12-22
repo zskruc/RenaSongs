@@ -132,8 +132,8 @@ interface QueueState {
   flushPersistence: () => Promise<void>;
   checkpointPlaylistCreated: (temporary: string, real: string, fallback: QueuePlaylist, owner?: SubsonicAuth) => Promise<QueuePlaylist>;
   acknowledgePlaylist: (id: string, expected: QueuePlaylist) => void;
-  settleFavs: (original: Record<string, FavOp>, failed: [string, FavOp][], blocked: [string, FavOp][]) => void;
-  settleRatings: (original: Record<string, number>, failed: [string, number][], blocked: [string, number][]) => void;
+  settleFavs: (done: [string, FavOp][], blocked: ReadonlySet<string>) => void;
+  settleRatings: (done: [string, number][], blocked: ReadonlySet<string>) => void;
 }
 
 type PendingMutation = (data: QueueData) => QueueData;
@@ -142,11 +142,11 @@ const entries = new Map<string, FileEntry>();
 const retired = new Map<string, object | null>();
 let writeLock: Promise<unknown> = Promise.resolve();
 
-/** Waits before profile-directory deletion; an already-admitted native write
- * cannot subsequently recreate that profile's file. */
+/** Retires pending operations before removing their account's durable file. */
 export async function stopOfflineQueueProfile(auth: SubsonicAuth): Promise<void> {
   const file = outboxFileFor(auth); retired.set(file, auth); entries.delete(file);
   await writeLock.catch(() => {});
+  await FileSystem.deleteAsync(file, { idempotent: true });
 }
 
 export const useOfflineQueue = create<QueueState>((set) => {
@@ -237,14 +237,22 @@ export const useOfflineQueue = create<QueueState>((set) => {
       await persist(entry); return value;
     },
     acknowledgePlaylist: (id, expected) => { update((data) => { if (data.playlists?.[id] !== expected) return data; const playlists = { ...data.playlists }; delete playlists[id]; return { ...data, playlists }; }); },
-    settleFavs: (original, failed, blocked) => { update((data) => {
-      const favs = { ...data.favs }, blockedFavs = { ...data.blockedFavs }, retries = new Map(failed), missing = new Map(blocked);
-      for (const [id, expected] of Object.entries(original)) if (favs[id] === expected) { delete favs[id]; if (retries.has(id)) favs[id] = retries.get(id)!; if (missing.has(id)) blockedFavs[id] = missing.get(id)!; }
+    settleFavs: (done, blocked) => { update((data) => {
+      const favs = { ...data.favs }, blockedFavs = { ...data.blockedFavs };
+      for (const [id, expected] of done) {
+        if (favs[id] !== expected) continue;
+        delete favs[id];
+        if (blocked.has(id)) blockedFavs[id] = expected;
+      }
       return { ...data, favs, blockedFavs };
     }); },
-    settleRatings: (original, failed, blocked) => { update((data) => {
-      const ratings = { ...data.ratings }, blockedRatings = { ...data.blockedRatings }, retries = new Map(failed), missing = new Map(blocked);
-      for (const [id, expected] of Object.entries(original)) if (ratings[id] === expected) { delete ratings[id]; if (retries.has(id)) ratings[id] = retries.get(id)!; if (missing.has(id)) blockedRatings[id] = missing.get(id)!; }
+    settleRatings: (done, blocked) => { update((data) => {
+      const ratings = { ...data.ratings }, blockedRatings = { ...data.blockedRatings };
+      for (const [id, expected] of done) {
+        if (ratings[id] !== expected) continue;
+        delete ratings[id];
+        if (blocked.has(id)) blockedRatings[id] = expected;
+      }
       return { ...data, ratings, blockedRatings };
     }); },
     isEmpty: () => { const entry = active(); const d = entry?.data ?? {}; return !Object.keys(d.favs ?? {}).length && !Object.keys(d.ratings ?? {}).length && !Object.keys(d.playlists ?? {}).length && !d.plays?.length; },

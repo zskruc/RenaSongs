@@ -10,7 +10,8 @@ data class Track(
   val artworkUrl: String?,
   val durationSeconds: Int,
   /** The song's id in the app, handed back so it can tell which one is playing. */
-  val id: String? = null
+  val id: String? = null,
+  val artworkProfile: String? = null
 )
 
 object Didl {
@@ -33,6 +34,7 @@ object Didl {
   fun forTrack(track: Track): String = buildString {
     append("<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\"")
     append(" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"")
+    append(" xmlns:dlna=\"urn:schemas-dlna-org:metadata-1-0/\"")
     append(" xmlns:r=\"urn:schemas-rinconnetworks-com:metadata-1-0/\"")
     append(" xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\">")
     append("<item id=\"0\" parentID=\"-1\" restricted=\"1\">")
@@ -50,7 +52,9 @@ object Didl {
     track.artworkUrl
       ?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
       ?.let {
-        append("<upnp:albumArtURI>").append(Soap.escape(it)).append("</upnp:albumArtURI>")
+        append("<upnp:albumArtURI")
+        if (track.artworkProfile == "JPEG_TN") append(" dlna:profileID=\"JPEG_TN\"")
+        append(">").append(Soap.escape(it)).append("</upnp:albumArtURI>")
       }
     append("<upnp:class>object.item.audioItem.musicTrack</upnp:class>")
     append("<res protocolInfo=\"http-get:*:").append(Soap.escape(track.mime)).append(":*\"")

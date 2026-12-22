@@ -149,13 +149,32 @@ test('the playlist suggestion query rejects duplicates, unrelated music, dislike
   assert.equal((await api.fetch([seed], new Set([seed.id]), () => ++reads > 1)).length, 0);
 });
 
+test('Navidrome suggestions preserve order and fail closed if the library answer is missing or stale', async () => {
+  const owner = { serverType: 'navidrome' };
+  const songs = [track('b'), track('outside'), track('a')];
+  let enabled = ['music'];
+  let lookup = async (_owner: object, _ids: string[], _folders: string[]) => new Set(['a', 'b']);
+  const dataSource = ts.createSourceFile('data.ts', readFileSync(new URL('../src/api/data.ts', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true);
+  const api = run(`${declarations(dataSource, ['filterSuggestedSongs'])}\nexports.filter=filterSuggestedSongs;`, {
+    isOffline: () => false, currentMediaOwner: (auth: object) => auth === owner,
+    enabledFolderIds: () => enabled, canListNative: () => true,
+    Navidrome: { songIdsInLibraries: (...args: Parameters<typeof lookup>) => lookup(...args) },
+  });
+  assert.deepEqual(Array.from(await api.filter(owner, songs), (song: Song) => song.id), ['b', 'a']);
+  lookup = async () => { throw new Error('disconnected'); };
+  assert.equal((await api.filter(owner, songs)).length, 0);
+  lookup = async () => { enabled = ['other']; return new Set(['a', 'b']); };
+  assert.equal((await api.filter(owner, songs)).length, 0);
+});
+
 function songRadio(overrides: Record<string, unknown>) {
   return run(`${declarations(playerSource, ['radioCandidates'])}\nexports.radio=radioCandidates;`, {
     radioTrackAffinity, musicGenreTags, MAX_UNTAGGED_RADIO_TRACKS,
     dealt: (songs: Song[]) => [...songs], BATCH_SIZE: 12, MIN_RADIO_BATCH: 6, MAX_PER_ARTIST: 2,
     captureLyricOwner: () => () => true, currentContentClassifier: () => songContentKind,
     isDislikedSong: (song: Song) => song.id === 'disliked',
-    getTopSongs: async () => [], getSimilarSongs: async () => [],
+    getTopSongs: async () => [], getSimilarSongsForProfile: async () => [],
+    filterSuggestedSongs: async (_owner: object, songs: Song[]) => songs,
     similarArtistCandidates: async () => ({ artists: [{ id: 'related', name: 'Related' }], songs: [] }),
     ...overrides,
   }).radio as (auth: object, seed: Song, have: Set<string>) => Promise<Song[]>;
@@ -166,7 +185,7 @@ test('song radio waits for matching genres, then accepts at most two untagged tr
   const styles: Array<string | undefined> = [];
   const known = { artistId: 'related', artist: 'Related' };
   const radio = songRadio({
-    getSimilarSongs: async () => [
+    getSimilarSongsForProfile: async () => [
       track('wrong', { ...known, genre: 'Country' }), track('unrelated'), track('namesake', { ...known, artistId: 'different' }),
       track('first', { ...known, genre: ' ' }), track('first', known), track('second', { artist: ' BAND ' }),
       track('third', { artistId: 'band' }), track('disliked', known), track('spoken', { ...known, mediaKind: 'podcast' }),
@@ -185,7 +204,7 @@ test('song radio skips untagged substitutes when the batch has enough genre matc
   const seed = track('seed', { artistId: 'band', genre: 'Jazz' });
   const matching = Array.from({ length: 6 }, (_, index) => track(`match-${index}`, { artistId: `artist-${index}`, genre: 'Jazz' }));
   const radio = songRadio({
-    getSimilarSongs: async () => [track('untagged', { artistId: 'band' }), ...matching],
+    getSimilarSongsForProfile: async () => [track('untagged', { artistId: 'band' }), ...matching],
     getRandomSongs: async () => [],
   });
   assert.deepEqual(Array.from(await radio({}, seed, new Set(['seed'])), ({ id }) => id), matching.map(({ id }) => id));
@@ -195,7 +214,7 @@ test('a compilation supplies style tags without treating every artist on it as r
   const seed = track('seed', { artistId: 'band', albumId: 'compilation' });
   const radio = songRadio({
     getAlbum: async () => ({ songs: [track('album-style', { artistId: 'guest', genre: 'Jazz' })] }),
-    getSimilarSongs: async () => [track('other-by-guest', { artistId: 'guest' }), track('untagged', { artistId: 'band' })],
+    getSimilarSongsForProfile: async () => [track('other-by-guest', { artistId: 'guest' }), track('untagged', { artistId: 'band' })],
     getRandomSongs: async () => [track('genre-match', { artistId: 'another', genre: 'Jazz' })],
   });
   assert.deepEqual(Array.from(await radio({}, seed, new Set(['seed'])), ({ id }) => id), ['genre-match', 'untagged']);

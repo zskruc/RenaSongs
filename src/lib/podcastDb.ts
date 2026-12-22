@@ -268,6 +268,23 @@ export async function saveChannel(scope: string, channel: PodcastChannel, curren
   });
 }
 
+/** Keep the current feed snapshot and any artwork that finished during the request. */
+export async function recordFeedError(scope: string, id: string, error: string, startedAt: number, current: () => boolean): Promise<boolean> {
+  const db = await podcastDb(scope);
+  return serialized(async () => {
+    if (!current()) throw new Error('Podcast scope changed');
+    const row = await db.getFirstAsync<{ data: string }>('SELECT data FROM podcast_channels WHERE id = ?', [id]);
+    if (!row) return false;
+    const channel: PodcastChannel = JSON.parse(row.data);
+    if ((channel.refreshedAt ?? 0) > startedAt) return false;
+    if (!current()) throw new Error('Podcast scope changed');
+    await writeChannel(db, { ...channel, error,
+      ...(channel.syncComplete === false ? {} : { refreshedAt: Date.now() }),
+    });
+    return true;
+  });
+}
+
 async function writeChannel(db: SQLite.SQLiteDatabase, channel: PodcastChannel) {
   await db.runAsync(
       `INSERT OR REPLACE INTO podcast_channels

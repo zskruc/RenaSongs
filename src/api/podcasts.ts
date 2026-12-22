@@ -345,6 +345,14 @@ async function readChannelOwned(input: string, owner: RequestOwner, onPreview: P
     ? { etag: stored.etag, lastModified: stored.lastModified }
     : undefined;
 
+  const startedAt = Date.now();
+  const markFeedError = async (id: string, error: unknown) => {
+    owner.check();
+    if (await Db.recordFeedError(s, id, error instanceof FeedError ? error.code : 'http', startedAt, owner.current)) {
+      owner.check();
+      invalidatePodcastLists();
+    }
+  };
   let read: FeedRead;
   let published = false;
   const preview: FeedPreview | undefined = onPreview && (!stored || stored.syncComplete === false) ? async (feed, feedUrl, streamCurrent) => {
@@ -371,19 +379,9 @@ async function readChannelOwned(input: string, owner: RequestOwner, onPreview: P
   try {
     read = await resolveFeed(await get(url, FEED_ACCEPT, since, owner, preview), 0, owner, preview);
   } catch (e) {
+    // The preview may have published the first episodes while reading the body.
+    if (stored || published) await markFeedError(feedId(url), e);
     owner.check();
-    // Keyed by the stored feed, or a refresh would file the show twice.
-    const failed = stored ?? await Db.getChannel(s, feedId(url)); owner.check();
-    if (!failed) throw e;
-    await Db.saveChannel(s, {
-      ...failed,
-      feedUrl: url,
-      error: e instanceof FeedError ? e.code : 'http',
-      ...(failed.syncComplete === false ? {} : { refreshedAt: Date.now() }),
-    }, owner.current);
-    // The lists show the error a feed read wrote down, so they ask again —
-    // the show's own screen is the query that is running and answers itself.
-    invalidatePodcastLists();
     throw e;
   }
 
@@ -417,6 +415,12 @@ async function readChannelOwned(input: string, owner: RequestOwner, onPreview: P
     (await Db.listAllEpisodes(s, id)).map((e) => [e.id, e.firstSeenAt ?? 0]),
   );
   owner.check();
+  if (had.size > 0 && feed.items.length === 0) {
+    // A temporary empty response must not replace a publisher's existing catalog.
+    const error = new FeedError('notFeed');
+    await markFeedError(id, error);
+    throw error;
+  }
   let landedAt = Date.now();
   for (const seenAt of had.values()) landedAt = Math.max(landedAt, seenAt + 1);
   const identities = new Set<string>();

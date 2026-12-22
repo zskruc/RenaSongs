@@ -25,6 +25,7 @@ import type { Album, Song } from '@/api/subsonic';
 import type { Remap, RemapPair } from './navidromeRemap';
 import { planRemap, remapAlbum, remapSong } from './navidromeRemap';
 import { timed } from './perfLog';
+import type { DownloadedAlbumMove } from './staleDownloadsPlan';
 
 /** Downloaded album: the server's, plus its local cover and download date. */
 export type DlAlbum = Album & {
@@ -892,6 +893,50 @@ async function addLegacyColumns(db: SQLite.SQLiteDatabase): Promise<void> {
 const REPAIR_BATCH = 500;
 const yieldToUi = () => new Promise((r) => setTimeout(r, 0));
 
+/** Moves one whole album's catalog rows after revalidating the discovery snapshot. */
+export async function relocateDownloadedAlbum(dir: string, move: DownloadedAlbumMove, current: () => boolean): Promise<boolean> {
+  const db = await catalogDb(dir);
+  return serialized(async () => {
+    if (!current()) return false;
+    await addLegacyColumns(db);
+    const mappings = new Map(move.songs.map((song) => [song.from, song]));
+    const ids = new Map([[move.from, move.to], ...move.songs.map((song) => [song.from, song.to] as const)]);
+    const remap = (id: string) => ids.get(id) ?? id;
+    if (ids.size !== move.songs.length + 1 || new Set(ids.values()).size !== ids.size
+      || [...ids.values()].some((id) => ids.has(id))) return false;
+    const check = () => { if (!current()) throw new Error('Download owner changed'); };
+    let moved = false;
+    await db.withTransactionAsync(async () => {
+      check();
+      const album = await db.getFirstAsync<{ id: string; data: string }>('SELECT id, data FROM albums WHERE id IN (?, ?) ORDER BY id = ? DESC LIMIT 1', [move.from, move.to, move.to]);
+      if (!album || album.id !== move.from) return;
+      const rows = await db.getAllAsync<{ id: string; data: string; local_uri: string | null }>('SELECT id, data, local_uri FROM songs WHERE album_id = ?', [move.from]);
+      if (rows.length !== mappings.size || rows.some((row) => row.local_uri !== mappings.get(row.id)?.localUri)) return;
+      const targets = move.songs.map((song) => song.to);
+      const conflict = await db.getFirstAsync<{ id: string }>(`SELECT id FROM songs WHERE id IN (${targets.map(() => '?').join(',')}) LIMIT 1`, targets);
+      if (conflict) return;
+      const stored = JSON.parse(album.data) as DlAlbum;
+      const saved = { ...stored, ...remapAlbum(stored, remap) };
+      const remapCover = (cover?: string) => cover ? remap(cover) : cover;
+      saved.coverArt = remapCover(saved.coverArt);
+      if (saved.trackCovers) saved.trackCovers = Object.fromEntries(Object.entries(saved.trackCovers).map(([cover, file]) => [remap(cover), file]));
+      for (const row of rows) {
+        check();
+        const song = remapSong(JSON.parse(row.data) as Song, remap);
+        song.coverArt = remapCover(song.coverArt);
+        await db.runAsync('UPDATE songs SET id = ?, album_id = ?, data = ?, legacy_id = COALESCE(legacy_id, ?) WHERE id = ?',
+          [song.id, move.to, JSON.stringify(song), row.id, row.id]);
+      }
+      check();
+      await db.runAsync('UPDATE albums SET id = ?, data = ?, legacy_id = COALESCE(legacy_id, ?) WHERE id = ?',
+        [move.to, JSON.stringify(saved), move.from, move.from]);
+      check();
+      moved = true;
+    });
+    return moved;
+  });
+}
+
 /**
  * Rewrites every server id in the download catalog, in one transaction.
  *
@@ -910,6 +955,7 @@ const yieldToUi = () => new Promise((r) => setTimeout(r, 0));
 export async function remapCatalogIds(
   dir: string,
   f: Remap,
+  current: () => boolean = () => true,
 ): Promise<{ songs: number; albums: number }> {
   const db = await catalogDb(dir);
   await addLegacyColumns(db);
@@ -932,7 +978,7 @@ export async function remapCatalogIds(
   if (collisions.length > 0) throw new CatalogCollisionError(collisions);
 
   /** A row is rewritten if its id moves or anything inside its song did. */
-  type Update = { from: string; to: string; owner: string | null; data: string };
+  type Update = { from: string; to: string; owner: string | null; data: string; before: string };
   const songUpdates: Update[] = [];
   const albumUpdates: Update[] = [];
 
@@ -943,7 +989,7 @@ export async function remapCatalogIds(
       const song = remapSong(JSON.parse(row.data) as Song, f);
       const data = JSON.stringify(song);
       if (song.id !== row.id || data !== row.data) {
-        songUpdates.push({ from: row.id, to: song.id, owner: song.albumId ?? null, data });
+        songUpdates.push({ from: row.id, to: song.id, owner: song.albumId ?? null, data, before: row.data });
       }
     }
     for (let i = 0; i < albumRows.length; i++) {
@@ -952,7 +998,7 @@ export async function remapCatalogIds(
       const album = remapAlbum(JSON.parse(row.data) as DlAlbum, f);
       const data = JSON.stringify(album);
       if (album.id !== row.id || data !== row.data) {
-        albumUpdates.push({ from: row.id, to: album.id, owner: album.artistId ?? null, data });
+        albumUpdates.push({ from: row.id, to: album.id, owner: album.artistId ?? null, data, before: row.data });
       }
     }
   });
@@ -962,25 +1008,29 @@ export async function remapCatalogIds(
   await serialized(() =>
     timed('catalog remap write', () =>
       db.withTransactionAsync(async () => {
+        if (!current()) throw new Error('Download repair interrupted');
         // `legacy_id` is only written the first time a row moves. A second
         // repair (a later migration, or this one resumed) must not overwrite
         // where the row originally came from with where it was last.
         for (const u of songUpdates) {
-          await db.runAsync(
+          const written = await db.runAsync(
             `UPDATE songs SET id = ?, album_id = ?, data = ?,
                     legacy_id = COALESCE(legacy_id, ?)
-               WHERE id = ?`,
-            [u.to, u.owner, u.data, u.from, u.from],
+               WHERE id = ? AND data = ?`,
+            [u.to, u.owner, u.data, u.from, u.from, u.before],
           );
+          if (written.changes !== 1) throw new Error('Download changed during repair');
         }
         for (const u of albumUpdates) {
-          await db.runAsync(
+          const written = await db.runAsync(
             `UPDATE albums SET id = ?, artist_id = ?, data = ?,
                     legacy_id = COALESCE(legacy_id, ?)
-               WHERE id = ?`,
-            [u.to, u.owner, u.data, u.from, u.from],
+               WHERE id = ? AND data = ?`,
+            [u.to, u.owner, u.data, u.from, u.from, u.before],
           );
+          if (written.changes !== 1) throw new Error('Album changed during repair');
         }
+        if (!current()) throw new Error('Download repair interrupted');
       }),
     ),
   );

@@ -1,11 +1,19 @@
 package expo.modules.audioeq
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioTrack
 import android.media.audiofx.AudioEffect
 import android.media.audiofx.Equalizer
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
+
+private const val WARMUP_SAMPLE_RATE = 44100
+private const val WARMUP_MS = 800
 
 /**
  * The system equaliser (android.media.audiofx.Equalizer) over the app's audio.
@@ -32,6 +40,9 @@ class AudioEqModule : Module() {
   private val sessions = linkedSetOf<Int>()
   private val speechSessions = mutableSetOf<Int>()
   private var enabled = false
+  private var warmupPending = false
+  private var warmupSession = 0
+  private var warmupCancelled: AtomicBoolean? = null
 
   /** Gain per band in millibels; null means not set up yet, so flat. */
   private var levels: ShortArray? = null
@@ -64,6 +75,7 @@ class AudioEqModule : Module() {
     val existing = effects[sessionId]
     if (existing != null) {
       runCatching { applyLevels(sessionId, existing) }
+      if (enabled && warmupPending) primeOutput(sessionId)
       return
     }
     val eq = runCatching { Equalizer(0, sessionId) }.getOrNull() ?: return
@@ -73,8 +85,45 @@ class AudioEqModule : Module() {
     }.getOrDefault(false)
     if (configured) {
       effects[sessionId] = eq
+      if (enabled && warmupPending) primeOutput(sessionId)
     } else {
       runCatching { eq.release() }
+    }
+  }
+
+  /** First cold-start session only. The player's real output still uses its native gain ramp. */
+  private fun primeOutput(sessionId: Int) {
+    warmupPending = false
+    warmupSession = sessionId
+    val cancelled = AtomicBoolean(false)
+    warmupCancelled = cancelled
+    thread(name = "eq-startup", isDaemon = true) {
+      if (cancelled.get()) return@thread
+      runCatching {
+        // Dither at -78 dB reaches effects that skip digital silence.
+        val samples = ShortArray(WARMUP_SAMPLE_RATE * WARMUP_MS / 1000 * 2) {
+          kotlin.random.Random.nextInt(-4, 5).toShort()
+        }
+        val track = AudioTrack.Builder()
+          .setAudioAttributes(AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+          .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .setSampleRate(WARMUP_SAMPLE_RATE).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build())
+          .setTransferMode(AudioTrack.MODE_STATIC)
+          .setBufferSizeInBytes(samples.size * 2)
+          .setSessionId(sessionId)
+          .build()
+        try {
+          // No media session or audio focus, and no wait on the player's startup.
+          if (cancelled.get() || track.write(samples, 0, samples.size) != samples.size) return@runCatching
+          if (cancelled.get()) return@runCatching
+          track.play()
+          val deadline = android.os.SystemClock.elapsedRealtime() + WARMUP_MS + 100L
+          while (!cancelled.get() && android.os.SystemClock.elapsedRealtime() < deadline) Thread.sleep(20)
+        } finally {
+          track.release()
+        }
+      }
     }
   }
 
@@ -105,6 +154,7 @@ class AudioEqModule : Module() {
     Name("AudioEq")
 
     OnDestroy {
+      warmupCancelled?.set(true)
       closeEffects()
       sessions.clear()
       speechSessions.clear()
@@ -150,10 +200,19 @@ class AudioEqModule : Module() {
     Function("detach") { sessionId: Int ->
       sessions.remove(sessionId)
       speechSessions.remove(sessionId)
+      if (warmupSession == sessionId) warmupCancelled?.set(true)
       effects.remove(sessionId)?.let { runCatching { it.release() } }
     }
 
+    Function("prepareStartup") {
+      warmupPending = true
+    }
+
     Function("setEnabled") { on: Boolean ->
+      if (!on) {
+        warmupPending = false
+        warmupCancelled?.set(true)
+      }
       enabled = on
       sessions.forEach(::syncEffect)
     }

@@ -13,7 +13,8 @@
 import Icon from '@/components/Icon';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { useRef } from 'react';
+import { ActivityIndicator, FlatList, Pressable, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { getMusicFolders } from '@/api/data';
@@ -22,12 +23,15 @@ import { useLocalProfile } from '@/hooks/useLocalProfile';
 import { useLiquidDockScrollHandler } from '@/hooks/useLiquidDock';
 import { useScreenBottomPadding } from '@/hooks/useScreenBottomPadding';
 import { useListPadding } from '@/hooks/useScreenSize';
+import { useScrollTopOnReselect } from '@/hooks/useScrollTopOnReselect';
 import { useT } from '@/i18n';
 import { listPerf } from '@/lib/listPerf';
 import { useAuthStore } from '@/store/auth';
 import { colors, fontSize, spacing, themed } from '@/theme';
 
 export function FoldersBrowser() {
+  const listRef = useRef<FlatList<{ id: string; name: string }>>(null);
+  useScrollTopOnReselect('explore', listRef);
   const dockScroll = useLiquidDockScrollHandler();
   const listPad = useListPadding(spacing.lg);
   const t = useT();
@@ -47,6 +51,7 @@ export function FoldersBrowser() {
   const folders = data && data.length > 0 ? data : [{ id: 'root', name: t('Music') }];
   return (
     <Animated.FlatList
+      ref={listRef}
       onScroll={dockScroll}
       scrollEventThrottle={16}
       {...listPerf}

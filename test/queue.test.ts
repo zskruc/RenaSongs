@@ -10,6 +10,7 @@ import {
   insertNext,
   moveIn,
   nextPlayable,
+  previousPlayable,
   queuedAfterMove,
   removeFrom,
   restoreRemoved,
@@ -172,6 +173,15 @@ describe('nextPlayable', () => {
     assert.equal(nextPlayable(q, 0, 'off', (i) => i === 2), 2);
     assert.equal(nextPlayable(q, 1, 'all', (i) => i === 1), 1);
     assert.equal(nextPlayable(q, 1, 'all', () => false), null);
+  });
+});
+
+describe('previousPlayable', () => {
+  it('steps backwards through unavailable entries without wrapping or replaying the current song', () => {
+    assert.equal(previousPlayable(5, (index) => index === 1 || index === 3 || index === 5), 3);
+    assert.equal(previousPlayable(3, (index) => index === 1 || index === 3), 1);
+    assert.equal(previousPlayable(1, (index) => index === 1), null);
+    assert.equal(previousPlayable(0, () => true), null);
   });
 });
 

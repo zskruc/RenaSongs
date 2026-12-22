@@ -225,6 +225,7 @@ test('the actual settings directory reaches podcast storage through storage and 
   const imports: Record<string, any> = {
     react: React, 'react/jsx-runtime': JSXRuntime, 'react-native': native,
     'expo-router': { useRouter: () => ({ push: (path: string) => paths.push(path), replace() {} }) },
+    '@/hooks/useScrollTopOnReselect': { useScrollTopOnReselect() {} },
     '@/components/DockScrollView': { DockScrollView: 'ScrollView' },
     '@/components/Icon': { __esModule: true, default: Icon },
     '@/components/SettingsUI': { ScreenHeader: 'ScreenHeader', SettingsSafeArea: 'SettingsSafeArea',

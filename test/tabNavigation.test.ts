@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
+import { runInNewContext } from 'node:vm';
+import ts from 'typescript';
 
 import { getActiveTabJumpAction } from '@/lib/tabNavigation';
+import { onTabReselect, reselectTab } from '@/lib/tabOrigin';
+import type { useScrollTopOnReselect } from '@/hooks/useScrollTopOnReselect';
 
 const tabs = {
   type: 'tab', key: 'main-tabs', index: 0,
@@ -59,4 +64,45 @@ describe('direct tab navigation', () => {
       assert.equal(getActiveTabJumpAction(state, 'index'), null);
     }
   });
+});
+
+it('reselect scrolls only the focused tab and supports both virtualized and ordinary lists', () => {
+  const output = ts.transpileModule(readFileSync(new URL('../src/hooks/useScrollTopOnReselect.ts', import.meta.url), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  });
+  const exports: { useScrollTopOnReselect?: typeof useScrollTopOnReselect } = {};
+  const cleanups: (() => void)[] = [];
+  let focused = true;
+  runInNewContext(output.outputText, {
+    exports,
+    require(id: string) {
+      if (id === 'expo-router') return { useNavigation: () => ({ isFocused: () => focused }) };
+      if (id === 'react') return { useEffect: (effect: () => (() => void) | undefined) => {
+        const cleanup = effect();
+        if (cleanup) cleanups.push(cleanup);
+      } };
+      assert.equal(id, '@/lib/tabOrigin');
+      return { onTabReselect };
+    },
+  });
+  const results: string[] = [];
+  exports.useScrollTopOnReselect!('library', { current: {
+    scrollToOffset: ({ offset, animated }) => results.push(`list:${offset}:${animated}`),
+  } });
+  exports.useScrollTopOnReselect!('index', { current: {
+    scrollTo: ({ y, animated }) => results.push(`scroll:${y}:${animated}`),
+  } });
+  try {
+    reselectTab('library');
+    focused = false;
+    reselectTab('library');
+    reselectTab('index');
+    focused = true;
+    reselectTab('index');
+    assert.deepEqual(results, ['list:0:true', 'scroll:0:true']);
+  } finally {
+    cleanups.forEach((stop) => stop());
+  }
+  reselectTab('index');
+  assert.deepEqual(results, ['list:0:true', 'scroll:0:true']);
 });

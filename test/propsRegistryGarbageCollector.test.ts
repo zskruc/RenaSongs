@@ -11,13 +11,10 @@ type AnimatedView = { _syncStylePropsBackToReact(props: StyleProps): void };
 type SettledUpdate = { viewTag: number; styleProps: StyleProps | null };
 
 interface Collector {
-  viewsCount: number;
   viewsMap: Map<number, AnimatedView>;
   intervalId: number | null;
   registerView(tag: number, component: AnimatedView): void;
   unregisterView(tag: number): void;
-  registerInterval(): void;
-  unregisterInterval(): void;
 }
 
 const require = createRequire(import.meta.url);
@@ -95,7 +92,6 @@ describe('Reanimated props registry cleanup', () => {
     const handle = collector.intervalId;
     collector.registerView(10, outer.view);
     assert.equal(collector.viewsMap.get(10), inner.view);
-    assert.equal(collector.viewsCount, 1);
     assert.equal(collector.viewsMap.size, 1);
     assert.equal(collector.intervalId, handle);
     assert.equal(timers.size, 1);
@@ -109,7 +105,6 @@ describe('Reanimated props registry cleanup', () => {
     h.collector.unregisterView(10);
     h.collector.unregisterView(10);
     h.collector.unregisterView(999);
-    assert.equal(h.collector.viewsCount, 1);
     assert.equal(h.collector.viewsMap.size, 1);
     assert.ok(h.collector.viewsMap.has(20));
     assert.equal(h.timers.size, 1);
@@ -133,11 +128,9 @@ describe('Reanimated props registry cleanup', () => {
     for (const [tag, view] of rows) h.collector.registerView(tag, view);
     for (let cycle = 0; cycle < 100; cycle++) {
       for (const [tag] of rows) h.collector.unregisterView(tag);
-      assert.equal(h.collector.viewsCount, 4);
       assert.equal(h.collector.viewsMap.size, 4);
       assert.equal(h.timers.size, 1);
       for (const [tag, view] of rows) h.collector.registerView(tag, view);
-      assert.equal(h.collector.viewsCount, 484);
       assert.equal(h.collector.viewsMap.size, 484);
       assert.equal(h.timers.size, 1);
       h.tick();
@@ -151,30 +144,31 @@ describe('Reanimated props registry cleanup', () => {
     h.tick();
     h.collector.unregisterView(10);
     h.collector.unregisterView(10);
-    assert.equal(h.collector.viewsCount, 0);
     assert.equal(h.collector.viewsMap.size, 0);
     assert.equal(h.collector.intervalId, null);
     assert.equal(h.timers.size, 0);
     h.tick();
     assert.equal(h.nativeReads(), 1);
     h.collector.registerView(20, createView().view);
-    assert.equal(h.collector.viewsCount, 1);
     assert.equal(h.timers.size, 1);
     h.tick();
     assert.equal(h.nativeReads(), 2);
   });
 
-  it('does not create an extra timer when interval registration repeats', () => {
+  it('leaves no extra timer when matching registrations and removals repeat', () => {
     const { collector, timers } = createHarness();
     collector.registerView(10, createView().view);
     const handle = collector.intervalId;
-    collector.registerInterval();
-    collector.registerInterval();
+    collector.registerView(10, createView().view);
+    collector.registerView(20, createView().view);
     assert.equal(collector.intervalId, handle);
     assert.equal(timers.size, 1);
     collector.unregisterView(10);
+    collector.unregisterView(10);
+    assert.equal(timers.size, 1);
+    collector.unregisterView(20);
+    collector.unregisterView(20);
     assert.equal(timers.size, 0);
-    collector.unregisterInterval();
     assert.equal(collector.intervalId, null);
   });
 

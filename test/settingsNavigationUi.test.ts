@@ -41,6 +41,7 @@ function harness(route: string) {
     react: React, 'react/jsx-runtime': JSX, 'react-native': { Text: 'Text', View: 'View', Pressable: 'Pressable' },
     'expo-router': { useRouter: () => ({ push: (path: unknown) => pushes.push(path), replace: (path: unknown) => pushes.push(path) }),
       useLocalSearchParams: () => context.params, Redirect: 'Redirect' },
+    '@/hooks/useScrollTopOnReselect': { useScrollTopOnReselect() {} },
     '@/components/DockScrollView': { DockScrollView: 'DockScrollView' },
     '@/components/Dialog': { Dialog: 'Dialog' },
     '@/components/Icon': { __esModule: true, default: 'Icon' },

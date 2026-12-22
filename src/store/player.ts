@@ -34,7 +34,6 @@ import {
   getArtist,
   getArtistInfo,
   getPlayQueue,
-  getSimilarSongs,
   getTopSongs,
   reportPlayback,
   savePlayQueue,
@@ -52,11 +51,7 @@ import { CLIENT_NAME } from '@/api/subsonic';
 import { unshuffleQueue } from '@/lib/unshuffleQueue';
 import { currentContentClassifier, getSongContentKind, isSpokenContent } from '@/lib/currentContentKind';
 import { MUSIC_PLAYBACK_SPEEDS, spokenPlaybackKey } from '@/lib/spokenPlayback';
-// The data layer's, not the backend's: `getRandomSongs` honours the library
-// filter and asks each library for its share (the rest of the mix cannot be
-// filtered, see `radioCandidates`), and `coverArtUrl` hands back the file on
-// disk when the album is downloaded instead of an address on the server.
-import { CACHED_COVER, COVER, coverArtUrl, getRandomSongs, markUnplayableOffline } from '@/api/data';
+import { CACHED_COVER, COVER, coverArtUrl, filterSuggestedSongs, getSimilarSongsForProfile, getRandomSongs, markUnplayableOffline } from '@/api/data';
 import { prefetchLyrics } from '@/hooks/useLyrics';
 import { tg } from '@/i18n';
 import { transcodeTarget } from '@/lib/audioQuality';
@@ -87,6 +82,7 @@ import {
   insertNext,
   moveIn,
   nextPlayable,
+  previousPlayable,
   queuedAfterMove,
   removeFrom,
   restoreRemoved,
@@ -95,7 +91,7 @@ import {
   type RepeatMode,
 } from '@/lib/queue';
 import { primaryUrl } from '@/lib/serverUrls';
-import { getItem, setItemStrict } from '@/lib/storage';
+import { deleteItem, getItem, setItemStrict } from '@/lib/storage';
 import {
   clearPlaybackCheckpoint, newPlaybackQueueGeneration, playbackCheckpointIdentity,
   readPlaybackCheckpoint, writePlaybackCheckpoint, type PlaybackCheckpointIdentity,
@@ -1928,8 +1924,8 @@ async function similarArtistCandidates(auth: SubsonicAuth, seed: Song): Promise<
  * up what affinity left, and they are the safety net, since on Navidrome the
  * affinity tiers all go through Last.fm.
  *
- * Only the random tiers honour the library filter, because only `getRandomSongs`
- * takes a folder and a song does not say which library it came from (#39).
+ * The affinity pool is scoped in one batch on Navidrome. Random tiers
+ * already query the enabled folders directly.
  */
 async function radioCandidates(auth: SubsonicAuth, seed: Song, have: Set<string>): Promise<Song[]> {
   const owns = captureLyricOwner(), classify = currentContentClassifier();
@@ -1939,7 +1935,7 @@ async function radioCandidates(auth: SubsonicAuth, seed: Song, have: Set<string>
   const perArtist = new Map<string, number>();
   const context = [seed];
   const [similar, related, own] = await Promise.all([
-    getSimilarSongs(auth, seed.id, 30).catch(() => [] as Song[]),
+    getSimilarSongsForProfile(auth, seed.id, 30).catch(() => [] as Song[]),
     similarArtistCandidates(auth, seed).catch(() => ({ artists: [], songs: [] })),
     seed.artist ? getTopSongs(auth, seed.artist, 20, seed.artistId).catch(() => [] as Song[]) : [],
   ]);
@@ -1975,7 +1971,9 @@ async function radioCandidates(auth: SubsonicAuth, seed: Song, have: Set<string>
     }
   };
 
-  take([...similar, ...related.songs, ...own]);
+  const more = await filterSuggestedSongs(auth, [...related.songs, ...own]);
+  if (!owns()) return [];
+  take([...similar, ...more]);
 
   for (const tier of [...genres.slice(0, 3).map((genre) => () => getRandomSongs(20, genre)), () => getRandomSongs(50)]) {
     if (picked.length >= BATCH_SIZE) break;
@@ -2114,7 +2112,7 @@ async function fetchAutoplay(
     // behaves as before.
     similar = radioMode
       ? await radioCandidates(auth, seed, new Set([seed.id, ...queue.map((s) => s.id)]))
-      : await getSimilarSongs(auth, last.id, 20);
+      : await getSimilarSongsForProfile(auth, last.id, 20);
   } catch {
     return; // without autoplay: playback will stop at the end, as before
   }
@@ -2143,14 +2141,29 @@ async function fetchAutoplay(
 }
 
 /** Next index on end/skip; null if playback should stop. */
-function nextIndex(_manual: boolean): number | null {
-  const { queue, index, repeat } = usePlayerStore.getState();
+function nextIndex(_manual: boolean, { queue, index, repeat } = usePlayerStore.getState()): number | null {
   // Offline, tracks without local file (stream-only) are skipped; online any is
   // fine. `ok` decides if an index is a candidate.
   const offline = useAuthStore.getState().offline;
   const disliked = usePlaybackAdaptations.getState().disliked.size ? scopedPlaybackAdaptations()?.disliked : undefined;
   return nextPlayable(queue, index, repeat, (i) => (!offline || playableOffline(queue[i]))
     && (queue[i].queued || !disliked?.has(queue[i].id)));
+}
+
+export function adjacentSkipIndex(state: PlayerState, direction: 'next' | 'previous'): number | null {
+  if (direction === 'next') {
+    const next = nextIndex(true, state);
+    return next === state.index ? null : next;
+  }
+  const offline = useAuthStore.getState().offline;
+  return previousPlayable(state.index, (i) => !!state.queue[i] && (!offline || playableOffline(state.queue[i])));
+}
+
+export function peekSkip(direction: 'next' | 'previous'): Song | null {
+  const state = usePlayerStore.getState();
+  if (direction === 'previous' && useSettings.getState().previousButtonMode !== 'always' && state.positionSec > 3) return null;
+  const index = adjacentSkipIndex(state, direction);
+  return index === null ? null : state.queue[index] ?? null;
 }
 
 // ── Gapless ─────────────────────────────────────────────────────────────────
@@ -3645,16 +3658,17 @@ function safeKey(s: string): string {
   return s.replace(/[^A-Za-z0-9._-]/g, '_');
 }
 
+function serverQueueKey(auth: SubsonicAuth): string {
+  return `resonus.queue.server.${safeKey(primaryUrl(auth))}.${safeKey(auth.username)}`;
+}
+
 /** Per-profile key, or null if no active profile. */
 function queueStorageKey(): string | null {
   const { auth, offline } = useAuthStore.getState();
   if (offline) return 'resonus.queue.offline';
   // The profile's own name (not the active URL): so the queue is not lost on a
   // network switch, which changes the active URL. See auth store.
-  if (auth) {
-    return `resonus.queue.server.${safeKey(primaryUrl(auth))}.${safeKey(auth.username)}`;
-  }
-  return null;
+  return auth ? serverQueueKey(auth) : null;
 }
 
 /** Disk/server answers belong to the queue intent that asked for them. */
@@ -3740,6 +3754,12 @@ interface QueueSaveContext {
 let queueSaveContext: QueueSaveContext | undefined;
 const queueWriteTails = new Map<string, Promise<unknown>>();
 let lastPositionCheckpointAt = 0;
+
+export async function clearPlayerQueueProfile(auth: SubsonicAuth): Promise<void> {
+  const key = serverQueueKey(auth);
+  await queueWriteTails.get(key);
+  await deleteItem(key);
+}
 
 function queueSnapshotMatches(before: PlayerState, now: PlayerState): boolean {
   return before.queue === now.queue && before.index === now.index && before.radioMode === now.radioMode
@@ -5164,7 +5184,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     listeningIntent++;
     cancelPlaybackRecovery();
     endBootQuiet();
-    const { index, positionSec } = get();
+    const { positionSec } = get();
     // Like Spotify: past a few seconds, "previous" restarts the song. In
     // "always" mode (YouTube-style) it always goes to the previous track, no restart.
     if (useSettings.getState().previousButtonMode !== 'always' && positionSec > 3) {
@@ -5173,8 +5193,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     }
     const playing = get().isPlaying;
     // Step backwards within the current queue as long as we're not at the first track.
-    if (index > 0) {
-      void loadIndex(index - 1, skipAutoplay(playing));
+    const previousIndex = adjacentSkipIndex(get(), 'previous');
+    if (previousIndex !== null) {
+      void loadIndex(previousIndex, skipAutoplay(playing));
       return;
     }
     // At the start of the queue: return to the previous context from history.

@@ -11,6 +11,7 @@ import { COVER, songCoverUrl, songListSorts } from '@/api/data';
 import { frameDiagnosticsReport } from '@/lib/frameDiagnostics';
 import { coverSourceOf, mirrorCoverState } from '@/lib/mirrorCovers';
 import { repairStatus } from '@/lib/navidromeRepair';
+import { staleDownloadStatus } from '@/lib/staleDownloads';
 import { formatMs, perfEnabled, perfEvents, perfReport, perfTime } from '@/lib/perfLog';
 import { useAuthStore } from '@/store/auth';
 import { anyDownloads, useDownloads } from '@/store/downloads';
@@ -57,6 +58,7 @@ export function profileLines(): string[] {
     // Navidrome 0.64 renumbers every id and this is what repaired it. Silent
     // everywhere else, so this line is the only way to tell what it did.
     `id repair: ${repairStatus()}`,
+    `download ID audit: ${staleDownloadStatus(auth)}`,
     `song sorts: ${(auth || offline ? songListSorts() : []).join(', ') || '—'}`,
     `costly settings: ${costly || 'none'}`,
   ];

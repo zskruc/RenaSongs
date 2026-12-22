@@ -1089,8 +1089,30 @@ export function getTopSongs(
 
 /** Songs similar to a given one (suggestions). Online only. */
 export function getSimilarSongs(id: string, count?: number): Promise<Subsonic.Song[]> {
-  if (isOffline()) return Promise.resolve([]);
-  return Subsonic.getSimilarSongs(auth(), id, count);
+  const owner = useAuthStore.getState().auth;
+  return owner ? getSimilarSongsForProfile(owner, id, count) : Promise.resolve([]);
+}
+
+export async function getSimilarSongsForProfile(
+  owner: Subsonic.SubsonicAuth, id: string, count?: number,
+): Promise<Subsonic.Song[]> {
+  if (isOffline() || !currentMediaOwner(owner)) return [];
+  return filterSuggestedSongs(owner, await Subsonic.getSimilarSongs(owner, id, count));
+}
+
+export async function filterSuggestedSongs(owner: Subsonic.SubsonicAuth, songs: Song[]): Promise<Song[]> {
+  if (isOffline() || !currentMediaOwner(owner)) return [];
+  const ids = enabledFolderIds(owner);
+  if (!ids || owner.serverType !== 'navidrome' || !songs.length) return songs;
+  if (!canListNative(owner)) return [];
+  try {
+    const keep = await Navidrome.songIdsInLibraries(owner, songs.map((song) => song.id), ids);
+    // A response under an earlier filter or session must not repopulate suggestions.
+    if (isOffline() || !currentMediaOwner(owner) || enabledFolderIds(owner)?.join('\n') !== ids.join('\n')) return [];
+    return songs.filter((song) => keep.has(song.id));
+  } catch {
+    return [];
+  }
 }
 
 /** Most played songs (composition over "frequent" albums in Subsonic). */
@@ -1594,40 +1616,50 @@ async function flushOutbox(auth: Subsonic.SubsonicAuth, file: string): Promise<v
   // account's queue into the same store.
   const ours = () => isOwner() && useOfflineQueue.getState().loadedFile === file;
   const confirmedMissing = (error: unknown) => repairVerified && error instanceof Subsonic.SubsonicRequestError && error.code === 70;
+  const lostNetwork = (error: unknown) => error instanceof Subsonic.SubsonicRequestError && error.network;
+  let disconnected = false;
   if (!ours()) return;
   const favs = data().favs ?? {};
-  const favFailed: [string, { type: Subsonic.StarType; starred: boolean }][] = [];
-  const favBlocked: typeof favFailed = [];
+  const favsSettled: [string, (typeof favs)[string]][] = [];
+  const favBlocked = new Set<string>();
   for (const [id, op] of Object.entries(favs)) {
     if (!ours()) return;
     try {
       if (op.starred) await Subsonic.star(auth, id, op.type);
       else await Subsonic.unstar(auth, id, op.type);
+      favsSettled.push([id, op]);
     } catch (error) {
-      (confirmedMissing(error) ? favBlocked : favFailed).push([id, op]);
+      if (lostNetwork(error)) { disconnected = true; break; }
+      if (confirmedMissing(error)) {
+        favsSettled.push([id, op]);
+        favBlocked.add(id);
+      }
     }
   }
   if (!ours()) return;
-  if (Object.keys(favs).length > 0) {
-    q.settleFavs(favs, favFailed, favBlocked);
-  }
+  if (favsSettled.length > 0) q.settleFavs(favsSettled, favBlocked);
+  if (disconnected) return q.flushPersistence();
 
   // Ratings.
   const ratings = data().ratings ?? {};
-  const ratingFailed: [string, number][] = [];
-  const ratingBlocked: typeof ratingFailed = [];
+  const ratingsSettled: [string, number][] = [];
+  const ratingBlocked = new Set<string>();
   for (const [id, rating] of Object.entries(ratings)) {
     if (!ours()) return;
     try {
       await Subsonic.setRating(auth, id, rating);
+      ratingsSettled.push([id, rating]);
     } catch (error) {
-      (confirmedMissing(error) ? ratingBlocked : ratingFailed).push([id, rating]);
+      if (lostNetwork(error)) { disconnected = true; break; }
+      if (confirmedMissing(error)) {
+        ratingsSettled.push([id, rating]);
+        ratingBlocked.add(id);
+      }
     }
   }
   if (!ours()) return;
-  if (Object.keys(ratings).length > 0) {
-    q.settleRatings(ratings, ratingFailed, ratingBlocked);
-  }
+  if (ratingsSettled.length > 0) q.settleRatings(ratingsSettled, ratingBlocked);
+  if (disconnected) return q.flushPersistence();
 
   // Listens. Each one goes up with the time it happened, so an evening's music
   // lands where it belongs in the server's history (and in Last.fm) instead of
@@ -1646,8 +1678,9 @@ async function flushOutbox(auth: Subsonic.SubsonicAuth, file: string): Promise<v
     } catch (e) {
       // Out of network again: the ones behind would each wait out a timeout to
       // learn the same thing. They keep their turn for the next reconnection.
-      if (e instanceof Subsonic.SubsonicRequestError && e.network) {
+      if (lostNetwork(e)) {
         bump('outbox · plays no network');
+        disconnected = true;
         break;
       }
       bump('outbox · plays refused');
@@ -1662,6 +1695,7 @@ async function flushOutbox(auth: Subsonic.SubsonicAuth, file: string): Promise<v
   bump('outbox · plays sent', sent.length);
   if (!ours()) return;
   if (sent.length > 0) q.removePlays(sent);
+  if (disconnected) return q.flushPersistence();
 
   // Playlists. Rewrites the final state of each one (create/delete/rename +
   // full tracklist via reorderPlaylist, which avoids index juggling).
@@ -1705,9 +1739,10 @@ async function flushOutbox(auth: Subsonic.SubsonicAuth, file: string): Promise<v
         check();
       }
       q.acknowledgePlaylist(activeId, expected);
-    } catch {
+    } catch (error) {
       // Leave the exact current intention queued. A real id is persisted before
       // the first read/fill, and concurrent new edits are never cleared here.
+      if (lostNetwork(error)) break;
     }
   }
   if (ours()) await q.flushPersistence();

@@ -26,6 +26,7 @@ function harness(deviceAvailable = true) {
       };
     },
     setBandLevels: (levels: number[]) => calls.push(['bands', Array.from(levels)]),
+    prepareStartup: () => calls.push(['prewarm']),
     setEnabled: (on: boolean) => calls.push(['enabled', on]),
     attach: (sessionId: number) => calls.push(['attached', sessionId]),
   };
@@ -66,7 +67,7 @@ test('cold start restores EQ once before publishing it and reserving both native
     });
   }
   assert.deepEqual(calls, [
-    ['capabilities'], ['read'], ['bands', [350, 900]], ['enabled', true], ['published', true, true],
+    ['capabilities'], ['read'], ['bands', [350, 900]], ['prewarm'], ['enabled', true], ['published', true, true],
     ['reserved', 123], ['attached', 123], ['softStart', 123, true],
     ['reserved', 144], ['attached', 144], ['softStart', 144, true],
   ]);

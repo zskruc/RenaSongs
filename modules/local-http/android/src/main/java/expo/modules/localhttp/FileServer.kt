@@ -34,7 +34,9 @@ import java.util.concurrent.Executors
  */
 class FileServer(private val ctx: Context) {
   /** A file JS has published, and what to announce it as. */
-  data class Entry(val uri: String, val mime: String)
+  data class Entry(val uri: String, val mime: String, val thumbnail: Boolean)
+
+  private val thumbnails = CastThumbnails(ctx)
 
   /**
    * Swapped whole, never edited in place. Publishing happens between one track
@@ -62,6 +64,7 @@ class FileServer(private val ctx: Context) {
   fun stop() {
     running = false
     entries = emptyMap()
+    thumbnails.clear()
     try {
       socket?.close()
     } catch (_: IOException) {
@@ -93,7 +96,7 @@ class FileServer(private val ctx: Context) {
       val key = item.optString("key")
       val uri = item.optString("uri")
       if (key.isEmpty() || uri.isEmpty()) continue
-      next[key] = Entry(uri, item.optString("mime", "application/octet-stream"))
+      next[key] = Entry(uri, item.optString("mime", "application/octet-stream"), item.optBoolean("thumbnail"))
     }
     entries = next
   }
@@ -145,6 +148,13 @@ class FileServer(private val ctx: Context) {
     val parts = path.trim('/').split('/')
     if (parts.size != 2 || parts[0] != token) return status(out, 404, "Not Found")
     val entry = entries[parts[1]] ?: return status(out, 404, "Not Found")
+    if (entry.thumbnail) {
+      val jpeg = thumbnails.read(entry.uri) ?: return status(out, 404, "Not Found")
+      writeHead(out, 200, "OK", "image/jpeg", jpeg.size.toLong(), null, thumbnail = true)
+      if (method == "GET") out.write(jpeg)
+      out.flush()
+      return
+    }
 
     val pfd =
       try {
@@ -256,21 +266,27 @@ class FileServer(private val ctx: Context) {
     mime: String,
     length: Long,
     contentRange: String?,
+    thumbnail: Boolean = false,
   ) {
     val head = StringBuilder()
     head.append("HTTP/1.1 $code $reason\r\n")
     head.append("Content-Type: $mime\r\n")
     head.append("Content-Length: $length\r\n")
-    head.append("Accept-Ranges: bytes\r\n")
+    head.append(if (thumbnail) "Accept-Ranges: none\r\n" else "Accept-Ranges: bytes\r\n")
     if (contentRange != null) head.append("Content-Range: $contentRange\r\n")
     // What a DLNA renderer reads to decide it may seek: OP=01 says byte ranges
     // are answered, which is the difference between a progress bar that works
     // and a speaker that refuses the file outright.
-    head.append("transferMode.dlna.org: Streaming\r\n")
-    head.append(
-      "contentFeatures.dlna.org: DLNA.ORG_OP=01;DLNA.ORG_CI=0;" +
-        "DLNA.ORG_FLAGS=01700000000000000000000000000000\r\n",
-    )
+    if (thumbnail) {
+      head.append("transferMode.dlna.org: Interactive\r\n")
+      head.append("contentFeatures.dlna.org: DLNA.ORG_PN=JPEG_TN;DLNA.ORG_CI=1\r\n")
+    } else {
+      head.append("transferMode.dlna.org: Streaming\r\n")
+      head.append(
+        "contentFeatures.dlna.org: DLNA.ORG_OP=01;DLNA.ORG_CI=0;" +
+          "DLNA.ORG_FLAGS=01700000000000000000000000000000\r\n",
+      )
+    }
     // One request per connection: keeping them alive would mean reading the
     // next request off a socket a renderer has usually already abandoned.
     head.append("Connection: close\r\n\r\n")

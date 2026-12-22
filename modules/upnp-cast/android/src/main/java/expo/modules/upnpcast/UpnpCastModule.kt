@@ -37,6 +37,7 @@ class TrackInfo(
   @Field val albumArtist: String? = null,
   @Field val album: String? = null,
   @Field val artworkUrl: String? = null,
+  @Field val artworkProfile: String? = null,
   @Field val durationSec: Double? = null
 ) : Record
 
@@ -198,6 +199,7 @@ class UpnpCastModule : Module() {
           albumArtist = item.optString("albumArtist").takeIf { it.isNotBlank() },
           album = item.optString("album").takeIf { it.isNotBlank() },
           artworkUrl = item.optString("artworkUrl").takeIf { it.isNotBlank() },
+          artworkProfile = item.optString("artworkProfile").takeIf { it.isNotBlank() },
           durationSeconds = item.optInt("durationSec", 0),
           id = item.optString("id").takeIf { it.isNotBlank() }
         )
@@ -342,6 +344,7 @@ class UpnpCastModule : Module() {
               albumArtist = track.albumArtist,
               album = track.album,
               artworkUrl = track.artworkUrl,
+              artworkProfile = track.artworkProfile,
               durationSeconds = (track.durationSec ?: 0.0).toInt()
             )
           )

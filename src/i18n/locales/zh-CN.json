@@ -464,6 +464,7 @@
   "This device does not offer an equalizer.": "此设备不支持均衡器。",
   "{songs} will be saved to this device.": "{songs} 将保存到此设备。",
   "Original": "原始",
+  "Quality": "音质",
   "“{name}” will no longer be available offline.": "“{name}”将不再可离线使用。",
   "Nothing to shuffle yet": "暂无可随机播放的内容",
   "Couldn't load songs.": "无法加载歌曲。",

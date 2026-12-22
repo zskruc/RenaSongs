@@ -736,6 +736,15 @@ function invalidate() {
   if (useAuthStore.getState().offline) void queryClient.invalidateQueries();
 }
 
+export async function relocateSavedAlbum(auth: SubsonicAuth, move: import('@/lib/staleDownloadsPlan').DownloadedAlbumMove, current: () => boolean): Promise<boolean> {
+  return locked(async () => {
+    if (!current() || artworkRepairRunning) return false;
+    const moved = await Db.relocateDownloadedAlbum(serverDir(auth), move, current);
+    if (moved) invalidate();
+    return moved;
+  });
+}
+
 // ── File download ─────────────────────────────────────────────────────────
 
 /** Reads a header case-insensitively (casing varies by platform). */

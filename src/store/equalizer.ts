@@ -37,6 +37,7 @@ interface NativeAudioEq {
   getInfo: () => EqInfo;
   attach: (sessionId: number) => void;
   setSpeechEnhancement?: (sessionId: number, on: boolean) => void;
+  prepareStartup?: () => void;
   setEnabled: (on: boolean) => void;
   setBandLevels: (millibels: number[]) => void;
   setBandLevel: (band: number, millibels: number) => void;
@@ -127,6 +128,7 @@ export const useEqualizer = create<EqState>((set, get) => ({
     // Restore the native configuration before publishing the setting. The
     // player consumes both the EQ state and the offload policy before prepare.
     native.setBandLevels(levels);
+    if (enabled) native.prepareStartup?.();
     native.setEnabled(enabled);
     set({
       supported: true,

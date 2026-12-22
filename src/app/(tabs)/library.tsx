@@ -4,10 +4,11 @@ import { GlassBackdrop, GlassPressable } from '@/components/glass';
 import Icon from '@/components/Icon';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, router, useFocusEffect, useNavigation } from 'expo-router';
-import { cloneElement, useCallback, useEffect, useMemo, useState, type ReactElement, type ReactNode } from 'react';
+import { cloneElement, useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   BackHandler,
+  FlatList,
   Keyboard,
   Modal,
   Pressable,
@@ -55,6 +56,7 @@ import { PlaylistGroupFilter, PlaylistOrganizationLinks } from '@/components/Pla
 import { VoltaLibraryOverview } from '@/components/volta/VoltaLibraryOverview';
 import { useHistoryTimes } from '@/hooks/useHistoryTimes';
 import { usePlaylistOrganization } from '@/store/playlistOrganization';
+import { useScrollTopOnReselect } from '@/hooks/useScrollTopOnReselect';
 import { usePressFeedback } from '@/hooks/usePressFeedback';
 import { Dialog } from '@/components/Dialog';
 import { EmptyState } from '@/components/EmptyState';
@@ -272,6 +274,8 @@ function PlaylistsTab({
   owner?: Owner | null;
   favoriteIds?: ReadonlySet<string>;
 }) {
+  const listRef = useRef<FlatList<Playlist>>(null);
+  useScrollTopOnReselect('library', listRef);
   const dockScroll = useLiquidDockScrollHandler();
   const canFetch = useAuthStore((s) => !!s.auth || s.offline);
   const username = useAuthStore((s) => s.auth?.username);
@@ -336,6 +340,7 @@ function PlaylistsTab({
   const listData: Playlist[] = favoritesCard ? [{ id: FAVORITES_ID, name: '' }, ...playlists] : playlists;
   return (
     <Animated.FlatList
+      ref={listRef}
       onScroll={dockScroll}
       scrollEventThrottle={16}
       key={grid ? `grid-${columns}` : 'list'}
@@ -411,6 +416,8 @@ function PlaylistsTab({
 }
 
 function ArtistsTab({ query, favoritesOnly }: { query: string; favoritesOnly: boolean }) {
+  const listRef = useRef<FlatList<Artist>>(null);
+  useScrollTopOnReselect('library', listRef);
   const dockScroll = useLiquidDockScrollHandler();
   const canFetch = useAuthStore((s) => !!s.auth || s.offline);
   const t = useT();
@@ -453,6 +460,7 @@ function ArtistsTab({ query, favoritesOnly }: { query: string; favoritesOnly: bo
   if (isError && !data) return <Message text={t("Couldn't load artists.")} onRetry={() => refetch()} />;
   return (
     <Animated.FlatList
+      ref={listRef}
       onScroll={dockScroll}
       scrollEventThrottle={16}
       key={grid ? `grid-${columns}` : 'list'}
@@ -506,6 +514,8 @@ function NoResults({ query }: { query: string }) {
 }
 
 function AlbumsTab({ query, favoritesOnly }: { query: string; favoritesOnly: boolean }) {
+  const listRef = useRef<FlatList<Album>>(null);
+  useScrollTopOnReselect('library', listRef);
   const dockScroll = useLiquidDockScrollHandler();
   const canFetch = useAuthStore((s) => !!s.auth || s.offline);
   const profile = useAuthStore(profileScopeId);
@@ -587,6 +597,7 @@ function AlbumsTab({ query, favoritesOnly }: { query: string; favoritesOnly: boo
   if (isError && !data) return <Message text={t("Couldn't load albums.")} onRetry={() => refetch()} />;
   return (
     <Animated.FlatList
+      ref={listRef}
       onScroll={dockScroll}
       scrollEventThrottle={16}
       key={grid ? `grid-${columns}` : 'list'}
@@ -676,6 +687,8 @@ interface LibItem {
  * its name, because in one list a record and a playlist are the same square.
  */
 function AllTab({ query, onNew, favoritesOnly = false }: { query: string; onNew?: () => void; favoritesOnly?: boolean }) {
+  const listRef = useRef<FlatList<LibItem>>(null);
+  useScrollTopOnReselect('library', listRef);
   const spacious = useSettings((s) => s.listDensity === 'spacious');
   const dockScroll = useLiquidDockScrollHandler();
   const canFetch = useAuthStore((s) => !!s.auth || s.offline);
@@ -791,6 +804,7 @@ function AllTab({ query, onNew, favoritesOnly = false }: { query: string; onNew?
     : items;
   return (
     <Animated.FlatList
+      ref={listRef}
       onScroll={dockScroll}
       scrollEventThrottle={16}
       key={grid ? `grid-${columns}` : 'list'}
@@ -1355,7 +1369,7 @@ export default function LibraryScreen() {
         ) : segment === 'albums' ? (
           <AlbumsTab query={filter} favoritesOnly={favoritesOnly} />
         ) : segment === 'podcasts' ? (
-          <PodcastLibrary query={filter} favoritesOnly={favoritesOnly} />
+          <PodcastLibrary inLibraryTab query={filter} favoritesOnly={favoritesOnly} />
         ) : (
           <ArtistsTab query={filter} favoritesOnly={favoritesOnly} />
         )}

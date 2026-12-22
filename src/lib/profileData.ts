@@ -67,17 +67,25 @@ export async function deleteProfileData(auth: SubsonicAuth): Promise<void> {
   const { stopCueProfile } = await import('./cueLibrary');
   const releaseCue = await stopCueProfile(rawScope);
   try {
+  const { clearStaleDownloadProfile } = await import('./staleDownloads');
+  await clearStaleDownloadProfile(auth);
+  const { clearNavidromeRepairProfile } = await import('./navidromeRepair');
+  await clearNavidromeRepairProfile(auth);
   const { stopOfflineQueueProfile } = await import('@/store/offlineQueue');
   await stopOfflineQueueProfile(auth);
   const podcastStorage = await import('./podcastStorage');
   await podcastStorage.stopPodcastStorageProfile(scope);
-  const [playbackCheckpoint, savedQueues] = await Promise.all([
+  const [playbackCheckpoint, savedQueues, player, recentSearches] = await Promise.all([
     import('./playbackCheckpoint'),
     import('@/store/savedQueues'),
+    import('@/store/player'),
+    import('@/store/recentSearches'),
   ]);
+  await player.clearPlayerQueueProfile(auth);
   await Promise.all([
     playbackCheckpoint.clearPlaybackCheckpoint(rawScope),
     savedQueues.clearSavedQueuesProfile(rawScope),
+    recentSearches.clearRecentSearchesProfile(auth),
   ]);
 
   // These modules read active-account state; importing them eagerly here would

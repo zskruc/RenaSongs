@@ -38,7 +38,7 @@ function keyFor(uri: string): string {
  * (another platform, an older build) or no address on the network.
  */
 export async function publishLocalFiles(
-  files: { uri: string; mime: string }[],
+  files: { uri: string; mime: string; thumbnail?: boolean }[],
 ): Promise<boolean> {
   if (!native || files.length === 0) return false;
   try {
@@ -47,7 +47,7 @@ export async function publishLocalFiles(
     origin = ((await native.start()) as string | null) ?? null;
     if (!origin) return false;
     native.setEntries(
-      JSON.stringify(files.map((f) => ({ key: keyFor(f.uri), uri: f.uri, mime: f.mime }))),
+      JSON.stringify(files.map((f) => ({ key: keyFor(f.uri), uri: f.uri, mime: f.mime, thumbnail: f.thumbnail }))),
     );
     return true;
   } catch {

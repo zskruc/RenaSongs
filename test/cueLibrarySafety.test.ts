@@ -94,6 +94,8 @@ test('the actual profile cleanup retires ownership and drains SQL before CUE cle
   './mirrorDb':{closeMirrorFor:noop},'./mirrorCovers':{removeMirrorCovers:noop},'./podcastDb':{closePodcastDb:noop,podcastDbDir:()=> 'file:///app/podcast/'},
   './serverUrls':{primaryUrl:()=> 'scope'},'./songCacheDb':{closeCacheDb:noop},'./storage':{deleteItem:noop},'@/store/offlineQueue':{stopOfflineQueueProfile:noop},
   './cueLibrary':h.api,'./podcastStorage':{stopPodcastStorageProfile:noop},'./playbackCheckpoint':{clearPlaybackCheckpoint:noop},
+  './navidromeRepair':{clearNavidromeRepairProfile:noop},'./staleDownloads':{clearStaleDownloadProfile:noop},'@/store/player':{clearPlayerQueueProfile:noop},
+  '@/store/recentSearches':{clearRecentSearchesProfile:noop},
   '@/store/savedQueues':{clearSavedQueuesProfile:async(profile:string)=>{assert.equal(profile,'scope|A');events.push('saved-queues');}},
   './listeningDb':{clearMusicToolsProfile:noop},'@/store/silenceTrim':{clearSilenceTrimProfile:noop},'@/store/longAudio':{clearLongAudioProfile:noop},'@/store/podcastPreferences':{clearPodcastPreferencesProfile:noop},
   './localCustomizations':{clearLocalCustomizationsProfile:async()=>{events.push('retire');h.switch();}},'@/store/discoveryPreferences':{clearDiscoveryProfile:noop},'@/store/listeningTools':{clearListeningToolsProfile:noop},

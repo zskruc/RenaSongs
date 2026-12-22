@@ -6,7 +6,8 @@
 import Icon from '@/components/Icon';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'expo-router';
-import { ActivityIndicator, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { useRef } from 'react';
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { getAlbumList, type Album } from '@/api/data';
@@ -15,6 +16,7 @@ import { Message } from '@/components/Message';
 import { useLiquidDockScrollHandler } from '@/hooks/useLiquidDock';
 import { useScreenBottomPadding } from '@/hooks/useScreenBottomPadding';
 import { columnsFor, useListPadding, useScreenSize } from '@/hooks/useScreenSize';
+import { useScrollTopOnReselect } from '@/hooks/useScrollTopOnReselect';
 import { useT } from '@/i18n';
 import { listPerf } from '@/lib/listPerf';
 import { useAuthStore } from '@/store/auth';
@@ -49,6 +51,8 @@ export function VoltaLibraryOverview({
   onPlaylists: () => void;
   onFavorites: () => void;
 }) {
+  const listRef = useRef<FlatList<Album>>(null);
+  useScrollTopOnReselect('library', listRef);
   useTheme();
   const t = useT();
   const dockScroll = useLiquidDockScrollHandler();
@@ -89,6 +93,7 @@ export function VoltaLibraryOverview({
 
   return (
     <Animated.FlatList
+      ref={listRef}
       key={`apple-library-${columns}`}
       {...listPerf}
       onScroll={dockScroll}
