@@ -1,5 +1,5 @@
 /** The song next or previous would go to, shown while the button is held. */
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Text, View } from 'react-native';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 
@@ -17,15 +17,16 @@ interface Props {
 export type SkipDirection = Props['dir'];
 
 export function useSkipPeek(active: boolean, songId?: string) {
-  const [preview, setPreview] = useState<Props | null>(null);
-  useEffect(() => { setPreview(null); }, [active, songId]);
+  const [preview, setPreview] = useState<(Props & { owner?: string }) | null>(null);
+  const showing = preview && active && preview.owner === songId ? preview : null;
+  if (preview && !showing) setPreview(null);
   return {
     show: (dir: SkipDirection) => {
       const song = active ? peekSkip(dir) : null;
-      setPreview(song ? { song, dir } : null);
+      setPreview(song ? { song, dir, owner: songId } : null);
     },
     hide: () => setPreview(null),
-    content: active && preview ? <SkipPeek {...preview} /> : null,
+    content: showing ? <SkipPeek song={showing.song} dir={showing.dir} /> : null,
   };
 }
 
