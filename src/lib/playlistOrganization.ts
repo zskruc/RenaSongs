@@ -5,6 +5,7 @@ export interface PlaylistOrganization {
   groups: readonly PlaylistGroup[];
   assignments: Readonly<Record<string, string>>;
   hidden: readonly string[];
+  recentDestinations?: readonly string[];
 }
 
 export const EMPTY_PLAYLIST_ORGANIZATION: PlaylistOrganization = {
@@ -19,7 +20,10 @@ export type PlaylistOrganizationChange =
   | { type: 'hideGroup'; id: string; hidden: boolean }
   | { type: 'assign'; playlistId: string; groupId: string | null }
   | { type: 'remapPlaylist'; from: string; to: string }
-  | { type: 'hidePlaylist'; playlistId: string; hidden: boolean };
+  | { type: 'hidePlaylist'; playlistId: string; hidden: boolean }
+  | { type: 'rememberDestination'; playlistId: string };
+
+const RECENT_DESTINATIONS = 20;
 
 function validName(name: string) {
   return name.trim().slice(0, 60);
@@ -46,7 +50,10 @@ export function parsePlaylistOrganization(raw: string | null): PlaylistOrganizat
   const assignments = Object.fromEntries(Object.entries(value.assignments)
     .filter(([, groupId]) => typeof groupId === 'string' && ids.has(groupId))) as Record<string, string>;
   const hidden = [...new Set(value.hidden.filter((id): id is string => typeof id === 'string' && !!id))];
-  return { groups, assignments, hidden };
+  const recent = 'recentDestinations' in value && Array.isArray(value.recentDestinations)
+    ? [...new Set(value.recentDestinations.filter((id): id is string => typeof id === 'string' && !!id))].slice(0, RECENT_DESTINATIONS)
+    : undefined;
+  return { groups, assignments, hidden, ...(recent?.length ? { recentDestinations: recent } : {}) };
 }
 
 export function changePlaylistOrganization(current: PlaylistOrganization, change: PlaylistOrganizationChange): PlaylistOrganization {
@@ -83,19 +90,35 @@ export function changePlaylistOrganization(current: PlaylistOrganization, change
       return { ...current, hidden: change.hidden
         ? [...new Set([...current.hidden, change.playlistId])]
         : current.hidden.filter((id) => id !== change.playlistId) };
+    case 'rememberDestination':
+      return !change.playlistId || current.recentDestinations?.[0] === change.playlistId ? current : {
+        ...current,
+        recentDestinations: [change.playlistId, ...(current.recentDestinations ?? []).filter((id) => id !== change.playlistId)]
+          .slice(0, RECENT_DESTINATIONS),
+      };
     case 'remapPlaylist': {
       const group = assignedPlaylistGroup(current, change.from);
       const hidden = current.hidden.includes(change.from);
-      if (change.from === change.to || !group && !hidden) return current;
+      const recent = current.recentDestinations?.includes(change.from);
+      if (change.from === change.to || !group && !hidden && !recent) return current;
       const assignments = Object.fromEntries(Object.entries(current.assignments).filter(([id]) => id !== change.from));
       return {
         ...current,
         assignments: group && !assignedPlaylistGroup(current, change.to)
           ? { ...assignments, [change.to]: group } : assignments,
         hidden: hidden ? [...new Set(current.hidden.map((id) => id === change.from ? change.to : id))] : current.hidden,
+        ...(recent ? { recentDestinations: [...new Set(current.recentDestinations!.map((id) => id === change.from ? change.to : id))] } : {}),
       };
     }
   }
+}
+
+export function playlistDestinations(playlists: readonly Playlist[], query: string, recent?: readonly string[]): Playlist[] {
+  const fold = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const text = fold(query.trim());
+  const rank = new Map((recent ?? []).map((id, index) => [id, index]));
+  return playlists.filter((playlist) => !text || fold(playlist.name).includes(text))
+    .sort((a, b) => (rank.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b.id) ?? Number.MAX_SAFE_INTEGER));
 }
 
 export function assignedPlaylistGroup(data: PlaylistOrganization, id: string): string | undefined {

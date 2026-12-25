@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { createStore } from 'zustand/vanilla';
 import ts from 'typescript';
+import { resumableAt } from '../src/lib/queue';
 
 // Execute production queue actions and sync guards. IO/audio are controlled
 // boundaries, so a delayed account A response can be delivered after B opens.
@@ -12,7 +13,7 @@ const ast = ts.createSourceFile('player.ts', source, ts.ScriptTarget.Latest, tru
 const names = new Set(['queueRequestOwner', 'ownsQueueRequest', 'safeKey', 'serverQueueKey', 'queueStorageKey', 'savedSpeed', 'isOpenListTrack',
   'jukeboxUpcoming', 'syncJukeboxUpcoming', 'serverQueueIsSomeoneElses', 'markWeOwnServerQueue', 'markPlayedHere', 'clearPlayedHere', 'syncQueueNow', 'adoptNewerServerQueue']);
 const variables = new Set(['loadToken', 'resumeSeekGeneration', 'speedIntentGeneration', 'lastOwnerCheck', 'OWNER_CHECK_TTL',
-  'playedHere', 'playedSavedQueueId', 'installingSavedQueueId', 'localSavedAt', 'lastAdoptCheck']);
+  'playedHere', 'playedSavedQueueId', 'installingSavedQueueId', 'queueNeedsSource', 'localSavedAt', 'lastAdoptCheck']);
 const declarations = ast.statements.filter((node) => ts.isFunctionDeclaration(node) && names.has(node.name?.text ?? '')
   || ts.isVariableStatement(node) && node.declarationList.declarations.some((decl) => variables.has(decl.name.getText(ast))))
   .map((node) => node.getText(ast)).join('\n');
@@ -41,6 +42,7 @@ function harness() {
   const api: Record<string, any> = {}, noop = () => {};
   const state = () => store.getState();
   const host: Record<string, any> = { exports: api, useAuthStore: { getState: () => authState }, usePlayerStore: store,
+    resumableAt, playableOffline: (s: { localUri?: string }) => !!s.localUri,
     get: state, set: store.setState, getItem: () => disk.promise, primaryUrl: (auth: typeof authA) => auth.serverUrl,
     playbackCheckpointIdentity: () => undefined, readPlaybackCheckpoint: async () => undefined,
     profileScopeId: () => authState.auth.serverUrl, attachAppState: noop, clearPlayedHere: noop, queueOrigin: null,
@@ -87,6 +89,29 @@ test('a normal disk/server restore still installs and restores its own position'
     assert.equal(await work, true); assert.deepEqual(h.loads, ['old-A']); assert.deepEqual(h.seeks, [45]);
     assert.equal(h.store.getState().positionSec, 45);
   }
+});
+test('an offline cold start selects a playable occurrence and does not seek into it using another song’s time', async () => {
+  for (const [stopped, expected] of [[0, 'cached'], [2, 'cached'], [1, 'cached']] as const) {
+    const h = harness();
+    h.authState.offline = true;
+    const work = h.api.restoreFromStorage();
+    h.disk.resolve(JSON.stringify({ ...saved, index: stopped, queue: [
+      { id: 'first', duration: 100 }, { id: 'cached', duration: 300, localUri: 'file:///cached' }, { id: 'last', duration: 100 },
+    ] }));
+    await work;
+    assert.deepEqual(h.loads, [expected]);
+    assert.equal(h.store.getState().index, 1);
+    assert.equal(h.store.getState().positionSec, stopped === 1 ? 45 : 0);
+    assert.deepEqual(h.seeks, stopped === 1 ? [45] : []);
+    assert.equal(h.store.getState().isPlaying, false);
+  }
+  const h = harness();
+  h.authState.offline = true;
+  const work = h.api.restoreFromStorage();
+  h.disk.resolve(JSON.stringify(saved)); await work;
+  assert.deepEqual(h.loads, []);
+  assert.deepEqual(h.seeks, []);
+  assert.equal(h.store.getState().queue[0].id, 'old-A');
 });
 test('restore completion cannot seek over a newer manual seek or native source intent', async () => {
   for (const changed of ['seek', 'load', 'profile']) {

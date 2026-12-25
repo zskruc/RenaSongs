@@ -39,8 +39,9 @@ function catalog() {
   const db = new DatabaseSync(':memory:');
   const fs = { makeDirectoryAsync: async () => {}, getInfoAsync: async () => ({ exists: false }) };
   const sqlite = { openDatabaseAsync: async () => ({
+    closeAsync: async () => {},
     execAsync: async (sql: string) => db.exec(sql),
-    runAsync: async (sql: string, args: any[]) => db.prepare(sql).run(...args),
+    runAsync: async (sql: string, args: any[] = []) => db.prepare(sql).run(...args),
     getAllAsync: async (sql: string, args: any[] = []) => db.prepare(sql).all(...args),
     getFirstAsync: async (sql: string, args: any[] = []) => db.prepare(sql).get(...args) ?? null,
     withTransactionAsync: async (operation: () => Promise<void>) => {
@@ -73,6 +74,23 @@ test('SQLite repair preserves original audio/cover references, and revocation ro
   const album = (await exports.albumsByIds(dir, [fresh.id]))[0];
   assert.equal(album.coverUri, 'file:///cover');
   assert.equal(album.trackCovers['new-1'], 'file:///track-cover');
+});
+
+test('unfinished download batches and manual pause survive catalog reopening, while cancellation preserves audio rows', async () => {
+  const { exports, db } = catalog(), dir = 'file:///downloads/';
+  await exports.addToCatalog(dir, { songs: before, albums: [old] });
+  const job = { key: 'album:old', songs: after, albums: [fresh] };
+  await exports.savePendingDownload(dir, job, () => true);
+  await exports.savePendingDownload(dir, { ...job, key: 'revoked' }, () => false);
+  await exports.setPendingDownloadsPaused(dir, true, () => true);
+  await exports.closeCatalog(dir);
+  const parsed = await exports.pendingDownloads(dir);
+  assert.equal(parsed.paused, true);
+  assert.deepEqual(Array.from(parsed.jobs, (item: typeof job) => item.key), ['album:old']);
+  await exports.removePendingDownload(dir, null);
+  assert.equal((await exports.pendingDownloads(dir)).jobs.length, 0);
+  assert.equal((await exports.pendingDownloads(dir)).paused, false);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM songs').get().n, before.length);
 });
 
 test('a download collision or added song between lookup and commit cannot split an album', async () => {

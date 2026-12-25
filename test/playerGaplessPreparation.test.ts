@@ -45,13 +45,14 @@ test('actual repeat status reconciliation ignores queued null when the synchrono
   }
 });
 
-test('actual gapless loudness failure queues an ordinary source once and cannot revive an obsolete owner or A-B section', async () => {
-  for (const replacement of ['none', 'owner', 'section'] as const) {
+test('actual gapless loudness completion cannot revive a finished source, an obsolete owner or an A-B section', async () => {
+  for (const replacement of ['none', 'owner', 'section', 'ended'] as const) {
     const next = { id: 'next' }, queue = [{ id: 'current' }, next], state = { queue, index: 0, repeat: 'off' };
     let owner: object = {}, section: object | null = null, reject!: (error: Error) => void;
     const sources: unknown[] = [], settings = { replayGain: 'track' }, exports: Record<string, any> = {};
     const player = { setNextSource: (value: unknown) => sources.push(value), clearNextSource() {} };
     const context: Record<string, any> = { exports, preparingNext: null, queuedNext: null,
+      activeSourceGeneration: 1, finishedSourceGeneration: -1, queueNeedsSource: undefined,
       activePlayer: () => player, usePlayerStore: { getState: () => state }, useRepeatSection: { getState: () => ({ section }) },
       useSettings: { getState: () => settings }, useAuthStore: { getState: () => ({ auth: owner }) }, profileScopeId: () => 'A',
       gaplessReady: () => true, nextIndex: () => 1, gaplessSettingsKey: () => 'same', currentSong: () => queue[0],
@@ -62,12 +63,34 @@ test('actual gapless loudness failure queues an ordinary source once and cannot 
     exports.run(); assert.deepEqual(sources, []);
     if (replacement === 'owner') owner = {};
     if (replacement === 'section') section = { start: 5, end: 10 };
+    if (replacement === 'ended') context.finishedSourceGeneration = context.activeSourceGeneration;
     reject(new Error('Controlled cache failure'));
     for (let tick = 0; tick < 4; tick++) await Promise.resolve();
     assert.equal(sources.length, replacement === 'none' ? 1 : 0);
     if (replacement === 'none') assert.equal(sources[0], next);
     assert.equal(context.preparingNext, null);
   }
+});
+
+test('an ended native source is never given the new queue’s second song', () => {
+  const queue = [{ id: 'new album first' }, { id: 'new album second' }];
+  const state = { queue, index: 0, savedQueueId: 'new album', repeat: 'off' };
+  const operations: unknown[] = [], exports: Record<string, any> = {};
+  const player = { setNextSource: (source: unknown) => operations.push(source), clearNextSource: () => operations.push('clear') };
+  const context = {
+    exports, preparingNext: null, queuedNext: { index: 2, id: 'old album second' },
+    activeSourceGeneration: 1, finishedSourceGeneration: 1, queueNeedsSource: undefined,
+    activePlayer: () => player, usePlayerStore: { getState: () => state }, useRepeatSection: { getState: () => ({ section: null }) },
+    useSettings: { getState: () => ({ replayGain: 'off' }) }, useAuthStore: { getState: () => ({ auth: null }) },
+    gaplessReady: () => true, nextIndex: () => 1, gaplessSettingsKey: () => '', profileScopeId: () => 'A',
+    sourceFor: (song: unknown) => song, streamOffsetSec: 0,
+  };
+  runInNewContext(production('scheduleNextSource'), context);
+  exports.run();
+  assert.deepEqual(operations, ['clear']);
+  context.activeSourceGeneration++;
+  exports.run();
+  assert.deepEqual(operations, ['clear', queue[1]]);
 });
 
 test('saved transitions prepare the incoming file silently and only hand off after the seek is ready', () => {

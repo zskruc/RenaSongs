@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 
-import { showUndoToast, useToast } from '../src/store/toast';
+import { settleUndo, showUndoToast, useToast } from '../src/store/toast';
 import { create } from 'zustand';
 import * as glassDefaults from '../src/theme/glassDefaults';
 import { glassMaterialTuningMask } from '../src/lib/glassMaterialTuning';
@@ -108,7 +108,7 @@ function harness() {
       FadeInDown: { duration: (ms: number) => ({ ms }) }, FadeOut: { duration: (ms: number) => ({ ms }) } },
     '@/components/glass': glass, './BarBlur': barBlur,
     '@/hooks/useScreenBottomPadding': { useFloatingBottom: () => 180 },
-    '@/store/toast': { useToast: (select: (state: unknown) => unknown) => select(useToast.getState()) },
+    '@/store/toast': { settleUndo, useToast: (select: (state: unknown) => unknown) => select(useToast.getState()) },
     '@/theme': theme,
   }, {
     setTimeout(callback: () => void, delay: number) { const job = { callback, delay, cancelled: false }; timers.push(job); return job; },
@@ -211,7 +211,9 @@ describe('shared queue notification with MiniPlayer glass', () => {
     assert.equal(h.tree()!.props.pointerEvents, 'none');
     assert.equal(h.timers.at(-1)!.delay, 2600);
     let committed = 0; let undone = 0;
-    showUndoToast('Removed from queue', 'Undo', { commit: () => committed++, undo: () => undone++ }); h.render();
+    showUndoToast('Removed from queue', 'Undo', {
+      current: () => true, failed: 'Removal failed', commit: () => { committed++; }, undo: () => { undone++; },
+    }); h.render();
     assert.equal(committed, 0); assert.equal(h.timers[0].cancelled, true);
     assert.equal(h.tree()!.props.pointerEvents, 'box-none');
     assert.equal(h.timers.at(-1)!.delay, 4000);
@@ -228,4 +230,31 @@ describe('shared queue notification with MiniPlayer glass', () => {
     useToast.getState().show('Last'); h.render();
     h.unmount(); assert.equal(h.timers.at(-1)!.cancelled, true);
   });
+});
+
+it('serializes two deferred removals, rolls back only failures, and rejects an old action after profile change', async () => {
+  const operations: string[] = [];
+  let release!: () => void;
+  const firstWrite = new Promise<void>((resolve) => { release = resolve; });
+  showUndoToast('Removed', 'Undo', { current: () => true, failed: 'Failed',
+    commit: async () => { operations.push('first'); await firstWrite; throw new Error('Network lost'); },
+    undo: () => { operations.push('rollback first'); },
+    refresh: () => { operations.push('refresh first'); },
+  });
+  const staleRun = useToast.getState().runAction!;
+  showUndoToast('Removed', 'Undo', { current: () => true, failed: 'Failed',
+    commit: () => { operations.push('second'); }, undo: () => { operations.push('rollback second'); },
+    refresh: () => { operations.push('refresh second'); },
+  });
+  staleRun();
+  const settling = settleUndo();
+  assert.deepEqual(operations, ['first']);
+  release(); await settling;
+  assert.deepEqual(operations, ['first', 'second', 'rollback first', 'refresh first', 'refresh second']);
+  let owner = true;
+  showUndoToast('Removed', 'Undo', { current: () => owner, failed: 'Failed',
+    commit: () => { operations.push('wrong profile'); }, undo: () => { operations.push('wrong profile rollback'); },
+  });
+  owner = false; await settleUndo();
+  assert.equal(operations.some((operation) => operation.startsWith('wrong')), false);
 });

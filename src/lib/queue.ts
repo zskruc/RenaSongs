@@ -123,6 +123,31 @@ export function moveIn(st: QueueState, from: number, to: number): QueueState | n
   return { queue: next, index: newIndex, queuedCount: newQueuedCount };
 }
 
+/** At the end there is nothing for a Play command on the native item to resume. */
+export function songOver(state: { isPlaying: boolean; isBuffering?: boolean; positionSec: number; durationSec: number }): boolean {
+  return !state.isPlaying && !state.isBuffering && state.durationSec > 0
+    && state.positionSec >= state.durationSec - 0.3;
+}
+
+export function queueUsesSource(
+  state: QueueState & { sourceHref: string | null; repeat: RepeatMode; isPlaying: boolean; isBuffering?: boolean; positionSec: number; durationSec: number },
+  href: string | undefined,
+): boolean {
+  if (!href || state.sourceHref !== href || !state.queue[state.index]) return false;
+  if (state.index === state.queue.length - 1 && songOver(state)) return false;
+  if (state.repeat === 'all') return true;
+  for (let i = state.index; i < state.queue.length; i++) {
+    if (!state.queue[i].queued && !state.queue[i].fromMix) return true;
+  }
+  return false;
+}
+
+/** Prefer the stopped occurrence, then the next playable one, then wrap once. */
+export function resumableAt(queue: readonly Song[], stopped: number, playable: (song: Song) => boolean): number {
+  const following = queue.findIndex((song, i) => i >= stopped && playable(song));
+  return following >= 0 ? following : queue.findIndex(playable);
+}
+
 /** Advancing by one consumes one of the block; any other jump dissolves it. */
 export function queuedAfterMove(st: Pick<QueueState, 'index' | 'queuedCount'>, next: number): number {
   if (next === st.index || st.queuedCount === 0) return st.queuedCount;

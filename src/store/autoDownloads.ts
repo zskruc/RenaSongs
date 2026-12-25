@@ -25,6 +25,7 @@ import { profileScopeId, useAuthStore } from '@/store/auth';
 import { useDownloads } from '@/store/downloads';
 import { useNetworkType } from '@/store/networkType';
 import { useSettings } from '@/store/settings';
+import { captureLyricOwner } from '@/lib/lyricOwner';
 
 // Favorites are auto-downloaded too. They aren't a playlist (own tracklist via
 // getStarred / downloadFavorites), so they use this reserved id in the same
@@ -95,12 +96,16 @@ export const useAutoDownloads = create<AutoDownloadsState>((set, get) => ({
 
   reconcile: async (playlistId, background = false) => {
     if (!get().ids[playlistId] || !canRun(background)) return;
+    const owns = captureLyricOwner();
+    const current = () => owns() && !!get().ids[playlistId] && canRun(background);
     try {
       if (playlistId === FAVORITES_AUTODL_ID) {
         const { songs } = await getStarred();
+        if (!current()) return;
         await useDownloads.getState().downloadFavorites(songs);
       } else {
         const { playlist, songs } = await getPlaylist(playlistId);
+        if (!current()) return;
         await useDownloads.getState().downloadPlaylist(playlist, songs);
       }
     } catch {
@@ -127,8 +132,10 @@ export const useAutoDownloads = create<AutoDownloadsState>((set, get) => ({
   },
 
   reconcileAll: async () => {
+    const owns = captureLyricOwner();
     // Sequential on purpose: don't saturate network/disk by starting all at once.
     for (const id of Object.keys(get().ids)) {
+      if (!owns()) return;
       await get().reconcile(id, true);
     }
   },

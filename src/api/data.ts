@@ -3,7 +3,7 @@ import { customizationScope as artworkScope } from '@/lib/localCustomizations';
 import { downloadedFiles, downloadedSongAlbumId } from '@/lib/downloadsDb';
 import { completeDownloadedPlaylists } from '@/lib/downloadedPlaylists';
 import { guardDownloadedRead } from '@/lib/downloadedBrowse';
-import { canEditTracks } from '@/lib/playlistMembership';
+import { canEditTracks, completeTracklist } from '@/lib/playlistMembership';
 /**
  * Unified data layer. Screens use these functions instead of calling the
  * Subsonic API directly. The module automatically decides whether to read
@@ -214,16 +214,6 @@ async function resolveSong(id: string): Promise<Song | undefined> {
 /** Resolve one known library ID without scanning the entire catalogue. */
 export async function getSong(id: string): Promise<Song | undefined> {
   return resolveSong(id);
-}
-
-/** Final desired tracklist for an offline playlist: the outbox edit if any,
- *  or the mirror's tracklist. */
-async function currentPlaylistSongIds(id: string): Promise<string[]> {
-  await loadMirror();
-  const edited = useOfflineQueue.getState().data.playlists?.[id]?.songIds;
-  if (edited) return edited;
-  const d = await useLibraryMirror.getState().playlistDetail(id);
-  return (d?.songs ?? []).map((s) => s.id);
 }
 
 export type { Album, AlbumListType, Artist, ArtistInfo, FolderContents, FolderEntry, MusicFolder, Playlist, PodcastChannel, PodcastEpisode, RadioStation, SearchResult, Song, StarType, Starred, SubsonicAuth } from './subsonic';
@@ -1078,13 +1068,37 @@ export function getAppearsOn(artistId: string, artistName: string): Promise<Subs
  * works from the names of similar artists and never sees their ids. Offline
  * there is nothing to resolve, the phone's catalog is keyed by name.
  */
-export function getTopSongs(
+export async function getTopSongs(
   artist: string,
   count?: number,
   artistId?: string,
 ): Promise<Subsonic.Song[]> {
-  if (isOffline()) return Local.getTopSongs(artist, count);
-  return Subsonic.getTopSongs(auth(), artist, count, artistId);
+  if (isOffline()) return dedupeById(await Local.getTopSongs(artist, count));
+  const owner = useAuthStore.getState().auth;
+  if (!owner) return [];
+  const songs = await Subsonic.getTopSongs(owner, artist, count, artistId);
+  return filterSuggestedSongs(owner, dedupeById(songs));
+}
+
+/** Sample artist IDs from bounded album pages for the home shelf. */
+export async function getRandomArtists(limit: number): Promise<Subsonic.Artist[]> {
+  if (isOffline()) return getArtists();
+  const owner = useAuthStore.getState().auth;
+  if (!owner) return [];
+  const artists = new Map<string, Subsonic.Artist>();
+  const sample = Math.min(100, Math.max(40, limit * 4));
+  for (let page = 0; page < 2 && artists.size < limit; page++) {
+    const albums = await getAlbumList('random', sample, page * sample);
+    if (!currentMediaOwner(owner) || isOffline()) return [];
+    for (const album of albums) {
+      const owners = album.artists?.length ? album.artists : [{ id: album.artistId, name: album.artist }];
+      for (const { id, name } of owners) {
+        if (id && name && !artists.has(id) && name.toLowerCase() !== 'various artists') artists.set(id, { id, name });
+      }
+    }
+    if (albums.length < sample) break;
+  }
+  return [...artists.values()];
 }
 
 /** Songs similar to a given one (suggestions). Online only. */
@@ -1700,6 +1714,7 @@ async function flushOutbox(auth: Subsonic.SubsonicAuth, file: string): Promise<v
   // Playlists. Rewrites the final state of each one (create/delete/rename +
   // full tracklist via reorderPlaylist, which avoids index juggling).
   const playlists = data().playlists ?? {};
+  let playlistConflict = false;
   for (const [id, edit] of Object.entries(playlists)) {
     if (!ours()) return;
     let activeId = id, expected = edit;
@@ -1719,18 +1734,47 @@ async function flushOutbox(auth: Subsonic.SubsonicAuth, file: string): Promise<v
       } else if (edit.deleted) {
         await Subsonic.deletePlaylist(auth, id); check();
       } else {
-        if (edit.needsInitialVerification) {
+        const readTracks = async () => {
           const fresh = await Subsonic.getPlaylist(auth, id); check();
-          const ids = edit.songIds ?? [];
+          const ids = fresh.songs.map((song) => song.id);
           if (fresh.playlist.id !== id || !canEditTracks(fresh.playlist, auth.username)
-            || (fresh.playlist.name !== edit.createdName && fresh.playlist.name !== edit.name)
-            || (fresh.songs.length > 0 && (fresh.songs.length !== ids.length || fresh.songs.some((song, index) => song.id !== ids[index]))))
+            || !completeTracklist(fresh.playlist, ids)) throw new Error('Playlist is incomplete or no longer editable');
+          if (edit.needsInitialVerification && fresh.playlist.name !== edit.createdName && fresh.playlist.name !== edit.name)
             throw new Error('The new playlist changed before import');
+          return ids;
+        };
+        const desired = edit.songIds;
+        const actual = desired || edit.needsInitialVerification ? await readTracks() : undefined;
+        const base = edit.needsInitialVerification ? [] : edit.tracklistBase;
+        const rules = desired && await import('@/lib/playlistReorderRules');
+        check();
+        const result = rules && actual && desired && rules.reconcileOfflinePlaylist(actual, desired, base, edit.tracklistAttempt);
+        if (rules && desired && (!result || edit.needsInitialVerification && actual!.length > 0 && !rules.samePlaylistSequence(actual!, desired))) {
+          playlistConflict = true;
+          continue;
         }
+        if (rules && result && actual && !rules.samePlaylistSequence(actual, result)) {
+          expected = await q.checkpointPlaylistTracks(id, edit, result, auth); check();
+          // A long write to local storage or another editor can change the
+          // remote list after the first read. Never overwrite that result.
+          const fresh = await readTracks();
+          if (!rules.samePlaylistSequence(actual, fresh)) { playlistConflict = true; continue; }
+          if (data().playlists?.[id] !== expected) continue;
+          if (result.length > 0) await Subsonic.reorderPlaylist(auth, id, result);
+          else for (let index = actual.length - 1; index >= 0; index--) {
+            check();
+            if (index < actual.length - 1 && !rules.samePlaylistSequence(await readTracks(), actual.slice(0, index + 1)))
+              throw new Error('Playlist changed while clearing it');
+            if (data().playlists?.[id] !== expected) throw new Error('Playlist changed while clearing it');
+            await Subsonic.removeFromPlaylist(auth, id, index);
+          }
+          check();
+          if (!rules.samePlaylistSequence(await readTracks(), result)) { playlistConflict = true; continue; }
+        }
+        if (data().playlists?.[id] !== expected) continue;
         if (edit.name !== undefined || edit.comment !== undefined || edit.public !== undefined) {
           await Subsonic.updatePlaylist(auth, id, { name: edit.name, comment: edit.comment, public: edit.public }); check();
         }
-        if (edit.songIds) { await Subsonic.reorderPlaylist(auth, id, edit.songIds); check(); }
       }
       if (expected.createdFrom && !expected.deleted) {
         const { organizePlaylist } = await import('@/store/playlistOrganization');
@@ -1745,7 +1789,13 @@ async function flushOutbox(auth: Subsonic.SubsonicAuth, file: string): Promise<v
       if (lostNetwork(error)) break;
     }
   }
-  if (ours()) await q.flushPersistence();
+  if (ours()) {
+    await q.flushPersistence();
+    if (playlistConflict && ours()) {
+      const [{ tg }, { useToast }] = await Promise.all([import('@/i18n'), import('@/store/toast')]);
+      if (ours()) useToast.getState().show(tg('Offline playlist edits conflict with the current server list.'));
+    }
+  }
 }
 
 /**
@@ -2004,10 +2054,12 @@ export function canGoIntoPlaylist(song: Pick<Song, 'url'>): boolean {
 export async function addToPlaylist(playlistId: string, songId: string): Promise<void> {
   if (isOffline()) {
     if (!serverOffline()) return Local.addToPlaylist(playlistId, songId);
-    const ids = await currentPlaylistSongIds(playlistId);
-    useOfflineQueue.getState().setPlaylist(playlistId, { songIds: [...ids, songId] });
+    const context = playlistEditContext();
+    const ids = await editableOfflineTracklist(playlistId, context); context.check();
+    useOfflineQueue.getState().setPlaylistTracks(playlistId, ids, [...ids, songId]);
     // Save the song's metadata so it can be displayed in the offline playlist.
     const song = await resolveSong(songId);
+    context.check();
     if (song) useOfflineQueue.getState().rememberSongs([song]);
     return;
   }
@@ -2199,8 +2251,9 @@ export async function updatePlaylist(
 export async function removeFromPlaylist(id: string, index: number): Promise<void> {
   if (isOffline()) {
     if (!serverOffline()) return Local.removeFromPlaylist(id, index);
-    const ids = await currentPlaylistSongIds(id);
-    useOfflineQueue.getState().setPlaylist(id, { songIds: ids.filter((_, i) => i !== index) });
+    const context = playlistEditContext();
+    const ids = await editableOfflineTracklist(id, context); context.check();
+    useOfflineQueue.getState().setPlaylistTracks(id, ids, ids.filter((_, i) => i !== index));
     return;
   }
   return Subsonic.removeFromPlaylist(auth(), id, index);
@@ -2251,15 +2304,17 @@ export async function replacePlaylistTracklist(id: string, songIds: string[], ex
 async function writePlaylistTracklist(id: string, songIds: string[], expectedSongIds: string[] | undefined, removal: boolean): Promise<void> {
   const context = playlistEditContext();
   const { PlaylistEditQueue } = await import('@/lib/playlistMembership');
-  const { samePlaylistSequence, isPlaylistPermutation, isPlaylistRemoval } = await import('@/lib/playlistReorderRules');
+  const { reconcileOfflinePlaylist, samePlaylistSequence, isPlaylistPermutation, isPlaylistRemoval } = await import('@/lib/playlistReorderRules');
   playlistEditQueue ??= new PlaylistEditQueue();
-  const next = [...songIds], expected = expectedSongIds && [...expectedSongIds];
+  const desired = [...songIds], expected = expectedSongIds && [...expectedSongIds];
   return playlistEditQueue.run(JSON.stringify([context.profile, context.offline && !context.owner ? 'local-playlists' : id]), async () => {
     context.check();
     const detail = await getPlaylistForEditing(id); context.check();
     const ids = detail.songs.map((song) => song.id);
     context.check();
-    if ((expected && !samePlaylistSequence(ids, expected)) || !(removal ? isPlaylistRemoval(ids, next) : isPlaylistPermutation(ids, next))) {
+    const next = removal && expected ? reconcileOfflinePlaylist(ids, desired, expected) : desired;
+    if (!next || removal && !isPlaylistRemoval(expected ?? ids, desired)
+      || !removal && ((expected && !samePlaylistSequence(ids, expected)) || !isPlaylistPermutation(ids, desired))) {
       throw new Error('Playlist changed. Reopen it and try again.');
     }
     if (samePlaylistSequence(ids, next)) return;
@@ -2269,7 +2324,11 @@ async function writePlaylistTracklist(id: string, songIds: string[], expectedSon
         if (!samePlaylistSequence(actual, ids)) throw new Error('Playlist changed. Reopen it and try again.');
         return next;
       }, context.current);
-      else useOfflineQueue.getState().setPlaylist(id, { songIds: next });
+      else {
+        const outbox = useOfflineQueue.getState();
+        outbox.setPlaylistTracks(id, ids, next);
+        await outbox.flushPersistence();
+      }
     } else if (removal && next.length === 0) {
       const remaining = ids.slice();
       for (let index = remaining.length - 1; index >= 0; index--) {
@@ -2462,7 +2521,7 @@ export async function addSongsToPlaylist(id: string, songs: Subsonic.Song[], opt
       const current = await editableOfflineTracklist(id, context); ready();
       const adding = rules.missingFrom(current, songs);
       useOfflineQueue.getState().rememberSongs(adding);
-      useOfflineQueue.getState().setPlaylist(id, { songIds: [...current, ...adding.map((song) => song.id)] });
+      useOfflineQueue.getState().setPlaylistTracks(id, current, [...current, ...adding.map((song) => song.id)]);
       return wanted;
     }
     const result = await Subsonic.getPlaylist(context.owner!, id); ready();
@@ -2490,7 +2549,7 @@ export async function removeSongsFromPlaylist(id: string, songIds: string[], opt
     }
     if (context.offline) {
       const ids = await editableOfflineTracklist(id, context); ready();
-      useOfflineQueue.getState().setPlaylist(id, { songIds: ids.filter((sid) => !drop.has(sid)) });
+      useOfflineQueue.getState().setPlaylistTracks(id, ids, ids.filter((sid) => !drop.has(sid)));
       return [];
     }
     // Never read the UI/multilibrary-filtered data facade to determine indices.
@@ -2875,7 +2934,7 @@ export async function insertRecoveredPlaylistTracks(id: string, insertions: { be
     const ids = songs.map((s) => s.id); context.check();
     if (context.offline) {
       if (!context.owner) await Local.editPlaylistTracklist(id, (actual) => { context.check(); if (!samePlaylistSequence(actual, expectedSongIds)) throw new Error('Playlist changed. Reopen it and try again.'); return ids; }, context.current);
-      else { useOfflineQueue.getState().rememberSongs(songs); useOfflineQueue.getState().setPlaylist(id, { songIds: ids }); }
+      else { useOfflineQueue.getState().rememberSongs(songs); useOfflineQueue.getState().setPlaylistTracks(id, expectedSongIds, ids); }
     } else {
       // A second fresh read closes the metadata-resolution interval before writing.
       const latest = await Subsonic.getPlaylist(context.owner!, id); context.check();

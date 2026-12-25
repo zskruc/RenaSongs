@@ -11,6 +11,7 @@ import { QueryClient } from '@tanstack/react-query';
 import { applyPlaylistDrag, completePlaylistOrder, createPlaylistOrderWriter, playlistOrderRows, type PlaylistOrderRow } from '../src/lib/playlistReorder';
 import { sameTracklist } from '../src/lib/playlistMembership';
 import { reorderAutoscroll, reorderListPerf } from '../src/lib/listPerf';
+import { showUndoToast, useToast as sharedToast } from '../src/store/toast';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -216,7 +217,7 @@ function routeOrderHarness(offline: boolean) {
   visit(source); assert.equal(snippets.length, names.length);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
   const auth = { username: 'user' }, scope = { id: 'playlist', profile: 'A', auth, offline };
-  let owner = auth, profile = 'A', stored = [a, b, a2];
+  let owner = auth, profile = 'A', ownerEpoch = 0, stored = [a, b, a2];
   const visible = new Set(offline ? ['B'] : ['A', 'B']);
   const full = () => ({ playlist: { id: 'playlist', name: 'Playlist', owner: 'user', songCount: stored.length }, songs: stored });
   const ordinary = () => ({ ...full(), songs: stored.filter((song) => visible.has(song.id)) });
@@ -225,7 +226,6 @@ function routeOrderHarness(offline: boolean) {
   let write: (next: string[], expected: string[]) => Promise<void> = async () => {};
   const writes: { next: string[]; expected: string[] }[] = [], sorts: unknown[] = [], toasts: string[] = [];
   const replacements: { next: string[]; expected: string[] }[] = [], listeners = new Set<() => void>();
-  let undo: { commit(): void; undo(): void } | undefined;
   const exports: Record<string, any> = {};
   const context: Record<string, any> = {
     exports, id: 'playlist', auth, offline, profile: 'A', orderScope: scope,
@@ -234,12 +234,16 @@ function routeOrderHarness(offline: boolean) {
     openOrderRequest: { current: null }, nextOrderSession: { current: 0 }, mode: null,
     profileScopeId: () => profile, useAuthStore: { getState: () => ({ auth: owner, offline }),
       subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; } },
+    captureLyricOwner: (expected: string) => { const captured = ownerEpoch; return () => profile === expected && captured === ownerEpoch; },
     canEditPlaylist: (playlist: { readonly?: boolean; owner?: string }) => !playlist.readonly && (!playlist.owner || playlist.owner === owner.username),
     playlistOrderRows, createPlaylistOrderWriter, sameTracklist,
     getPlaylistForEditing: () => readFull(), getPlaylist: async () => ordinary(),
     reorderPlaylist: async (_id: string, next: string[], expected: string[]) => { writes.push({ next, expected }); await write(next, expected); },
-    replacePlaylistTracklist: async (_id: string, next: string[], expected: string[]) => { replacements.push({ next, expected }); },
-    showUndoToast: (_message: string, _label: string, handlers: typeof undo) => { undo = handlers; },
+    replacePlaylistTracklist: async (_id: string, next: string[], expected: string[]) => {
+      if (!sameTracklist(expected, stored.map((song) => song.id))) throw new Error('Incomplete tracklist');
+      replacements.push({ next, expected });
+    },
+    showUndoToast,
     useToast: { getState: () => ({ show: (value: string) => toasts.push(value) }) },
     setSort: (value: unknown) => sorts.push(value), setReordering: (value: unknown) => { context.mode = value; },
     setOrderRecovery: (value: unknown) => { context.orderRecoveryPending = !!value; }, setOrderBusy() {},
@@ -250,11 +254,11 @@ function routeOrderHarness(offline: boolean) {
   }).outputText;
   runInNewContext(code, context);
   return { client, key, writes, replacements, sorts, toasts, mode: () => context.mode, actions: exports.actions,
-    commit: () => undo?.commit(), undo: () => undo?.undo(), listeners: () => listeners.size,
+    commit: () => sharedToast.getState().hide(), undo: () => sharedToast.getState().runAction?.(),
     reader(next: typeof readFull) { readFull = next; }, writer(next: typeof write) { write = next; }, full, ordinary,
     stored(next: typeof stored) { stored = next; },
-    switchOwner() { owner = { username: 'other' }; profile = 'B'; context.liveOrderScope.current = { profile }; for (const listener of listeners) listener(); },
-    restoreOwner() { owner = auth; profile = 'A'; context.liveOrderScope.current = { profile }; for (const listener of listeners) listener(); },
+    switchOwner() { owner = { username: 'other' }; profile = 'B'; ownerEpoch++; context.liveOrderScope.current = { profile }; for (const listener of listeners) listener(); },
+    restoreOwner() { owner = auth; profile = 'A'; ownerEpoch++; context.liveOrderScope.current = { profile }; for (const listener of listeners) listener(); },
   };
 }
 
@@ -323,11 +327,10 @@ test('deferred removal passes the complete original sequence to guarded deletion
     try {
       if (empty) { h.stored([b]); h.client.setQueryData(h.key, h.ordinary()); }
       h.actions.removeMany([empty ? 0 : 1]);
-      assert.equal(h.listeners(), 1);
+      assert.equal(sharedToast.getState().actionLabel, 'Undo');
       h.commit(); await turn();
       assert.deepEqual(h.replacements, [{ next: empty ? [] : ['A', 'A'], expected: empty ? ['B'] : ['A', 'B', 'A'] }]);
       assert.equal(h.writes.length, 0, 'deleting entries must not use the permutation-only reorder API');
-      assert.equal(h.listeners(), 0);
     } finally { h.client.clear(); }
   }
 });
@@ -337,8 +340,8 @@ test('a filtered offline removal cannot overwrite hidden occurrences and an acco
   try {
     h.actions.removeMany([0]); h.commit(); await turn();
     assert.equal(h.replacements.length, 0, 'the full offline sequence is larger than the visible browser subset');
-    assert.equal(h.toasts.length, 1); assert.equal(h.client.getQueryState(h.key)?.isInvalidated, true);
-    assert.equal(h.listeners(), 0);
+    assert.equal(sharedToast.getState().message, "Couldn't complete the action");
+    assert.equal(h.client.getQueryState(h.key)?.isInvalidated, true);
   } finally { h.client.clear(); }
   for (const action of ['commit', 'undo'] as const) {
     const owner = routeOrderHarness(false);
@@ -349,7 +352,6 @@ test('a filtered offline removal cannot overwrite hidden occurrences and an acco
       const cached = owner.client.getQueryData(owner.key);
       owner[action](); await turn();
       assert.equal(owner.replacements.length, 0); assert.equal(owner.client.getQueryData(owner.key), cached);
-      assert.equal(owner.listeners(), 0);
     } finally { owner.client.clear(); }
   }
 });

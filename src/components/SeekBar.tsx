@@ -54,6 +54,7 @@ export function SeekBar({
   const t = useT();
   const positionSec = usePlayerStore((s) => s.positionSec);
   const songKey = usePlayerStore((s) => currentSong(s)?.id);
+  const sampleRate = usePlayerStore((s) => s.isPlaying && !s.isBuffering ? s.speed : 0);
   const PlayerSlider = sliderComponent ?? Slider;
   // Null while nobody is touching it, which is when the song is in charge.
   const [held, setHeld] = useState<{ song: string; value: number } | null>(null);
@@ -81,7 +82,8 @@ export function SeekBar({
   return (
     <View style={style}>
       <PlayerSlider
-        {...(sliderComponent ? { interactionKey: JSON.stringify([songKey, active]) } : {})}
+        {...(sliderComponent ? { interactionKey: JSON.stringify([songKey, active]),
+          playbackRate: active && held === null ? sampleRate : 0 } : {})}
         style={[styles.slider, Platform.OS === 'ios' && styles.sliderIos]}
         thumbSize={Platform.OS === 'ios' ? 12 : undefined}
         minimumValue={0}

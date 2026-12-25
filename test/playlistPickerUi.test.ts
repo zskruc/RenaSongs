@@ -5,6 +5,7 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { MenuRequestScope } from '../src/lib/menuRequest';
 import * as rules from '../src/lib/playlistMembership';
+import * as organization from '../src/lib/playlistOrganization';
 import type { Playlist, Song } from '../src/api/subsonic';
 
 type Node = { type: any; props: Record<string, any> };
@@ -60,11 +61,13 @@ function pickerHarness() {
   const mutations: { id: string; operation: string; current: () => boolean }[] = [];
   let result = deferred<string[]>();
   const created = deferred<string>(); let createCalls = 0;
-  const notices: string[] = [], invalidations: unknown[] = [], reconciles: unknown[] = [];
+  const notices: string[] = [], invalidations: unknown[] = [], reconciles: unknown[] = [], destinations: string[] = [];
+  const profileOrganization = { data: {} as organization.PlaylistOrganization, profile: 'test-profile' };
   const picker = { session: 1, songs: [song('a'), song('b')], close: () => {} };
   const deps: Record<string, any> = {
     react, 'react/jsx-runtime': { jsx: (type: unknown, props: object) => ({ type, props }), jsxs: (type: unknown, props: object) => ({ type, props }) },
-    'react-native': { ActivityIndicator: 'Spinner', Modal: 'Modal', Pressable: 'Pressable', ScrollView: 'Scroll', Text: 'Text', View: 'View', StyleSheet: { absoluteFill: {} } },
+    'react-native': { ActivityIndicator: 'Spinner', Modal: 'Modal', Pressable: 'Pressable', FlatList: 'FlatList', Text: 'Text', View: 'View', StyleSheet: { absoluteFill: {} } },
+    '@/components/glass': { GlassTextInput: 'Input' },
     '@/components/MenuMorphItem': { MenuMorphItem: 'Pressable' },
     '@tanstack/react-query': { useQuery: () => ({ data: lists, isLoading: false }), useQueryClient: () => ({ invalidateQueries: (value: unknown) => invalidations.push(value) }) },
     '@/api/data': {
@@ -87,9 +90,11 @@ function pickerHarness() {
     '@/hooks/useScreenSize': { useScreenSize: () => ({ height: 900 }) },
     '@/hooks/useBottomSheetAnim': { useBottomSheetAnim: () => ({ dismiss: (after: () => void) => after(), dismissing: { value: false } }) },
     '@/i18n': { songsLabel: (count: number) => `${count} songs`, useT: () => (key: string, values?: Record<string, unknown>) => key.replace(/\{([^}]+)\}/g, (_, name: string) => String(values?.[name])) },
-    '@/lib/menuRequest': { MenuRequestScope }, '@/lib/playlistMembership': rules,
+    '@/lib/menuRequest': { MenuRequestScope }, '@/lib/playlistMembership': rules, '@/lib/playlistOrganization': organization,
     '@/store/auth': { useAuthStore: Object.assign((select: (value: object) => unknown) => select(auth), { getState: () => auth }), profileScopeId: () => auth.auth.url },
     '@/store/autoDownloads': { useAutoDownloads: { getState: () => ({ reconcile: (id: string) => reconciles.push(id) }) } },
+    '@/store/playlistOrganization': { usePlaylistOrganization: () => profileOrganization,
+      organizePlaylist: async (_profile: string, change: { playlistId: string }) => { destinations.push(change.playlistId); } },
     '@/store/playlistPicker': { usePlaylistPicker: Object.assign((select: (value: unknown) => unknown) => select(picker), { getState: () => picker }) },
     '@/store/settings': { useSettings: (select: (value: object) => unknown) => select({ language: 'en' }) },
     '@/store/toast': { useToast: (select: (value: object) => unknown) => select({ show: (value: string) => notices.push(value) }) },
@@ -106,12 +111,13 @@ function pickerHarness() {
   const render = () => inner.render(component, innerProps);
   const find = (tree: Node | null, predicate: (value: Node) => boolean): Node[] => {
     if (!tree || typeof tree !== 'object') return [];
-    const children = [tree.props?.children].flat(Infinity).filter(Boolean) as Node[];
+    const children = [tree.props?.children, tree.type === 'FlatList' ? tree.props.data.slice(0, 12)
+      .map((item: Playlist, index: number) => tree.props.renderItem({ item, index })) : null].flat(Infinity).filter(Boolean) as Node[];
     return [...(predicate(tree) ? [tree] : []), ...children.flatMap((value) => find(value, predicate))];
   };
   const rows = (tree: Node) => find(tree, (value) => value.props?.accessibilityRole === 'checkbox');
   const dialog = (tree: Node) => find(tree, (value) => value.type === 'Dialog')[0];
-  return { auth, lists, props, picker, outer, inner, mount, render, rows, dialog, find, reads, mutations, notices, invalidations, reconciles, created,
+  return { auth, lists, props, picker, outer, inner, mount, render, rows, dialog, find, reads, mutations, notices, invalidations, reconciles, created, destinations, profileOrganization,
     closes: () => closes, createCalls: () => createCalls,
     replaceResult: () => { result = deferred<string[]>(); return result; },
     result: () => result, setAutomaticRead: (value: boolean) => { automaticRead = value; },
@@ -138,6 +144,7 @@ test('an in-place picker edit synchronously locks duplicate taps, keeps the shee
   const after = h.rows(h.render());
   assert.deepEqual(after.slice(0, 3).map((value) => value.props.accessibilityState.checked), [false, true, true]);
   assert.equal(h.closes(), 0); assert.deepEqual(h.reconciles, ['some']);
+  assert.deepEqual(h.destinations, ['some']);
   const next = h.replaceResult(); after[1].props.onPress();
   assert.equal(h.mutations.at(-1)!.operation, 'remove'); next.resolve([]); await tick();
   assert.equal(h.rows(h.render())[1].props.accessibilityState.checked, false);
@@ -187,6 +194,21 @@ test('an old profile-change effect cannot close a replacement global picker sess
   const h = pickerHarness(); h.mount(); h.picker.session++;
   h.auth.auth = { url: 'https://two.test', username: 'two' };
   assert.equal(h.renderOuter(), null); assert.equal(h.closes(), 0);
+  h.inner.unmount(); h.outer.unmount();
+});
+
+test('the search and recently used destinations appear without looking up every playlist', () => {
+  const h = pickerHarness();
+  for (let i = 0; i < 40; i++) h.lists.push({ id: `p${i}`, name: i === 39 ? 'Café Friday' : `Playlist ${i}` });
+  h.profileOrganization.data = { ...organization.EMPTY_PLAYLIST_ORGANIZATION, recentDestinations: ['p39'] };
+  h.mount();
+  const tree = h.render();
+  const list = h.find(tree, (view) => view.type === 'FlatList')[0];
+  assert.equal(list.props.data[0].id, 'p39');
+  assert.ok(h.reads[0].lists.length <= 12);
+  const input = h.find(tree, (view) => view.props.accessibilityLabel === 'Search playlists')[0];
+  input.props.onChangeText('cafe');
+  assert.deepEqual(Array.from(h.find(h.render(), (view) => view.type === 'FlatList')[0].props.data, (value: Playlist) => value.id), ['p39']);
   h.inner.unmount(); h.outer.unmount();
 });
 import { defaultCustomizationBoundary } from './helpers/defaultCustomizationBoundary';

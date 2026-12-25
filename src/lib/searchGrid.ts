@@ -8,7 +8,7 @@ export type SearchGridItem =
 /** Keep a debounced response out of a newer input, including a cleared box. */
 export function currentSearchData<T>(input: string, requested: string, data: T | undefined): T | undefined {
   const query = input.trim();
-  return query.length > 1 && query === requested ? data : undefined;
+  return musicQueryReady(query) && query === requested ? data : undefined;
 }
 
 /** Identity partitions cached answers and recycled views by account and mode. */
@@ -49,4 +49,10 @@ export function searchGridGeometry(contentWidth: number, kind: SearchGridKind, g
   const fit = Math.max(1, Math.floor((width + spacing) / (64 + spacing)));
   const columns = Math.min(8, fit, Math.max(minimum, Math.round(width / ideal)));
   return { columns, cardWidth: Math.max(1, Math.floor((width - spacing * (columns - 1)) / columns)) };
+}
+/** A single CJK character can be a complete music query. */
+export function musicQueryReady(query: string): boolean {
+  const characters = Array.from(query.trim());
+  return characters.length > 1 || (characters.length === 1 &&
+    /[\u3040-\u30ff\u31f0-\u31ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff\u{20000}-\u{323af}]/u.test(characters[0]));
 }

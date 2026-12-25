@@ -58,6 +58,7 @@ import { LocateCurrentTrackButton } from '@/components/LocateCurrentTrackButton'
 import { useT } from '@/i18n';
 import { artistTargets } from '@/lib/artistNav';
 import { haptic } from '@/lib/haptics';
+import { queueUsesSource } from '@/lib/queue';
 import { voltaDetailBackground } from '@/lib/voltaPalette';
 import { minidiscAlbumCoverSize, type MinidiscAlbumPalette } from '@/lib/minidiscAlbumPalette';
 import { MinidiscAlbumHeader } from '@/components/volta/MinidiscAlbumHeader';
@@ -394,7 +395,7 @@ export function TrackListView({
   const headerSourceHref = playbackSourceHref ?? primuseAlbumPresentation?.sourceHref
     ?? albumArtistPresentation?.sourceHref ?? (playlistId ? `/playlist/${playlistId}` : undefined);
   const showPause = usePlayerStore((state) =>
-    state.isPlaying && !!headerSourceHref && state.sourceHref === headerSourceHref && state.queue.length > 0,
+    state.isPlaying && queueUsesSource(state, headerSourceHref),
   );
   const playLabel = t(showPause ? 'Pause' : 'Play');
   const scrollY = useSharedValue(0);
@@ -716,7 +717,7 @@ export function TrackListView({
 
   function pressPlay() {
     const player = usePlayerStore.getState();
-    if (headerSourceHref && player.sourceHref === headerSourceHref && player.queue.length > 0) {
+    if (queueUsesSource(player, headerSourceHref)) {
       player.toggle();
     } else if (songs.length > 0) {
       void onPlay(0);

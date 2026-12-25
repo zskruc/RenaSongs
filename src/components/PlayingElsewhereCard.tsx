@@ -140,6 +140,12 @@ export function PlayingElsewhereCard() {
   const ownPlaying = usePlayerStore((s) => s.isPlaying);
   const [focused, setFocused] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [lastLocalPause, setLastLocalPause] = useState(0);
+  const [wasPlaying, setWasPlaying] = useState(ownPlaying);
+  if (ownPlaying !== wasPlaying) {
+    setWasPlaying(ownPlaying);
+    if (wasPlaying) setLastLocalPause(Date.now());
+  }
   useFocusEffect(
     useCallback(() => {
       setFocused(true);
@@ -153,7 +159,7 @@ export function PlayingElsewhereCard() {
       // This phone's entry about a song it is no longer on (see `ownReports`).
       return entries.filter((e) => e.playerName !== CLIENT_NAME || !own.has(e.song.id));
     },
-    enabled: !!auth && !offline && auth.serverType !== 'jellyfin',
+    enabled: focused && !!auth && !offline && auth.serverType !== 'jellyfin',
     staleTime: POLL_MS,
     // The card is what shows this, so none of the retries a list gets.
     retry: false,
@@ -167,13 +173,13 @@ export function PlayingElsewhereCard() {
     queryFn: () => getPlayQueue(auth!),
     // After the live list has answered, or failed to: a server without it can
     // still have a queue somebody left.
-    enabled: serverSide && (!!data || isError) && !live,
+    enabled: focused && serverSide && !ownPlaying && (!!data || isError) && !live,
     staleTime: QUEUE_POLL_MS,
     refetchInterval: focused ? QUEUE_POLL_MS : false,
   });
   // Not while something plays here: that is newer than whatever was left, and
   // the server hears so at the next save.
-  const leftOffer = live || ownPlaying ? null : leftQueue(saved);
+  const leftOffer = live || ownPlaying || savedAt < lastLocalPause ? null : leftQueue(saved);
   const left = leftOffer && !taken.has(offerKey(leftOffer)) ? leftOffer : null;
   const entry: Offer | null = live ?? left;
   const fetchedAt = live ? dataUpdatedAt : savedAt;

@@ -19,7 +19,8 @@ const text = readFileSync(new URL('../src/store/player.ts', import.meta.url), 'u
 const ast = ts.createSourceFile('player.ts', text, ts.ScriptTarget.Latest, true);
 const functions = new Set(['loadIndexSource', 'isOpenListTrack', 'wholeSourceFor', 'sourceFor', 'currentSong', 'flushPodcastSample', 'beginLongFormTrack',
   'parkLongFormSource', 'currentAudiobookSample', 'observeLongFormState', 'initAudiobookProgressTracking', 'clearFinishedAudiobookProgress']);
-const variables = new Set(['openListLoad', 'longFormOwner', 'resumeSeekGeneration', 'longFormInitialized', 'lastPodcastSample', 'audiobookTracker']);
+const variables = new Set(['openListLoad', 'longFormOwner', 'resumeSeekGeneration', 'longFormInitialized', 'lastPodcastSample',
+  'audiobookTracker', 'finishedSourceGeneration']);
 const declarations = ast.statements.filter((node) => ts.isFunctionDeclaration(node) && functions.has(node.name?.text ?? '')
   || ts.isVariableStatement(node) && node.declarationList.declarations.some((declaration) => variables.has(declaration.name.getText(ast))))
   .map((node) => node.getText(ast)).join('\n');

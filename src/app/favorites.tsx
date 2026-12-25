@@ -20,6 +20,7 @@ import { useDownloadMessage } from '@/hooks/useDownloadMessage';
 import { useSongSort } from '@/hooks/useSongSort';
 import { songsLabel, useT } from '@/i18n';
 import { formatTotalDuration } from '@/lib/format';
+import { captureLyricOwner } from '@/lib/lyricOwner';
 import { useAuthStore } from '@/store/auth';
 import { FAVORITES_AUTODL_ID, useAutoDownloads } from '@/store/autoDownloads';
 import { groupDownloadState, useDownloads } from '@/store/downloads';
@@ -124,6 +125,8 @@ export default function FavoritesScreen() {
     // the heart icons on rows, which read from ['starred']). The real unstar is
     // deferred until the toast expires; «Undo» cancels it.
     const prev = queryClient.getQueryData<{ songs: Song[] }>(['starred']);
+    const current = captureLyricOwner();
+    let restore = ids;
     if (prev) {
       queryClient.setQueryData(['starred'], {
         ...prev,
@@ -136,14 +139,28 @@ export default function FavoritesScreen() {
         : t('{n} removed from favorites', { n: sel.length }),
       t('Undo'),
       {
-        commit: () => {
-          Promise.all(sel.map((s) => unstar(s.id)))
-            .catch(() => useToast.getState().show(t("Couldn't complete the action")))
-            .finally(() => queryClient.invalidateQueries({ queryKey: ['starred'] }));
+        current,
+        failed: t("Couldn't complete the action"),
+        commit: async () => {
+          const settled = await Promise.allSettled([...ids].map(async (id) => {
+            if (current()) await unstar(id);
+          }));
+          restore = new Set([...ids].filter((_, index) => settled[index]?.status === 'rejected'));
+          if (restore.size) throw new Error('Favorites could not all be removed');
         },
+        refresh: () => { void queryClient.invalidateQueries({ queryKey: ['starred'] }); },
         undo: () => {
-          if (prev) queryClient.setQueryData(['starred'], prev);
-          else queryClient.invalidateQueries({ queryKey: ['starred'] });
+          if (!prev) return;
+          queryClient.setQueryData<{ songs: Song[] }>(['starred'], (data) => {
+            if (!data) return;
+            const songs = [...data.songs], present = new Set(songs.map((song) => song.id));
+            for (const [index, song] of prev.songs.entries()) {
+              if (!restore.has(song.id) || present.has(song.id)) continue;
+              songs.splice(index, 0, song);
+              present.add(song.id);
+            }
+            return { ...data, songs };
+          });
         },
       },
     );

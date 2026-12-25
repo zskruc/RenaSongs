@@ -284,7 +284,7 @@ function indexedResults(songs: Song[]): SearchResult {
 export async function searchMusicIndex(query: string, identity = musicIndexIdentity(), signal?: AbortSignal): Promise<SearchResult> {
   const owns = captureLyricOwner(identity.profile), current = () => owns() && sameIdentity(identity) && !signal?.aborted;
   if (!current()) throw new Error('Music source changed');
-  const text = foldMusicText(query); if (text.length < 2) return { songs: [], albums: [], artists: [] };
+  const text = foldMusicText(query); if (!musicQueryReady(text)) return { songs: [], albums: [], artists: [] };
   const lease = await db(identity), handle = lease.handle, pattern = like(text), compact = like(text.replace(/\s/g, ''));
   try { const rows = await handle.getAllAsync<{ data: string }>(`SELECT data FROM tracks WHERE generation=(SELECT generation FROM state WHERE id=1)
     AND (original LIKE ? ESCAPE '\\' OR roman LIKE ? ESCAPE '\\' OR compact LIKE ? ESCAPE '\\' OR initials LIKE ? ESCAPE '\\' OR path LIKE ? ESCAPE '\\')
@@ -325,3 +325,4 @@ export async function clearMusicDiscoveryProfile(profile: string) {
   const files = await FileSystem.readDirectoryAsync(ROOT).catch(() => []);
   for (const name of files) if (name.startsWith(prefix) && /^[a-z0-9-]+\.db(?:-wal|-shm)?$/i.test(name)) await FileSystem.deleteAsync(`${ROOT}${name}`, { idempotent: true });
 }
+import { musicQueryReady } from '@/lib/searchGrid';

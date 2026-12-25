@@ -8,13 +8,13 @@ const auth = (username: string) => ({ username, serverUrl: 'https://test' }) as 
 const song = (id: string): Song => ({ id, title: id, duration: 100 });
 function deferred<T>() { let resolve!: (value: T) => void;
   const promise = new Promise<T>((yes) => { resolve = yes; }); return { promise, resolve }; }
-function harness(preparation?: { ready(): boolean; start(auth: SubsonicAuth, current: () => boolean): Promise<boolean> }) {
+function harness(preparation?: { ready(): boolean; start(auth: SubsonicAuth, current: () => boolean): Promise<boolean> }, resumeOnReconnect = false) {
   const state = { auth: auth('A') as SubsonicAuth | null, allowed: true, limit: 1 };
   let items: DownloadQueueItem[] = [], paused = false;
   const activities: DownloadQueueActivity[] = [];
   const queue = createDownloadQueue({ owner: () => state.auth, profile: (value) => value.username,
     allowed: () => state.allowed, limit: () => state.limit, update: (next, value) => { items = next; paused = value; },
-    activity: (activity) => activities.push(activity), preparation });
+    activity: (activity) => activities.push(activity), preparation, resumeOnReconnect });
   return { state, queue, activities, items: () => items, paused: () => paused };
 }
 
@@ -285,6 +285,31 @@ test('an idle offline session cannot leave the first explicit online download pa
   assert.equal(starts, 1, 'an explicit new online task must not inherit an empty offline pause marker');
   assert.equal(await work, 'completed'); await tick();
   assert.equal(h.paused(), false);
+});
+
+test('connectivity pauses can recover automatically, and explicit pauses still need Start all', async () => {
+  const h = harness(undefined, true), gate = deferred<void>();
+  let runs = 0;
+  const pending = h.queue.add(song('resume'), 'batch', async (context) => {
+    runs++;
+    if (runs === 1) await gate.promise;
+    context.check();
+  });
+  await tick();
+  h.state.allowed = false; h.queue.sync();
+  gate.resolve(); await tick();
+  assert.equal(h.items()[0].status, 'paused');
+  h.state.allowed = true; h.queue.sync();
+  assert.equal(await pending, 'completed');
+  assert.equal(runs, 2);
+  await h.queue.pauseAll();
+  const next = h.queue.add(song('manual'), 'batch', async () => { runs++; }, true);
+  await h.queue.pauseAll();
+  h.state.allowed = false; h.queue.sync();
+  h.state.allowed = true; h.queue.sync(); await tick();
+  assert.equal(runs, 2);
+  await h.queue.resumeAll();
+  assert.equal(await next, 'completed');
 });
 
 test('adding a new song preserves a real paused batch and does not resume it automatically', async () => {

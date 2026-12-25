@@ -177,6 +177,7 @@ interface LrclibResult {
   plainLyrics?: string | null;
   instrumental?: boolean;
   lyricsfile?: string | null;
+  duration?: number | null;
 }
 
 function pickLrclibText(r: LrclibResult | undefined): string | null {
@@ -186,6 +187,31 @@ function pickLrclibText(r: LrclibResult | undefined): string | null {
   // Do not turn a provider format we cannot read into "no lyrics". A strict
   // batch keeps it failed/retryable rather than saving a false missing marker.
   if (r.lyricsfile?.trim()) throw new Error('Lyrics provider format is not supported');
+  return null;
+}
+
+function pickSearchedLyrics(results: LrclibResult[], duration?: number): string | null {
+  if (!duration || !Number.isFinite(duration) || duration <= 0) {
+    for (const record of results) {
+      const text = pickLrclibText(record);
+      if (text) return text;
+    }
+    return null;
+  }
+  const distance = (record: LrclibResult) => typeof record?.duration === 'number' && record.duration > 0
+    ? Math.abs(record.duration - duration) : Infinity;
+  const close = results.filter((record) => record && !record.instrumental && distance(record) <= 4)
+    .sort((a, b) => distance(a) - distance(b));
+  const timed = close.find((record) => record.syncedLyrics?.trim());
+  if (timed) return pickLrclibText(timed);
+  for (const record of [...close, ...results]) {
+    if (!record || record.instrumental) continue;
+    const text = record.plainLyrics?.trim() || record.syncedLyrics
+      ?.replace(/\[\d{1,3}:\d{2}(?:[.:]\d+)?\][ \t]*/g, '')
+      .replace(/<\d{1,3}:\d{2}(?:[.:]\d+)?>/g, '').trim();
+    if (text) return text;
+  }
+  if (results.some((record) => !record?.instrumental && record?.lyricsfile?.trim())) throw new Error('Lyrics provider format is not supported');
   return null;
 }
 
@@ -253,10 +279,8 @@ async function fetchLrclib(song: Song, options: { strict?: boolean; stillCurrent
     if (!res.ok) { if (options.strict) throw new Error('Lyrics provider failed'); return null; }
     if (!Array.isArray(res.data)) throw new Error('Unexpected lyrics provider response');
     const results = res.data as LrclibResult[];
-    for (const r of results) {
-      const text = pickLrclibText(r);
-      if (text) return text;
-    }
+    const text = pickSearchedLyrics(results, song.duration);
+    if (text) return text;
     trace(`search matched nothing (${results.length} results)`, song);
     return null;
   } catch (e) {

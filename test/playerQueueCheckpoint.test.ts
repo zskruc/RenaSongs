@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { createStore } from 'zustand/vanilla';
 import ts from 'typescript';
+import { nextPlayable, removeFrom, resumableAt, songOver } from '../src/lib/queue';
 
 const source = readFileSync(new URL('../src/store/player.ts', import.meta.url), 'utf8');
 const ast = ts.createSourceFile('player.ts', source, ts.ScriptTarget.Latest, true);
@@ -11,21 +12,23 @@ const functions = new Set(['safeKey', 'serverQueueKey', 'queueStorageKey', 'queu
   'queueSnapshotMatches', 'commitQueuePayload', 'savePositionCheckpoint', 'saveQueueLocal', 'clearQueueLocal',
   'isOpenListTrack', 'currentSong', 'reloadCurrent']);
 const variables = new Set(['queueDirty', 'queueContentVersion', 'queueSaveContext', 'queueWriteTails', 'lastPositionCheckpointAt',
-  'localSavedAt', 'loadToken', 'resumeSeekGeneration', 'speedIntentGeneration', 'listeningIntent', 'chapterStoppedLoad']);
+  'localSavedAt', 'loadToken', 'resumeSeekGeneration', 'speedIntentGeneration', 'listeningIntent', 'chapterStoppedLoad',
+  'queueNeedsSource', 'finishedSourceGeneration', 'activeSourceGeneration']);
 const declarations = ast.statements.filter((node) => ts.isFunctionDeclaration(node) && functions.has(node.name?.text ?? '')
   || ts.isVariableStatement(node) && node.declarationList.declarations.some((item) => variables.has(item.name.getText(ast))))
   .map((node) => node.getText(ast)).join('\n');
-let restore = '', dirty = '', toggle = '';
+let restore = '', dirty = '', toggle = '', remove = '';
 function visit(node: ts.Node) {
   if (ts.isPropertyAssignment(node) && node.name.getText(ast) === 'restoreFromStorage') restore = node.initializer.getText(ast);
   if (ts.isPropertyAssignment(node) && node.name.getText(ast) === 'toggle') toggle = node.initializer.getText(ast);
+  if (ts.isPropertyAssignment(node) && node.name.getText(ast) === 'removeAt') remove = node.initializer.getText(ast);
   if (ts.isIfStatement(node) && node.thenStatement.getText(ast).includes('queueDirty = true;')
     && node.thenStatement.getText(ast).includes('queueContentVersion++')) dirty = node.getText(ast);
   ts.forEachChild(node, visit);
 }
-visit(ast); assert.ok(restore && dirty && toggle);
+visit(ast); assert.ok(restore && dirty && toggle && remove);
 const executable = ts.transpileModule(`${declarations}\nexports.save=saveQueueLocal;exports.clear=clearQueueLocal;
-exports.restore=${restore};exports.toggle=${toggle};exports.observe=(st,prev)=>{${dirty}};
+exports.restore=${restore};exports.toggle=${toggle};exports.remove=${remove};exports.observe=(st,prev)=>{${dirty}};
 exports.current=()=>queueSaveContext?.current();exports.savedAt=()=>localSavedAt;
 exports.cancel=()=>{loadToken++;};exports.seekIntent=()=>{resumeSeekGeneration++;};
 exports.flush=async()=>{await Promise.allSettled([...queueWriteTails.values()]);};`, {
@@ -42,7 +45,7 @@ function harness() {
   let now = 1_000_000, hold: Promise<unknown> | undefined, fail = false, checkpointRead: Promise<any> | undefined;
   const app = { currentState: 'background' }, disk = new Map<string, string>();
   const writes: any[] = [], checkpoints: any[] = [], positions = new Map<string, any>(), loads: string[] = [], seeks: number[] = [];
-  const loadAutoplay: boolean[] = [];
+  const loadAutoplay: boolean[] = [], output: string[] = [];
   const api: any = {}, noop = () => {}, profileScopeId = () => auth.getState().auth.serverUrl;
   const authModule = { useAuthStore: auth, profileScopeId };
   function load(path: string, imports: Record<string, any>) {
@@ -55,6 +58,8 @@ function harness() {
   const owner = load('src/lib/lyricOwner.ts', { '@/store/auth': authModule });
   const identity = load('src/lib/playbackCheckpoint.ts', { 'expo-crypto': {}, 'expo-file-system/legacy': { documentDirectory: 'file:///test/' }, './lyricOwner': owner });
   const host: any = { exports: api, Date: { now: () => now }, AppState: app, usePlayerStore: state, useAuthStore: auth,
+    removeFrom, resumableAt, songOver, playableOffline: () => true,
+    nextIndex: () => nextPlayable(state.getState().queue, state.getState().index, state.getState().repeat),
     get: state.getState, set: state.setState, profileScopeId, primaryUrl: (value: any) => value.serverUrl,
     captureLyricOwner: owner.captureLyricOwner, rememberListeningState: noop,
     playedSavedQueueId: undefined, savedQueueScope: profileScopeId,
@@ -78,6 +83,8 @@ function harness() {
     clearPlaybackCheckpoint: async (profile: string, key: string) => { positions.delete(profile + key); },
     attachAppState: noop, queueOrigin: '',
     cancelPlaybackRecovery: noop, endBootQuiet: noop, remoteKind: () => null, isManualOffline: () => false,
+    activePlayer: () => ({ pause: () => output.push('pause'), play: () => output.push('play') }),
+    scheduleSync: noop,
     loadIndex: async (index: number, autoplay: boolean) => {
       api.cancel();
       loads.push(state.getState().queue[index].id);
@@ -87,12 +94,41 @@ function harness() {
     seekActive: (position: number) => seeks.push(position),
   };
   runInNewContext(executable, host); state.subscribe(api.observe);
-  return { api, state, auth, a, b, app, disk, writes, checkpoints, positions, loads, loadAutoplay, seeks,
+  return { api, state, auth, a, b, app, disk, writes, checkpoints, positions, loads, loadAutoplay, seeks, output,
     advance(ms: number) { now += ms; }, hold(promise: Promise<unknown>) { hold = promise; },
     fail(value: boolean) { fail = value; }, checkpointRead(value: Promise<any>) { checkpointRead = value; },
     async flush() { await api.flush(); await tick(); },
   };
 }
+
+test('removing the last current item pauses the old source and leaves the previous one ready at zero', async () => {
+  const h = harness();
+  h.state.setState({ index: 1, isPlaying: true, positionSec: 12, queuedCount: 0, savedQueueId: 'queue-live' });
+  await h.api.remove(1);
+  assert.deepEqual(h.output, ['pause']);
+  assert.deepEqual(h.loads, ['one']);
+  assert.deepEqual(h.loadAutoplay, [false]);
+  assert.equal(h.state.getState().positionSec, 0);
+  assert.equal(h.state.getState().isPlaying, false);
+
+  const continuing = harness();
+  continuing.state.setState({ isPlaying: true, queuedCount: 0 });
+  await continuing.api.remove(0);
+  assert.deepEqual(continuing.output, []);
+  assert.deepEqual(continuing.loads, ['two']);
+  assert.deepEqual(continuing.loadAutoplay, [true]);
+});
+
+test('Play replaces a finished source with the added song or restarts the finished one', async () => {
+  for (const index of [0, 1]) {
+    const h = harness();
+    h.state.setState({ index, isPlaying: false, positionSec: 100, durationSec: 100 });
+    h.api.toggle(); await tick();
+    assert.deepEqual(h.loads, ['two']);
+    assert.deepEqual(h.loadAutoplay, [true]);
+    assert.deepEqual(h.output, []);
+  }
+});
 
 test('actual periodic queue saves use tiny checkpoints in background and foreground, never re-encrypt unchanged songs', async () => {
   const h = harness(); h.api.save(); await h.flush(); assert.equal(h.writes.length, 1);

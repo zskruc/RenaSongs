@@ -29,6 +29,7 @@ interface Entry {
 interface Options {
   owner: () => SubsonicAuth | null; profile: (auth: SubsonicAuth) => string; allowed: () => boolean;
   limit: () => number; update: (items: DownloadQueueItem[], paused: boolean) => void;
+  resumeOnReconnect?: boolean;
   activity?: (activity: DownloadQueueActivity) => void;
   preparation?: {
     ready: () => boolean;
@@ -37,10 +38,10 @@ interface Options {
 }
 const terminal = (state: DownloadStatus) => state === 'completed' || state === 'failed' || state === 'cancelled';
 
-/** A session queue, partitioned by account. Completed audio stays in the
- * existing catalog; pending tasks never silently restart after app launch. */
+/** The worker queue is partitioned by account. Durable job descriptions are owned by its caller. */
 export function createDownloadQueue(options: Options) {
   const entries = new Map<string, Entry>(), paused = new Set<string>();
+  const suspended = new Set<string>();
   // Replaced/hidden entries can still own an unabortable file commit. Keep
   // their leases until settled, independent of the visible queue generation.
   const leases = new Map<Promise<void>, string>();
@@ -64,7 +65,7 @@ export function createDownloadQueue(options: Options) {
   let preparationEpoch = 0;
   const profile = () => { const auth = options.owner(); return auth ? options.profile(auth) : ''; };
   const activity = (): DownloadQueueActivity => {
-    const scope = profile(), queuePaused = paused.has(scope);
+    const scope = profile(), queuePaused = paused.has(scope) || suspended.has(scope);
     let queued = 0, downloading = 0, completed = 0, total = 0, bytesWritten = 0, bytesTotal = 0;
     for (const entry of entries.values()) {
       const item = entry.item;
@@ -90,7 +91,7 @@ export function createDownloadQueue(options: Options) {
         if (old && old.status === item.status && old.bytesWritten === item.bytesWritten && old.bytesTotal === item.bytesTotal
           && old.error === item.error && old.groups.length === item.groups.length && old.groups.every((group, index) => group === item.groups[index])) return old;
         return entry.snapshot = { ...item, groups: [...item.groups] };
-      }), paused.has(scope)); reportActivity(); };
+      }), paused.has(scope) || suspended.has(scope)); reportActivity(); };
     if (immediate) { if (timer) clearTimeout(timer); flush(); }
     else if (!timer) timer = setTimeout(flush, 150);
   };
@@ -112,9 +113,10 @@ export function createDownloadQueue(options: Options) {
     entry.interrupting = hold(entry.profile, Promise.resolve(work).then(() => {}, () => {}).finally(() => { entry.interrupting = undefined; kick(); }));
     return entry.interrupting;
   };
-  const pauseProfile = (scope: string) => {
+  const pauseProfile = (scope: string, temporary = false) => {
     preparationEpoch++;
-    paused.add(scope);
+    if (temporary) suspended.add(scope);
+    else { suspended.delete(scope); paused.add(scope); }
     return Promise.all([...entries.values()].filter((entry) => entry.profile === scope).map((entry) => interrupt(entry, false)));
   };
   const sync = () => {
@@ -123,7 +125,15 @@ export function createDownloadQueue(options: Options) {
       if (owner) void pauseProfile(options.profile(owner));
       owner = next;
     }
-    if (next && !options.allowed()) void pauseProfile(options.profile(next));
+    if (next) {
+      const scope = options.profile(next);
+      if (!options.allowed() && !suspended.has(scope)) void pauseProfile(scope, options.resumeOnReconnect);
+      else if (options.allowed() && suspended.delete(scope) && !paused.has(scope)) {
+        for (const entry of entries.values()) if (entry.profile === scope && entry.item.status === 'paused' && !entry.policyPaused) {
+          entry.item.status = 'queued';
+        }
+      }
+    }
     if (next) for (const entry of entries.values()) if (entry.profile === options.profile(next) && entry.permitted && !terminal(entry.item.status)) {
       if (!entry.permitted(entry.item.groups)) {
         entry.policyPaused = true;
@@ -248,7 +258,7 @@ export function createDownloadQueue(options: Options) {
       preparationEpoch++;
       const scope = profile();
       const work = [...entries.values()].filter((entry) => entry.profile === scope).map((entry) => interrupt(entry, true));
-      paused.delete(scope); publish(); await Promise.all(work);
+      paused.delete(scope); suspended.delete(scope); publish(); await Promise.all(work);
     },
     cancelGroup(group: string, targetScope = profile()) {
       // Cleaning an old account's RSS group must not revoke a promotion the
@@ -285,7 +295,7 @@ export function createDownloadQueue(options: Options) {
       await Promise.all(own.map((entry) => interrupt(entry, true)));
       await settle(scope);
       for (const entry of own) if (entries.get(entry.item.key) === entry) entries.delete(entry.item.key);
-      paused.delete(scope); publish();
+      paused.delete(scope); suspended.delete(scope); publish();
     },
     async drainAndClear(work?: () => Promise<void>) {
       preparationEpoch++;
@@ -294,7 +304,7 @@ export function createDownloadQueue(options: Options) {
         const current = [...entries.values()];
         await Promise.all(current.map((entry) => interrupt(entry, true)));
         await settle();
-        entries.clear(); paused.clear(); publish();
+        entries.clear(); paused.clear(); suspended.clear(); publish();
         await work?.();
       } finally { draining = false; publish(); kick(); }
     },

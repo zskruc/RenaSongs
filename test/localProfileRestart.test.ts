@@ -29,6 +29,7 @@ function openSession(disk: Map<string, string>, ping = async () => {}, reachable
   const api: Record<string, any> = {};
   const write = async (key: string, value: string) => { options.beforeWrite?.(key); disk.set(key, value); };
   const mocks: Record<string, unknown> = {
+    './toast': { settleUndo: async () => {} },
     zustand: { create }, '@/api/backend': { ping, reachable, SubsonicRequestError, normalizeUrl: (url: string) => url, ...options.backend },
     '@/i18n': { tg: (message: string) => message },
     '@/lib/serverUrls': { primaryUrl: (auth: typeof a & { scopeUrl?: string }) => auth.scopeUrl ?? auth.serverUrl },
@@ -266,10 +267,12 @@ test('an in-flight address edit cannot restore a server after switching to a loc
 test('a late server selection cannot overwrite a newer local selection on disk', async () => {
   const disk = new Map([[KEY, JSON.stringify(a)], [PROFILES, JSON.stringify([a, b, folder])]]);
   let releasePing!: () => void;
-  const session = openSession(disk, () => new Promise((resolve) => { releasePing = resolve; }));
+  let markStarted!: () => void;
+  const pingStarted = new Promise<void>((resolve) => { markStarted = resolve; });
+  const session = openSession(disk, () => new Promise((resolve) => { releasePing = resolve; markStarted(); }));
   await session.auth.getState().hydrate();
   const older = session.auth.getState().switchProfile(b);
-  await Promise.resolve();
+  await pingStarted;
   await session.auth.getState().switchProfile(folder);
   releasePing();
   await older;

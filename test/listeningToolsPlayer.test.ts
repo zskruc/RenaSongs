@@ -159,10 +159,16 @@ test('saved history restores the selected occurrence, mix provenance and only st
   assert.equal(opts.savedSession.radioMode, true);
   assert.equal(opts.savedSession.radioSeed, seed);
 
+  session.index = 2;
+  assert.equal(await module.run('mix-backup'), true);
+  assert.equal(calls[1][1], 2);
+  assert.equal(calls[1][4].savedSession.position, 0);
+  assert.equal(calls[1][4].savedSession.queuedCount, 0);
+
   context.currentRecommendationSongs = async () => {
     owner = 'B';
     return new Map([[a.id, a]]);
   };
   await assert.rejects(module.run('mix-backup'), /Listening session changed/);
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
 });

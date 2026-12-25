@@ -1,11 +1,11 @@
 /** Brief pill-shaped message at the bottom (Spotify style). */
 import { useEffect } from 'react';
-import { Text } from 'react-native';
+import { AppState, Text } from 'react-native';
 import Animated, { FadeInDown, FadeOut } from 'react-native-reanimated';
 
 import { FloatingGlassBackdrop, GlassPressable } from '@/components/glass';
 import { useFloatingBottom } from '@/hooks/useScreenBottomPadding';
-import { useToast } from '@/store/toast';
+import { settleUndo, useToast } from '@/store/toast';
 import { fontSize, radius, spacing, themed, useTheme } from '@/theme';
 import { useBarBlur } from './BarBlur';
 
@@ -13,6 +13,7 @@ export function Toast() {
   useTheme();
   const blurred = useBarBlur('miniPlayer');
   const message = useToast((s) => s.message);
+  const revision = useToast((s) => s.revision);
   const actionLabel = useToast((s) => s.actionLabel);
   const runAction = useToast((s) => s.runAction);
   const hide = useToast((s) => s.hide);
@@ -25,9 +26,16 @@ export function Toast() {
   useEffect(() => {
     if (!message) return;
     // With an action ("Undo") we give more time to react.
-    const id = setTimeout(hide, actionLabel ? 4000 : 2600);
+    const id = setTimeout(() => hide(revision), actionLabel ? 4000 : 2600);
     return () => clearTimeout(id);
-  }, [message, actionLabel, hide]);
+  }, [message, actionLabel, hide, revision]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'background') void settleUndo();
+    });
+    return () => sub.remove();
+  }, []);
 
   if (!message) return null;
 
@@ -41,7 +49,7 @@ export function Toast() {
     >
       {/* Same material and user settings as the mini, without dock motion. */}
       <FloatingGlassBackdrop radius={radius.pill} target="miniPlayer" blurred={blurred} />
-      <Text style={[styles.ink, styles.text, actionLabel ? styles.textLeft : null]} numberOfLines={2}>
+      <Text accessibilityLiveRegion="polite" style={[styles.ink, styles.text, actionLabel ? styles.textLeft : null]} numberOfLines={2}>
         {message}
       </Text>
       {actionLabel ? (
@@ -51,7 +59,7 @@ export function Toast() {
           accessibilityRole="button"
           onPress={() => {
             runAction?.();
-            hide();
+            hide(revision);
           }}
           style={({ pressed }) => pressed && { opacity: 0.6 }}
         >

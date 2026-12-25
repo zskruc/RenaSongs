@@ -86,7 +86,9 @@ import {
   queuedAfterMove,
   removeFrom,
   restoreRemoved,
+  resumableAt,
   shuffleOn,
+  songOver,
   unmarked,
   type RepeatMode,
 } from '@/lib/queue';
@@ -175,6 +177,8 @@ let listeningSaveTimer: ReturnType<typeof setTimeout> | null = null;
 let chapterStoppedLoad = -1;
 let listeningIntent = 0;
 let activeSourceGeneration = 0;
+let finishedSourceGeneration = -1;
+let queueNeedsSource: string | undefined;
 let listeningCheckpointEnabled = false, lastListeningCheckpoint = 0;
 export function playbackIntentVersion(): number { return listeningIntent; }
 
@@ -1258,6 +1262,7 @@ async function loadIndexSource(index: number, autoplay: boolean, recoveryTicket?
   try {
     // Replaced native sources can inherit playWhenReady from the old one.
     // Keep this source silent until its resume seek and ownership check finish.
+    if (!autoplay) p.pause();
     if (startPosition) p.volume = 0;
     replaceSource(p, streamUri ? { uri: streamUri, metadata: itemMetadataFor(song), mediaId: song.id }
       : sourceFor(song, fromOffset ? position : 0));
@@ -2191,7 +2196,10 @@ let preparingNext: { player: AudioPlayer; next: Song; index: number; currentInde
 function replaceSource(p: AudioPlayer, source: AudioSource) {
   queuedNext = null; preparingNext = null;
   p.replace(source);
-  if (activePlayer() === p) activeSourceGeneration++;
+  if (activePlayer() === p) {
+    activeSourceGeneration++;
+    queueNeedsSource = undefined;
+  }
 }
 
 /**
@@ -2237,7 +2245,11 @@ function scheduleNextSource(force = false) {
   // end for real, and joining another source behind it means it never does.
   const restartSelf =
     !useRepeatSection.getState().section && st.repeat === 'one' && streamOffsetSec > 0 && !st.sleepSongsLeft && !st.chapterStop && !remoteKind();
-  const ni = restartSelf ? st.index : gaplessReady() ? nextIndex(false) : null;
+  // Inserting behind a native item that already ended can make the inserted
+  // track current. Wait for an explicit source replacement or restart.
+  const awaitingSource = !!queueNeedsSource && st.savedQueueId === queueNeedsSource;
+  const finished = finishedSourceGeneration === activeSourceGeneration;
+  const ni = finished || awaitingSource ? null : restartSelf ? st.index : gaplessReady() ? nextIndex(false) : null;
   const next = ni == null ? null : st.queue[ni];
   if (ni == null || !next || next.url && !next.cueSourceId) {
     preparingNext = null;
@@ -2261,7 +2273,8 @@ function scheduleNextSource(force = false) {
   // Remove an obsolete native item before async file/cache preparation.
   queuedNext = null; try { p.clearNextSource(); } catch { /* optional older bridge */ }
   const current = () => preparingNext === ticket && activePlayer() === p && profileScopeId() === profile && useAuthStore.getState().auth === owner
-    && usePlayerStore.getState().index === st.index && usePlayerStore.getState().queue[ni] === next && gaplessSettingsKey(useSettings.getState()) === settings && !useRepeatSection.getState().section;
+    && finishedSourceGeneration !== activeSourceGeneration && usePlayerStore.getState().index === st.index
+    && usePlayerStore.getState().queue[ni] === next && gaplessSettingsKey(useSettings.getState()) === settings && !useRepeatSection.getState().section;
   void prepareLoudnessSnapshot(next,next.id !== currentSong(st)?.id,current).then(() => { if (current()) install(); }).catch(() => { if (current()) install(); }).finally(() => { if (preparingNext === ticket) preparingNext = null; });
 }
 
@@ -3458,6 +3471,16 @@ function onStatus(status: AudioStatus & { playWhenReady?: boolean }, live = fals
   }
   const liveStation = currentSong(prev);
   if (status.didJustFinish && liveStation && reconnectRadio(liveStation, intendPlay)) return;
+  if (status.didJustFinish) {
+    // An end event can have been enqueued before a newer source was installed.
+    // On Android the synchronous state can tell which item actually ended.
+    const native = activePlayer()?.currentStatus;
+    if (finishedSourceGeneration === activeSourceGeneration ||
+      (!live && Platform.OS === 'android' && native?.playbackState && native.playbackState !== 'ended')) return;
+    finishedSourceGeneration = activeSourceGeneration;
+  } else if (status.playing) {
+    finishedSourceGeneration = -1;
+  }
   releaseLoadedSpeculation(status);
   // Sound: whatever it took, this track is not the failing one any more.
   if (playbackIsRunning(status) && errorTrackId) {
@@ -4641,18 +4664,24 @@ export async function resumeSavedQueue(id: string): Promise<boolean> {
   if (!current()) return false;
   const session = await readSavedQueue(id);
   if (!session || !current()) return false;
-  let queuedCount = 0;
+  const playableIndices: number[] = [];
   const resolved = await prepareListeningSession(session, current, (song, savedIndex) => {
-    if (savedIndex > session.index && savedIndex <= session.index + (session.nextCount ?? 0)) queuedCount++;
+    playableIndices.push(savedIndex);
     const origin = session.trackOrigins?.[savedIndex];
     if (origin === 'mix') return { ...song, fromMix: true, queued: undefined };
     if (origin === 'queued') return { ...song, queued: true, fromMix: undefined };
     if (origin === null && (song.fromMix || song.queued)) return unmarked(song);
     return song;
-  });
-  if (!resolved || !current()) return false;
+  }, true);
+  if (!current()) return false;
+  if (!resolved) {
+    if (useAuthStore.getState().offline) useToast.getState().show(tg('Nothing here is downloaded'));
+    return false;
+  }
+  const queuedCount = playableIndices.filter((at) => at > resolved.savedIndex && at <= session.index + (session.nextCount ?? 0)).length;
+  const position = resolved.savedIndex === session.index ? session.position : 0;
   const playing = usePlayerStore.getState().playQueue(resolved.songs, resolved.index, session.source, session.href,
-    { ordered: true, savedQueueId: id, savedSession: { ...session, queuedCount } });
+    { ordered: true, savedQueueId: id, savedSession: { ...session, position, queuedCount } });
   const resumed = queueRequestOwner(), resumedIntent = listeningIntent;
   const ok = await playing;
   if (!ok || !owns() || !ownsQueueRequest(resumed) || resumedIntent !== listeningIntent || remoteKind()) return false;
@@ -5081,6 +5110,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     // The one press that does not change track: what was restored is about to
     // be heard, so what the opening held back is due now.
     endBootQuiet(true);
+    const state = get();
+    const awaitingSource = !!queueNeedsSource && state.savedQueueId === queueNeedsSource;
+    if (!state.isPlaying && !awaitingSource && state.queue[state.index] && (songOver(state)
+      || (!remoteKind() && finishedSourceGeneration === activeSourceGeneration))) {
+      void loadIndex(nextIndex(false) ?? state.index, true);
+      return;
+    }
     if (remoteKind()) {
       if (get().isPlaying) {
         remotePause();
@@ -5097,6 +5133,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
         return;
       }
       void reloadCurrent(get().positionSec, true);
+      return;
+    }
+    if (awaitingSource) {
+      void reloadCurrent(state.positionSec, true);
       return;
     }
     const p = activePlayer();
@@ -5222,6 +5262,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     // module's `handleSeek`). A position the player cannot answer is not a seek
     // that goes nowhere, it is a player that stops.
     if (!Number.isFinite(sec)) return;
+    finishedSourceGeneration = -1;
     chapterStoppedLoad = -1;
     resumeSeekGeneration++;
     if (longFormOwner) longFormOwner.pendingResume = false;
@@ -5331,12 +5372,21 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       await get().reset();
       return undefined;
     }
-    set(next);
     if (removal.wasCurrent) {
-      await loadIndex(next.index, get().isPlaying);
+      const autoplay = index < next.queue.length && get().isPlaying;
+      if (!autoplay && index === next.queue.length) {
+        if (remoteKind()) remotePause();
+        else {
+          queueNeedsSource = get().savedQueueId;
+          try { activePlayer()?.pause(); } catch { /* detached output */ }
+        }
+      }
+      set({ ...next, positionSec: 0, durationSec: next.queue[next.index]?.duration ?? 0, isPlaying: autoplay, isBuffering: autoplay });
+      await loadIndex(next.index, autoplay);
       scheduleSync();
       return undefined;
     }
+    set(next);
     scheduleSync();
     return () => {
       // Only if the queue hasn't changed since then (same reference; auto-advance
@@ -5638,17 +5688,21 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     }
     // If something already started playing in the meantime, don't override the queue.
     if (get().queue.length > 0) return true;
-    const index = Math.min(Math.max(0, saved.index ?? 0), saved.queue.length - 1);
-    const positionSec = checkpoint?.positionSec ?? (
+    const stopped = Math.min(Math.max(0, Number.isInteger(saved.index) ? saved.index! : 0), saved.queue.length - 1);
+    const playable = useAuthStore.getState().offline ? resumableAt(saved.queue, stopped, playableOffline) : stopped;
+    const index = playable < 0 ? stopped : playable;
+    const positionSec = index !== stopped ? 0 : checkpoint?.positionSec ?? (
       typeof saved.positionSec === 'number' && Number.isFinite(saved.positionSec)
         ? Math.max(0, saved.positionSec)
         : 0);
     attachAppState();
     queueOrigin = 'saved queue';
+    const savedQueueId = saved.savedQueueScope === savedQueueScope() && typeof saved.savedQueueId === 'string'
+      && /^[a-z0-9_-]{1,96}$/i.test(saved.savedQueueId) ? saved.savedQueueId : newPlaybackQueueGeneration();
+    queueNeedsSource = savedQueueId;
     set({
       queue: saved.queue,
-      savedQueueId: saved.savedQueueScope === savedQueueScope() && typeof saved.savedQueueId === 'string'
-        && /^[a-z0-9_-]{1,96}$/i.test(saved.savedQueueId) ? saved.savedQueueId : newPlaybackQueueGeneration(),
+      savedQueueId,
       index,
       positionSec,
       durationSec: saved.queue[index]?.duration ?? 0,
@@ -5672,15 +5726,15 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     });
     // Signed provider links are resolved when playback is requested, so a
     // cold start can display the saved file even when OpenList is unreachable.
-    if (isOpenListTrack(saved.queue[index])) {
+    if (playable < 0 || isOpenListTrack(saved.queue[index])) {
       onRestored?.();
       return true;
     }
     const loading = loadIndex(index, false), installation = queueRequestOwner();
-    await loading;
+    const loaded = await loading;
     // Same as the server restore above: only if this queue is still the one.
     if (!ownsQueueRequest(installation)) return true;
-    if (positionSec > 0) seekActive(positionSec);
+    if (loaded && positionSec > 0) seekActive(positionSec);
     usePlayerStore.setState({ positionSec, isPlaying: false });
     onRestored?.();
     return true;
@@ -5741,6 +5795,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     }
     playedSavedQueueId = undefined;
     installingSavedQueueId = undefined;
+    queueNeedsSource = undefined;
+    finishedSourceGeneration = -1;
     savedQueueCheckpoint = undefined;
     cancelChapterStop();
     // Clearing an empty queue also cancels a disk read/native load still on

@@ -1,4 +1,5 @@
-import { canEditTracks } from '../src/lib/playlistMembership';
+import { canEditTracks, completeTracklist } from '../src/lib/playlistMembership';
+import { reconcileOfflinePlaylist, samePlaylistSequence } from '../src/lib/playlistReorderRules';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -53,23 +54,69 @@ test('created playlist real-ID checkpoint is durable and acknowledgements do not
 function flushHarness() {
   const h = harness(); let repairFailure = false, creates = 0, reorders = 0, ratingCalls = 0;
   let ids: string[] = [], failFill = true; let afterCreate = async () => {};
+  let afterReorder = async () => {};
+  const notices: string[] = [];
   class RequestError extends Error { code: number; network: boolean; constructor(code: number, network = false) { super('Server error'); this.code = code; this.network = network; } }
   let onStar: (id: string) => Promise<void> = async () => { throw new RequestError(70); };
   const tree = ts.createSourceFile('data.ts', readFileSync(new URL('../src/api/data.ts', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true);
   const functions = ['flushOutbox', 'createFreshServerPlaylist'].map((name) => tree.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === name)!.getText(tree)).join('\n');
-  const context: Record<string, any> = { canEditTracks, exports: {}, useAuthStore: h.auth, profileScopeId: h.authModule.profileScopeId,
+  const context: Record<string, any> = { canEditTracks, completeTracklist,
+    exports: {}, useAuthStore: h.auth, profileScopeId: h.authModule.profileScopeId,
     captureLyricOwner: h.owner.captureLyricOwner, useOfflineQueue: h.api.useOfflineQueue, outboxFileFor: h.api.outboxFileFor, bump() {},
     Subsonic: { SubsonicRequestError: RequestError, getPlaylists: async () => [],
-      createPlaylist: async () => { creates++; await afterCreate(); return 'real'; }, getPlaylist: async () => ({ playlist: { id: 'real', name: 'List', owner: 'A', songCount: ids.length }, songs: ids.map((id) => ({ id, title: id })) }),
-      reorderPlaylist: async (_a: unknown, _p: string, value: string[]) => { reorders++; if (failFill) throw new Error('Disconnected'); ids = [...value]; },
+      createPlaylist: async () => { creates++; await afterCreate(); return 'real'; }, getPlaylist: async (_owner: unknown, id: string) => ({ playlist: { id, name: 'List', owner: 'A', songCount: ids.length }, songs: ids.map((id) => ({ id, title: id })) }),
+      reorderPlaylist: async (_a: unknown, _p: string, value: string[]) => { reorders++; if (failFill) throw new Error('Disconnected'); ids = [...value]; await afterReorder(); },
+      removeFromPlaylist: async (_a: unknown, _p: string, index: number) => { ids.splice(index, 1); },
       updatePlaylist: async () => {}, setRating: async () => { ratingCalls++; throw new RequestError(70); },
       star: async (_auth: unknown, id: string) => onStar(id), unstar: async (_auth: unknown, id: string) => onStar(id) },
     require: (key: string) => { if (key === '@/store/playlistOrganization') return { organizePlaylist: async () => {} };
+      if (key === '@/lib/playlistReorderRules') return { reconcileOfflinePlaylist, samePlaylistSequence };
+      if (key === '@/i18n') return { tg: (message: string) => message };
+      if (key === '@/store/toast') return { useToast: { getState: () => ({ show: (message: string) => notices.push(message) }) } };
       assert.equal(key, '@/lib/navidromeRepair'); return { repairIfMigrated: async () => { if (repairFailure) throw new Error('Repair unverified'); } }; } };
   runInNewContext(ts.transpileModule(functions + '\nexports.flush=flushOutbox', { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, context);
   return { ...h, flush: () => context.exports.flush(h.a, h.api.outboxFileFor(h.a)), counts: () => ({ creates, reorders, ratingCalls }), repairFailure: () => { repairFailure = true; }, allowFill: () => { failFill = false; }, onCreate: (fn: () => Promise<void>) => { afterCreate = fn; },
+    seedRemote: (tracks: string[]) => { ids = [...tracks]; }, remote: () => ids, notices, onReorder: (fn: () => Promise<void>) => { afterReorder = fn; },
     onStar: (fn: (id: string) => Promise<void>) => { onStar = fn; }, networkError: () => new RequestError(0, true) };
 }
+
+test('offline edits preserve unknown remote songs and use a durable checkpoint on lost responses', async () => {
+  const h = flushHarness();
+  h.allowFill();
+  h.seedRemote(['first', 'remote-only', 'repeat', 'repeat', 'last']);
+  h.q().setPlaylistTracks('p', ['first', 'repeat', 'repeat', 'last'], ['repeat', 'last']);
+  h.q().setPlaylistTracks('p', ['repeat', 'last'], ['last', 'repeat', 'new']);
+  h.onReorder(async () => { throw h.networkError(); });
+  await h.flush();
+  assert.deepEqual(h.remote(), ['last', 'remote-only', 'repeat', 'new']);
+  assert.deepEqual(h.disk(h.a).playlists.p.tracklistBase, ['first', 'repeat', 'repeat', 'last']);
+  assert.deepEqual(h.disk(h.a).playlists.p.tracklistAttempt.result, h.remote());
+  await h.flush();
+  assert.equal(h.counts().reorders, 1);
+  assert.deepEqual(h.disk(h.a).playlists, {});
+});
+
+test('ambiguous or legacy offline edits leave the server list intact and pending', async () => {
+  const h = flushHarness();
+  h.allowFill();
+  h.seedRemote(['b', 'a', 'remote-only']);
+  h.q().setPlaylistTracks('p', ['a', 'b'], ['a']);
+  h.q().setPlaylist('old', { songIds: ['a'] });
+  await h.flush();
+  assert.deepEqual(h.remote(), ['b', 'a', 'remote-only']);
+  assert.equal(h.counts().reorders, 0);
+  assert.deepEqual(Object.keys(h.disk(h.a).playlists), ['p', 'old']);
+  assert.equal(h.notices.length, 1);
+});
+
+test('clearing a completely observed playlist offline really removes every song', async () => {
+  const h = flushHarness();
+  h.seedRemote(['a', 'a', 'b']);
+  h.q().setPlaylistTracks('p', ['a', 'a', 'b'], []);
+  await h.flush();
+  assert.deepEqual(h.remote(), []);
+  assert.deepEqual(h.disk(h.a).playlists, {});
+});
 test('actual reconnect flush never recreates the playlist when its first fill fails, and retains code70 intents durably', async () => {
   const h = flushHarness(); h.q().setPlaylist('tmp_p', { created: true, name: 'List', songIds: ['a', 'a'] }); h.q().setRating('gone', 4); h.q().setFav('gone', 'song', true); await h.flush();
   assert.equal(h.counts().creates, 1); assert.deepEqual(h.disk(h.a).playlists.real.songIds, ['a', 'a']);

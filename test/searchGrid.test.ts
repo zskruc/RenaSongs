@@ -16,6 +16,12 @@ test('typing, clearing or shortening a query cannot expose an earlier debounced 
   assert.notDeepEqual(searchRequestKey('account-one', false, 'New'), searchRequestKey('account-one', true, 'New'));
 });
 
+test('a single Chinese, Japanese or Korean character can publish a current search result', () => {
+  for (const text of ['周', 'ア', '한', '𠀀']) assert.equal(currentSearchData(text, text, 1), 1);
+  assert.equal(currentSearchData('a', 'a', 1), undefined);
+  assert.equal(currentSearchData('周', '林', 1), undefined);
+});
+
 test('a superseded account, offline mode or cancelled query does not publish a late transport result', async () => {
   let current = true, calls = 0, finish!: (value: string) => void;
   const result = readCurrentSearch('Old', () => current, async (query) => {

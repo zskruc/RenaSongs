@@ -6,11 +6,11 @@ import type { SliderProps } from '@react-native-community/slider';
 import { useCallback, useLayoutEffect, useMemo, useRef, type ComponentType } from 'react';
 import { I18nManager, StyleSheet, type ColorValue } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 
 import {
-  amllSliderClamp, amllSliderElasticOffset, amllSliderProgress, amllSliderRange, amllSliderReversed, amllSliderValueAt,
+  amllPlaybackSampleMs, amllSliderClamp, amllSliderElasticOffset, amllSliderProgress, amllSliderRange, amllSliderReversed, amllSliderValueAt,
   beginAmllSliderInteraction, finishAmllSliderInteraction, invalidateAmllSliderInteraction, isCurrentAmllSliderInteraction,
 } from '@/lib/amllSlider';
 import { motion } from '@/theme/motion';
@@ -20,6 +20,7 @@ export type PlayerSliderProps = SliderProps & {
   activeTrackTintColor?: ColorValue | null;
   /** Changing song/output invalidates a gesture even if its range is unchanged. */
   interactionKey?: string | number;
+  playbackRate?: number;
 };
 export type PlayerSliderComponent = ComponentType<PlayerSliderProps>;
 
@@ -30,7 +31,7 @@ const BOUNCE_SPRING = { damping: 12, stiffness: 300, mass: 1, reduceMotion: moti
 
 export function AmllSlider({
   style, value = 0, minimumValue = 0, maximumValue = 1, step = 0,
-  lowerLimit, upperLimit, inverted = false, disabled = false, interactionKey,
+  lowerLimit, upperLimit, inverted = false, disabled = false, interactionKey, playbackRate = 0,
   activeTrackTintColor, minimumTrackTintColor, maximumTrackTintColor,
   onSlidingStart, onValueChange, onSlidingComplete, onSlidingCancel,
   onLayout, onAccessibilityAction, accessibilityActions, accessibilityValue, accessibilityState,
@@ -82,13 +83,17 @@ export function AmllSlider({
   useLayoutEffect(() => {
     const next = amllSliderClamp(value, range);
     scheduleOnUI(() => {
+      const duration = amllPlaybackSampleMs(externalValue.get(), next, playbackRate);
       externalValue.set(next);
       if (!dragging.get()) {
         localValue.set(next);
-        progress.set(amllSliderProgress(next, range));
+        const target = amllSliderProgress(next, range);
+        progress.set(duration > 0 ? withTiming(target, {
+          duration, easing: Easing.linear, reduceMotion: motion.reduceMotion.decorative,
+        }) : target);
       }
     });
-  }, [value, range, externalValue, dragging, localValue, progress]);
+  }, [value, range, externalValue, dragging, localValue, progress, playbackRate]);
 
   const resetInteraction = useCallback(() => {
     const cancelled = invalidateAmllSliderInteraction(session.current);

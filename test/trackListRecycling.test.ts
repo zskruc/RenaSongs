@@ -17,6 +17,7 @@ import { artistHeroGeometry } from '../src/lib/artistHeroGeometry';
 import { artistTargets, guestArtistCredit } from '../src/lib/artistNav';
 import { artistHeaderFromLayout, artistPhotoParallax } from '../src/lib/artistHeaderTransition';
 import { currentTrackIndex } from '../src/lib/currentTrackLocation';
+import { queueUsesSource } from '../src/lib/queue';
 
 const { transformSync } = createRequire(import.meta.url)('@babel/core') as {
   transformSync(source: string, options: Record<string, unknown>): { code?: string | null } | null;
@@ -214,6 +215,7 @@ function list() {
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
     '@/hooks/useDominantColor': { useCoverTint: () => ({ color: '#333', known: true }), cachedCoverBrightness: () => undefined },
     '@/lib/coverContrast': { readableCoverGradient },
+    '@/lib/queue': { queueUsesSource },
     '@/hooks/useCurrentTrackIndex': { useCurrentTrackIndex: (songs: typeof player.queue, sourceHref: string, enabled: boolean) =>
       enabled ? currentTrackIndex(songs, player.queue[player.index], player.sourceHref === sourceHref ? player.queue : undefined, player.index) : -1 },
     '@/hooks/useVoltaArtistArtwork': { useVoltaArtistArtwork: () => ({ palette: VOLTA_ARTIST_FALLBACK, ready: true }) },

@@ -1281,6 +1281,9 @@ async function onMobileData(): Promise<boolean> {
 
 export const useDownloads = create<DownloadsState>((set, get) => {
   const groupRuns = new Map<string, { token: object; keys: string[]; cancel: () => void }>();
+  const restoredOwners = new WeakSet<SubsonicAuth>();
+  const restoring = new WeakMap<SubsonicAuth, Promise<void>>();
+  let jobsEpoch = 0;
   type Preflight = { auth: SubsonicAuth; epoch: number; songs: Song[]; cancelled(): boolean };
   type Protection = { auth: SubsonicAuth; epoch: number; work?: Promise<BackgroundWorkLease>;
     lease?: BackgroundWorkLease; pending?: AbortController };
@@ -1344,10 +1347,9 @@ export const useDownloads = create<DownloadsState>((set, get) => {
         protectionEpoch++;
         protection = undefined;
         set({ backgroundError: reason === 'pause' || reason === 'cancel' ? undefined : 'Background downloads stopped' });
-        if (reason === 'cancel') {
-          for (const [key, group] of groupRuns) if (key.startsWith(scope(auth) + '|')) group.cancel();
-          void queue.cancelAll();
-        } else void queue.pauseAll();
+        if (reason === 'cancel') void get().cancelAll().catch(() => {});
+        else if (reason === 'pause') void get().pauseAll().catch(() => {});
+        else void queue.pauseAll();
         useToast.getState().show(tg('Download stopped'));
       }, owns, ticket.pending!.signal);
     }
@@ -1372,6 +1374,7 @@ export const useDownloads = create<DownloadsState>((set, get) => {
     }
   };
   const queue = createDownloadQueue({ owner: () => useAuthStore.getState().auth, profile: scope, allowed,
+    resumeOnReconnect: true,
     limit: () => useSettings.getState().downloadConcurrency,
     preparation: { ready: protectionReady, start: ensureProtection },
     activity: reconcileProtection,
@@ -1418,9 +1421,53 @@ export const useDownloads = create<DownloadsState>((set, get) => {
     if (state.downloadConcurrency !== previous.downloadConcurrency || state.downloadWifiOnly !== previous.downloadWifiOnly) queue.sync();
   });
   AppState.addEventListener('change', () => queue.sync());
+  AppState.addEventListener('change', (state) => { if (state === 'active') void restoreDownloads(); });
+  useNetworkType.subscribe(() => { void restoreDownloads(); });
+  useAuthStore.subscribe((state, before) => {
+    if (state.auth !== before.auth) jobsEpoch++;
+    if (before.offline && !state.offline) void restoreDownloads();
+  });
+
+  async function restoreDownloads(force = false, epoch = jobsEpoch): Promise<void> {
+    const owner = useAuthStore.getState().auth;
+    if (!owner || AppState.currentState !== 'active' || !get().hydrated || !policyAllowed()) return;
+    if (!force && restoredOwners.has(owner)) return;
+    const existing = restoring.get(owner);
+    if (existing) {
+      await existing;
+      if (force && jobsEpoch === epoch && useAuthStore.getState().auth === owner) await restoreDownloads(true, epoch);
+      return;
+    }
+    const dir = serverDir(owner);
+    const current = () => jobsEpoch === epoch && useAuthStore.getState().auth === owner
+      && AppState.currentState === 'active' && policyAllowed();
+    const work = (async () => {
+      const { jobs, paused } = await Db.pendingDownloads(dir);
+      if (!current()) return;
+      restoredOwners.add(owner);
+      for (const job of jobs) {
+        if (!current()) break;
+        void downloadGroup(job.key, job.songs, job.albums, { record: job, staged: paused && !force });
+      }
+    })().catch(() => {}).finally(() => { restoring.delete(owner); });
+    restoring.set(owner, work);
+    return work;
+  }
+
+  async function copyDownloadedPlaylist(playlist: Db.PendingDownload['playlist'], songs: Song[], owner: SubsonicAuth): Promise<void> {
+    if (!playlist || useAuthStore.getState().auth !== owner) return;
+    const ids = songs.map((song) => song.id).filter((id) => get().files[id]);
+    if (!ids.length) return;
+    const { upsertLocalPlaylist } = await import('@/lib/localQueries');
+    if (useAuthStore.getState().auth === owner) {
+      await upsertLocalPlaylist(`dl_${playlist.id}`, playlist.name, ids, playlist.comment);
+    }
+  }
 
   /** Existing group entry points all feed one per-account, per-song queue. */
-  async function downloadGroup(groupKey: string, songs: Song[], albums: Album[]): Promise<void> {
+  async function downloadGroup(groupKey: string, songs: Song[], albums: Album[],
+    options?: { record?: Db.PendingDownload; staged?: boolean; playlist?: Db.PendingDownload['playlist'] },
+  ): Promise<void> {
     const intent = useAuthStore.getState().auth;
     if (!intent || !policyAllowed()) {
       if (intent && useSettings.getState().downloadWifiOnly && useNetworkType.getState().cellular)
@@ -1429,30 +1476,43 @@ export const useDownloads = create<DownloadsState>((set, get) => {
     }
     const groupId = `${scope(intent)}|${groupKey}`;
     if (groupRuns.has(groupId)) return;
+    const dir = serverDir(intent);
     const seen = new Set<string>();
     const pending = songs.filter((song) => {
       if (get().files[song.id] || song.url || song.localUri || seen.has(song.id)) return false;
       seen.add(song.id); return true;
     });
-    if (!pending.length) return;
+    const playlist = options?.record?.playlist ?? options?.playlist;
+    const journalSongs = playlist ? songs.filter((song) => !song.url && !song.localUri) : pending;
+    if (!pending.length) {
+      await copyDownloadedPlaylist(playlist, journalSongs, intent).catch(() => {});
+      if (options?.record && useAuthStore.getState().auth === intent) await Db.removePendingDownload(dir, groupKey).catch(() => {});
+      return;
+    }
     let cancel!: () => void, cancelled = false;
     const stopped = new Promise<'cancelled'>((resolve) => { cancel = () => { cancelled = true; resolve('cancelled'); }; });
     const group = { token: {}, keys: pending.map((song) => song.id), cancel };
     groupRuns.set(groupId, group);
     const preflight: Preflight = { auth: intent, epoch: protectionEpoch, songs: pending, cancelled: () => cancelled };
     preflights.add(preflight);
-    const current = () => pending.length > 0 && preflight.epoch === protectionEpoch && !cancelled && groupRuns.get(groupId) === group
-      && useAuthStore.getState().auth === intent && policyAllowed();
+    const ownsJob = () => !cancelled && groupRuns.get(groupId) === group && useAuthStore.getState().auth === intent;
+    const current = () => pending.length > 0 && preflight.epoch === protectionEpoch && ownsJob() && policyAllowed();
+    let admitted = false;
     try {
     // Promote protection from the explicit user action, before an asynchronous
     // Wi-Fi preflight can finish after the phone has already locked.
-    if (!await ensureProtection(intent, current) || !current()) return;
-    if (useSettings.getState().downloadWifiOnly && await onMobileData()) {
+    if (!options?.record) {
+      const job: Db.PendingDownload = { key: groupKey, songs: journalSongs, albums, playlist };
+      const saved = Db.savePendingDownload(dir, job, ownsJob).catch(() => {});
+      const [ready] = await Promise.all([ensureProtection(intent, current), saved]);
+      if (!ready) return;
+    } else if (!options.staged && !await ensureProtection(intent, current)) return;
+    if (!current()) return;
+    if (!options?.staged && useSettings.getState().downloadWifiOnly && await onMobileData()) {
       if (current()) useToast.getState().show(tg('Connect to Wi-Fi to download'));
       return;
     }
     if (!current() || !allowed()) return;
-    const dir = serverDir(intent);
     const albumById = new Map(albums.map((album) => [album.id, album]));
     const albumWork = new Map<string, Promise<void>>(), artistWork = new Map<string, Promise<void>>();
     const trackArt = new Map<string, string>();
@@ -1664,14 +1724,20 @@ export const useDownloads = create<DownloadsState>((set, get) => {
         }
       }, true, cleanup);
     });
+    admitted = true;
     preflights.delete(preflight);
-    queue.sync();
+    if (options?.staged) void queue.pauseAll();
+    else queue.sync();
     try {
       const result = await Promise.race([Promise.all(promises), stopped]);
       if (useAuthStore.getState().auth !== intent || groupRuns.get(groupId) !== group) return;
       invalidate();
       if (result === 'cancelled') useToast.getState().show(tg('Download stopped'));
       else {
+        await copyDownloadedPlaylist(playlist, journalSongs, intent).catch(() => {});
+        if (result.every((status) => status === 'completed') && groupRuns.get(groupId) === group
+          && useAuthStore.getState().auth === intent) await Db.removePendingDownload(dir, groupKey).catch(() => {});
+        if (useAuthStore.getState().auth !== intent) return;
         const failed = result.filter((status) => status === 'failed').length;
         if (!useAuthStore.getState().offline && result.some((status) => status === 'completed')) void mirrorAlbumTracklists(intent, pending);
         if (failed) useToast.getState().show(tg("{n} songs couldn't be downloaded", { n: failed }));
@@ -1687,6 +1753,7 @@ export const useDownloads = create<DownloadsState>((set, get) => {
       // starts under an unprotected Android owner; existing tasks stay paused.
     } finally {
       preflights.delete(preflight);
+      if (!admitted) restoredOwners.delete(intent);
       if (groupRuns.get(groupId) === group) groupRuns.delete(groupId);
       queue.sync();
     }
@@ -1697,20 +1764,33 @@ export const useDownloads = create<DownloadsState>((set, get) => {
     dlBitRates: {},
     active: {}, queue: [], queuePaused: false, backgroundError: undefined,
     pauseAll: async () => {
+      jobsEpoch++;
       protectionEpoch++;
       set({ backgroundError: undefined });
-      await queue.pauseAll();
+      const auth = useAuthStore.getState().auth;
+      const paused = queue.pauseAll();
+      await Promise.all([paused, auth && Db.setPendingDownloadsPaused(serverDir(auth), true, () => useAuthStore.getState().auth === auth)]);
       // The queue's activity callback releases only after the last real worker
       // settles. A resumed/new group may already share this same native owner.
       reconcileProtection(queue.getActivity());
     },
-    resumeAll: () => queue.resumeAll(),
+    resumeAll: async () => {
+      const auth = useAuthStore.getState().auth;
+      if (!auth || !policyAllowed()) return;
+      const epoch = ++jobsEpoch;
+      const current = () => jobsEpoch === epoch && useAuthStore.getState().auth === auth;
+      await Db.setPendingDownloadsPaused(serverDir(auth), false, current);
+      if (!current()) return;
+      await restoreDownloads(true, epoch);
+      if (current()) await queue.resumeAll();
+    },
     cancelAll: async () => {
+      jobsEpoch++;
       protectionEpoch++;
       set({ backgroundError: undefined });
       const auth = useAuthStore.getState().auth;
       if (auth) for (const [key, group] of groupRuns) if (key.startsWith(scope(auth) + '|')) group.cancel();
-      await queue.cancelAll();
+      await Promise.all([queue.cancelAll(), auth && Db.removePendingDownload(serverDir(auth), null)]);
       reconcileProtection(queue.getActivity());
     },
     hydrated: false,
@@ -1749,6 +1829,7 @@ export const useDownloads = create<DownloadsState>((set, get) => {
         return;
       }
       set({ files, hydrated: true });
+      setTimeout(() => { if (owns()) void restoreDownloads(); }, 1000);
       // Not on the way in: it may fetch pictures, though only ever once.
       setTimeout(() => { if (owns()) void sweepTrackCovers(); }, 20_000);
       // The bitrates come after, on their own: nothing on the way in reads
@@ -1783,26 +1864,15 @@ export const useDownloads = create<DownloadsState>((set, get) => {
     },
 
     downloadPlaylist: async (playlist, songs) => {
-      const intentAuth = useAuthStore.getState().auth;
       // Involved albums: those of the songs (partial entry if needed).
       const byId = new Map<string, Album>();
       for (const s of songs) {
         const al = albumFromSong(s);
         if (!byId.has(al.id)) byId.set(al.id, al);
       }
-      await downloadGroup(`playlist:${playlist.id}`, songs, Array.from(byId.values()));
-      if (useAuthStore.getState().auth !== intentAuth) return;
-      // The playlist also exists in the local profile, with its server ids.
-      const downloadedIds = songs.map((s) => s.id).filter((id) => get().files[id]);
-      if (downloadedIds.length > 0) {
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        await require('@/lib/localQueries').upsertLocalPlaylist(
-          `dl_${playlist.id}`,
-          playlist.name,
-          downloadedIds,
-          playlist.comment,
-        );
-      }
+      await downloadGroup(`playlist:${playlist.id}`, songs, Array.from(byId.values()), {
+        playlist: { id: playlist.id, name: playlist.name, comment: playlist.comment },
+      });
     },
 
     downloadGenre: async (genre, songs) => {
@@ -1831,10 +1901,12 @@ export const useDownloads = create<DownloadsState>((set, get) => {
     cancelDownload: (groupKey) => {
       const auth = useAuthStore.getState().auth;
       if (!auth) return;
+      jobsEpoch++;
       const groupId = `${scope(auth)}|${groupKey}`;
       groupRuns.get(groupId)?.cancel();
       groupRuns.delete(groupId);
       queue.cancelGroup(groupKey);
+      void Db.removePendingDownload(serverDir(auth), groupKey).catch(() => {});
     },
 
     deleteSongs: async (songIds) => {
@@ -1919,6 +1991,7 @@ export const useDownloads = create<DownloadsState>((set, get) => {
     },
 
     clearAll: async () => {
+      jobsEpoch++;
       protectionEpoch++;
       artworkRepairEpoch++;
       set({ backgroundError: undefined });
@@ -1973,9 +2046,13 @@ export function groupDownloadState(
   groupKey: string,
   songIds: string[],
 ): { status: 'none' | 'active' | 'done'; progress: number } {
+  const relevant = [...new Set(songIds.filter(Boolean))];
   const g = st.active[groupKey];
-  if (g) return { status: 'active', progress: (g.done + g.fraction) / Math.max(1, g.total) };
-  const relevant = songIds.filter(Boolean);
+  if (g) {
+    const finished = relevant.reduce((count, id) => count + Number(!!st.files[id]), 0);
+    const previous = Math.max(0, finished - g.done);
+    return { status: 'active', progress: Math.min(1, (g.done + previous + g.fraction) / Math.max(1, g.total + previous, relevant.length)) };
+  }
   if (relevant.length > 0 && relevant.every((id) => st.files[id])) {
     return { status: 'done', progress: 1 };
   }

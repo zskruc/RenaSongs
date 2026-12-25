@@ -95,6 +95,19 @@ test('long ASMR metadata omits an unsupported duration instead of sending a 400-
   assert.equal(new URL(h.requested[1]).pathname, '/api/search');
 });
 
+test('recording length selects the correct timed result, and another version contributes words only', async () => {
+  const live = { duration: 189, syncedLyrics: '[00:14.50]<00:14.50>Sample live line' };
+  const studio = { duration: 120, syncedLyrics: text };
+  const closest = harness();
+  closest.responses([{ status: 404, data: {} }, { status: 200, data: [live, studio] }]);
+  assert.equal((await closest.read(true, { duration: 121 }))?.lines[0].start, 1000);
+  const other = harness();
+  other.responses([{ status: 404, data: {} }, { status: 200, data: [live] }]);
+  const lyrics = await other.read(true, { duration: 121 });
+  assert.equal(lyrics?.synced, false);
+  assert.equal(lyrics?.lines[0].value, 'Sample live line');
+});
+
 test('overload retry can recover a lyric while an exhausted overload never becomes a saved missing answer', async () => {
   const recovered = harness();
   recovered.responses([{ status: 503, data: { name: 'ServerOverloaded' }, retryAfter: '1' },

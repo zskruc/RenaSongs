@@ -81,3 +81,10 @@ export function amllSliderElasticOffset(x: number, width: number): number {
   const excess = position < 0 ? position : position > 1 ? position - 1 : 0;
   return Math.tanh(excess * 2) * 12;
 }
+/** Spread ordinary playback samples over a short interval. Seeks snap. */
+export function amllPlaybackSampleMs(from: number, to: number, rate: number): number {
+  'worklet';
+  const delta = to - from;
+  if (!Number.isFinite(rate) || !Number.isFinite(delta) || rate <= 0 || delta <= 0 || delta > rate * 1.2) return 0;
+  return Math.min(220, delta * 1000 / rate);
+}

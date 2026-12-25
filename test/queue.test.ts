@@ -12,6 +12,7 @@ import {
   nextPlayable,
   previousPlayable,
   queuedAfterMove,
+  queueUsesSource,
   removeFrom,
   restoreRemoved,
   sameQueueOrder,
@@ -24,6 +25,17 @@ const list = (ids: string) => ids.split(' ').map((id) => song(id));
 const ids = (q: Song[]) => q.map((s) => s.id).join(' ');
 /** Five songs, the second playing, nothing queued by hand. */
 const album = (): QueueState => ({ queue: list('a b c d e'), index: 1, queuedCount: 0 });
+
+it('keeps a detail page as playback owner only while it has something left to play', () => {
+  const href = '/album/demo';
+  const state = { ...album(), sourceHref: href, repeat: 'off' as const, isPlaying: false, positionSec: 38, durationSec: 90 };
+  assert.equal(queueUsesSource(state, href), true);
+  assert.equal(queueUsesSource({ ...state, index: 4, positionSec: 90 }, href), false);
+  const appended = { ...state, queue: appendEnd(state.queue, [song('x')]), index: 5 };
+  assert.equal(queueUsesSource(appended, href), false);
+  assert.equal(queueUsesSource({ ...appended, repeat: 'all' }, href), true);
+  assert.equal(queueUsesSource(state, '/album/other'), false);
+});
 
 it('accepts an in-flight metadata refresh but rejects stale drop indices after a queue edit', () => {
   const original = [song('a'), song('a', { queued: true }), song('b')];

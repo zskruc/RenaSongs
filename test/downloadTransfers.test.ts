@@ -38,6 +38,9 @@ function harness() {
   let protectionGate: Promise<void> | undefined, protectionFailure = false, networkGate: Promise<void> | undefined;
   let moveGate: (() => Promise<void>) | undefined, catalogGate: (() => Promise<void>) | undefined;
   let pauseGate: Promise<void> | undefined;
+  let journalResumeGate: Promise<void> | undefined;
+  const journal = new Map<string, Map<string, { key: string }>>();
+  const journalPaused = new Set<string>();
   const dependencies: Record<string, unknown> = {
     '@/lib/lyricLibraryDb': { saveLyricCandidate: async () => {}, indexSongLyrics: async () => {} },
     zustand: { create: (create: (set: any, get: any) => object) => {
@@ -101,7 +104,22 @@ function harness() {
     '@/lib/lrc': {}, '@/lib/localLyrics': { siblingLrcUri: (file: string) => file.replace(/\.[^.]+$/, '.lrc') },
     '@/lib/downloadsDb': { addToCatalog: async (dir: string, data: { songs?: Song[] }) => {
       if (data.songs) { await catalogGate?.(); for (const entry of data.songs) records.push({ dir, song: entry }); }
-    }, albumsByIds: async () => [], saveArtists: async () => {} },
+    }, albumsByIds: async () => [], saveArtists: async () => {},
+    savePendingDownload: async (dir: string, job: { key: string }, current: () => boolean) => {
+      if (!current()) return;
+      const jobs = journal.get(dir) ?? new Map();
+      jobs.set(job.key, job); journal.set(dir, jobs);
+    },
+    pendingDownloads: async (dir: string) => ({ jobs: [...(journal.get(dir)?.values() ?? [])], paused: journalPaused.has(dir) }),
+    setPendingDownloadsPaused: async (dir: string, pause: boolean, current: () => boolean) => {
+      if (!pause) await journalResumeGate;
+      if (!current()) return;
+      if (pause) journalPaused.add(dir); else journalPaused.delete(dir);
+    },
+    removePendingDownload: async (dir: string, key: string | null) => {
+      if (key !== null) journal.get(dir)?.delete(key);
+      else { journal.delete(dir); journalPaused.delete(dir); }
+    } },
     '@/lib/perfLog': { netTally: () => {}, note: (message: string) => notes.push(message), timed: (_label: string, work: () => unknown) => work() },
     '@/lib/downloadFailure': failures,
     '@/lib/query': { queryClient: {} }, '@/lib/serverUrls': { primaryUrl: (value: any) => value.serverUrl },
@@ -116,7 +134,8 @@ function harness() {
   }, clearTimeout,
     require(name: string) { assert.ok(Object.hasOwn(dependencies, name), name); return dependencies[name]; } });
   return { store: exported.useDownloads, files, transfers, records, auth, settings, network, protections, notes,
-    setAppState(value: string) { app.currentState = value; for (const listener of appListeners) listener(); },
+    setAppState(value: string) { app.currentState = value; for (const listener of appListeners) (listener as (state: string) => void)(value); },
+    journal, journalPaused, journalResumeGate: (value: Promise<void>) => { journalResumeGate = value; },
     protectionGate: (gate: Promise<void> | undefined) => { protectionGate = gate; },
     protectionFailure: (value: boolean) => { protectionFailure = value; },
     networkGate: (gate: Promise<void> | undefined) => { networkGate = gate; },
@@ -188,6 +207,7 @@ test('native notification pause preserves the partial and timeout exposes a prot
   const h = harness(), work = h.store.getState().downloadSong(song()); await tick();
   h.transfers[0].progress(40, 100); h.setAppState('background');
   h.protections[0].interrupt('pause'); await tick();
+  assert.equal(h.journalPaused.size, 1, 'notification pause is durable');
   assert.equal(h.store.getState().queue[0].status, 'paused'); assert.equal(h.store.getState().backgroundError, undefined);
   h.setAppState('active'); await h.store.getState().resumeAll(); await tick();
   assert.equal(h.transfers.length, 2); assert.equal(h.transfers[1].resumeData, '40');
@@ -197,6 +217,20 @@ test('native notification pause preserves the partial and timeout exposes a prot
   assert.equal(h.notes.length, 0, 'native pauses and timeouts do not report corrupt audio');
   assert.equal(h.store.getState().backgroundError, 'Background downloads stopped');
   await h.store.getState().cancelAll(); await work;
+});
+
+test('a newer Pause supersedes an in-flight persisted Start all', async () => {
+  const h = harness(), work = h.store.getState().downloadSong(song()); await tick();
+  await h.store.getState().pauseAll();
+  const waiting = gate(); h.journalResumeGate(waiting.promise);
+  const resume = h.store.getState().resumeAll();
+  await h.store.getState().pauseAll();
+  waiting.resolve(); await resume; await tick();
+  assert.equal(h.store.getState().queue[0].status, 'paused');
+  assert.equal(h.transfers.length, 1);
+  assert.equal(h.journalPaused.size, 1);
+  await h.store.getState().cancelAll(); await work;
+  assert.equal(h.journal.size + h.journalPaused.size, 0);
 });
 
 test('a denied protection restart leaves a paused song resumable without a foreground restart loop', async () => {

@@ -473,6 +473,7 @@ export default function PlaylistScreen() {
   function onDelete() {
     setDeleting(false);
     if (!auth && !offline) return;
+    const current = captureLyricOwner(profile);
     // Optimistic: disappears from the list and we exit the screen; the actual
     // delete is deferred until the toast expires. «Undo» cancels it (the server
     // never found out).
@@ -482,20 +483,21 @@ export default function PlaylistScreen() {
     }
     router.back();
     showUndoToast(t('Playlist deleted'), t('Undo'), {
-      commit: () => {
-        deletePlaylist(id)
-          .then(() => {
-            usePins.getState().unpin(`playlist:${id}`);
-            return queryClient.invalidateQueries({ queryKey: ['playlists'] });
-          })
-          .catch(() => {
-            useToast.getState().show(t("Couldn't complete the action"));
-            queryClient.invalidateQueries({ queryKey: ['playlists'] });
-          });
+      current,
+      failed: t("Couldn't complete the action"),
+      commit: async () => {
+        await deletePlaylist(id);
+        if (current()) usePins.getState().unpin(`playlist:${id}`);
       },
+      refresh: () => { void queryClient.invalidateQueries({ queryKey: ['playlists'] }); },
       undo: () => {
-        if (prev) queryClient.setQueryData(['playlists'], prev);
-        else queryClient.invalidateQueries({ queryKey: ['playlists'] });
+        const at = prev?.findIndex((playlist) => playlist.id === id) ?? -1;
+        const item = at < 0 ? undefined : prev?.[at];
+        if (!item) return;
+        queryClient.setQueryData<{ id: string }[]>(['playlists'], (list) => {
+          if (!list || list.some((playlist) => playlist.id === id)) return list;
+          return [...list.slice(0, at), item, ...list.slice(at)];
+        });
       },
     });
   }
@@ -646,12 +648,7 @@ export default function PlaylistScreen() {
     const drop = new Set(indices.filter((index) => Number.isInteger(index) && index >= 0 && index < prev.songs.length));
     if (!drop.size) return;
     const expected = prev.songs.map((song) => song.id);
-    let valid = true;
-    const owns = () => valid && profileScopeId() === profile && useAuthStore.getState().auth === auth
-      && useAuthStore.getState().offline === offline;
-    // A deferred toast can outlive its screen. Remember an intervening account
-    // change permanently rather than accepting an A→B→A return five seconds later.
-    const unsubscribe = useAuthStore.subscribe(() => { if (!owns()) { valid = false; unsubscribe(); } });
+    const current = captureLyricOwner(profile);
     // Optimistic: they disappear from the view immediately; the actual delete
     // is deferred until the toast expires. «Undo» cancels it and restores them
     // in place.
@@ -659,9 +656,11 @@ export default function PlaylistScreen() {
     // subtitle doesn't update until that screen is reloaded.
     const prevList = queryClient.getQueryData<{ id: string; songCount?: number }[]>(['playlists']);
     const nextSongs = prev.songs.filter((_, i) => !drop.has(i));
-    queryClient.setQueryData(key, { ...prev, playlist: { ...prev.playlist, songCount: nextSongs.length }, songs: nextSongs });
+    const nextIds = nextSongs.map((song) => song.id);
+    const nextCount = Math.max(0, (prev.playlist.songCount ?? prev.songs.length) - drop.size);
+    queryClient.setQueryData(key, { ...prev, playlist: { ...prev.playlist, songCount: nextCount }, songs: nextSongs });
     queryClient.setQueryData<{ id: string; songCount?: number }[]>(['playlists'], (list) =>
-      list?.map((p) => (p.id === id ? { ...p, songCount: nextSongs.length } : p)),
+      list?.map((p) => (p.id === id ? { ...p, songCount: nextCount } : p)),
     );
     showUndoToast(
       drop.size === 1
@@ -669,33 +668,21 @@ export default function PlaylistScreen() {
         : t('{n} removed from playlist', { n: drop.size }),
       t('Undo'),
       {
-        commit: () => {
-          void (async () => {
-            try {
-              if (!owns()) return;
-              if (offline) {
-                const complete = await getPlaylistForEditing(id);
-                if (!owns()) return;
-                if (!sameTracklist(complete.songs.map((song) => song.id), expected)) throw new Error('Playlist view is not the complete editing sequence');
-              }
-              if (!owns()) return;
-              await replacePlaylistTracklist(id, nextSongs.map((song) => song.id), expected);
-            } catch {
-              if (owns()) useToast.getState().show(t("Couldn't complete the action"));
-            } finally {
-              unsubscribe();
-              if (owns()) {
-                void queryClient.invalidateQueries({ queryKey: key });
-                void queryClient.invalidateQueries({ queryKey: ['playlists'] });
-              }
-            }
-          })();
+        current,
+        failed: t("Couldn't complete the action"),
+        commit: () => replacePlaylistTracklist(id, nextIds, expected),
+        refresh: () => {
+          void queryClient.invalidateQueries({ queryKey: key });
+          void queryClient.invalidateQueries({ queryKey: ['playlists'] });
         },
         undo: () => {
-          unsubscribe();
-          if (!owns()) return;
-          queryClient.setQueryData(key, prev);
-          if (prevList) queryClient.setQueryData(['playlists'], prevList);
+          const data = queryClient.getQueryData<PlaylistDetail>(key);
+          if (!data || !sameTracklist(data.songs.map((song) => song.id), nextIds)) return;
+          queryClient.setQueryData(key, { ...data, songs: prev.songs,
+            playlist: { ...data.playlist, songCount: prev.playlist.songCount } });
+          const prior = prevList?.find((playlist) => playlist.id === id);
+          if (prior) queryClient.setQueryData<typeof prevList>(['playlists'], (list) => list?.map((playlist) =>
+            playlist.id === id && playlist.songCount === nextCount ? { ...playlist, songCount: prior.songCount } : playlist));
         },
       },
     );

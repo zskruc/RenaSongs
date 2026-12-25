@@ -8,6 +8,7 @@ import ts from 'typescript';
 import { pinyin } from 'pinyin-pro';
 import { createStore } from 'zustand/vanilla';
 import { trackAlbumEdition } from '../src/lib/albumEdition';
+import { musicQueryReady } from '../src/lib/searchGrid';
 function execute(source: string, imports: Record<string, unknown>, values: Record<string, unknown> = {}) {
   const exports: Record<string, any> = {};
   runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText,
@@ -30,7 +31,7 @@ function harness(page: (count: number, offset: number, source: number) => Promis
   const mod = execute(readFileSync(new URL('../src/lib/musicDiscoveryIndex.ts', import.meta.url), 'utf8'), {
     'expo-sqlite': sql, 'expo-file-system/legacy': { cacheDirectory: 'file:///cache/', makeDirectoryAsync: async () => {} }, 'pinyin-pro': { pinyin }, '@/api/data': { getCatalogSongPage: page }, '@/store/playCounts': { ownedPlayCounts: () => ({}) },
     '@/store/auth': authModule, '@/store/libraries': { useLibraries: { getState: () => folders } }, '@/lib/localLibrary': { hashKey: (text: string) => Buffer.from(text).toString('hex') }, '@/lib/lyricOwner': owner,
-    './albumEdition': { trackAlbumEdition }, './musicIndexAlbumCatalog': { musicIndexAlbumSource: albumSource },
+    './albumEdition': { trackAlbumEdition }, './musicIndexAlbumCatalog': { musicIndexAlbumSource: albumSource }, '@/lib/searchGrid': { musicQueryReady },
   });
   return { mod, close() { databases.forEach((db) => db.close()); }, roundTrip() { const before = auth.getState().auth; auth.setState({ auth: { name: 'B' } }); auth.setState({ auth: before }); } };
 }

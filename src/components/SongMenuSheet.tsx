@@ -46,6 +46,8 @@ import { type MusicMenuAction } from '@/lib/playerMenuActions';
 import { isAudiobookTrack } from '@/store/albumProgress';
 import { useArtistPicker } from '@/store/artistPicker';
 import { profileScopeId, useAuthStore } from '@/store/auth';
+import { captureLyricOwner } from '@/lib/lyricOwner';
+import { samePlaylistSequence } from '@/lib/playlistReorderRules';
 import { usePlaylistPicker } from '@/store/playlistPicker';
 import { captureCustomizationOwner } from '@/lib/localCustomizations';
 import { openMetadataTarget } from '@/store/metadataScraping';
@@ -463,35 +465,32 @@ function SongMenuContent({ song, session }: { song: Song; session: number }) {
     const prev = queryClient.getQueryData<{ playlist: unknown; songs: Song[] }>(key);
     const prevList = queryClient.getQueryData<{ id: string; songCount?: number }[]>(['playlists']);
     if (!prev || prev.songs[index]?.id !== song.id) { toast(t("Couldn't complete the action")); return; }
+    const scoped = captureLyricOwner(menuOwner.profile);
+    const current = () => scoped() && ownsMenuProfile();
     close();
     const expectedIds = prev.songs.map((item) => item.id);
     const nextSongs = prev.songs.filter((_, i) => i !== index);
-    const optimistic = queryClient.setQueryData(key, { ...prev, songs: nextSongs });
-      // Optimistic count in the Library (`songsLabel`).
-    const optimisticList = queryClient.setQueryData<{ id: string; songCount?: number }[]>(['playlists'], (list) =>
-        list?.map((p) => (p.id === playlistId ? { ...p, songCount: nextSongs.length } : p)),
-      );
+    const nextIds = nextSongs.map((item) => item.id);
+    queryClient.setQueryData(key, { ...prev, songs: nextSongs });
+    // Optimistic count in the Library (`songsLabel`).
+    const prior = prevList?.find((playlist) => playlist.id === playlistId);
+    const nextCount = Math.max(0, (prior?.songCount ?? prev.songs.length) - 1);
+    queryClient.setQueryData<{ id: string; songCount?: number }[]>(['playlists'], (list) =>
+      list?.map((p) => (p.id === playlistId ? { ...p, songCount: nextCount } : p)));
     showUndoToast(t('Removed from playlist'), t('Undo'), {
-      commit: () => {
-        if (!ownsMenuProfile()) return;
-        void (async () => {
-          try {
-            // Deletion is an expected sub-sequence replacement, not a reorder.
-            // The API rereads and validates the exact original occurrence list.
-            await replacePlaylistTracklist(playlistId, nextSongs.map((item) => item.id), expectedIds);
-          } catch {
-            if (ownsMenuProfile()) useToast.getState().show(t("Couldn't complete the action"));
-          }
-          if (!ownsMenuProfile()) return;
-          queryClient.invalidateQueries({ queryKey: key });
-          queryClient.invalidateQueries({ queryKey: ['playlists'] });
-        })();
+      current,
+      failed: t("Couldn't complete the action"),
+      commit: () => replacePlaylistTracklist(playlistId, nextIds, expectedIds),
+      refresh: () => {
+        void queryClient.invalidateQueries({ queryKey: key });
+        void queryClient.invalidateQueries({ queryKey: ['playlists'] });
       },
       undo: () => {
-        if (!ownsMenuProfile()) return;
-        if (queryClient.getQueryData(key) === optimistic) queryClient.setQueryData(key, prev);
-        else queryClient.invalidateQueries({ queryKey: key });
-        if (prevList && queryClient.getQueryData(['playlists']) === optimisticList) queryClient.setQueryData(['playlists'], prevList);
+        const data = queryClient.getQueryData<typeof prev>(key);
+        if (!data || !samePlaylistSequence(data.songs.map((item) => item.id), nextIds)) return;
+        queryClient.setQueryData(key, { ...data, songs: prev.songs });
+        if (prior) queryClient.setQueryData<typeof prevList>(['playlists'], (list) => list?.map((playlist) =>
+          playlist.id === playlistId && playlist.songCount === nextCount ? { ...playlist, songCount: prior.songCount } : playlist));
       },
     });
   }

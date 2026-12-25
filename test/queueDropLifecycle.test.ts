@@ -5,6 +5,7 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import type { Song } from '../src/api/subsonic';
 import { moveIn, sameQueueOrder } from '../src/lib/queue';
+import { queueDrop, queueItems } from '../src/lib/queueItems';
 
 // Run QueueScreen's actual worklets, close cleanup and reorder callback.
 // The harness controls when the UI runtime delivers its events to JS.
@@ -32,6 +33,8 @@ function visit(node: ts.Node) {
 visit(screen.body);
 assert.equal(callbacks.size, eventNames.size);
 const code = ts.transpileModule(`(function bind({ focused, queue, queueId, index, showPrevious, listKey }) {
+  const items = queueItems(queue, showPrevious ? 0 : index, [], (n) =>
+    n === index || n === index + 1 ? String(n) : null);
   ${statements.map((node) => node.getText(source)).join('\n')}
   return { ${[...callbacks].map(([name, callback]) => `${name}: ${callback}`).join(',\n')} };
 });`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
@@ -45,7 +48,7 @@ type Callbacks = {
 const moving = { from: 38, to: 4 };
 const playing = 7;
 
-function harness() {
+function harness(initialFrom = moving.from) {
   const scheduled: (() => void)[] = [];
   const cleanups: (() => void)[] = [];
   const moves: [number, number][] = [];
@@ -54,8 +57,11 @@ function harness() {
   }));
   const active = { queue, savedQueueId: 'queue-a', index: playing, queuedCount: 0 };
   let scope = 'profile-a', listKey = 0;
+  const redraws: unknown[] = [];
   const bind = runInNewContext(code, {
     sameQueueOrder,
+    queueItems, queueDrop,
+    redraw: (fn: unknown) => redraws.push(fn),
     savedQueueScope: () => scope,
     usePlayerStore: { getState: () => active },
     useSettings: { getState: () => ({ showPlayedInQueue: false }) },
@@ -87,14 +93,14 @@ function harness() {
   }
 
   const list = open();
-  list.onDragStart({ index: moving.from });
+  list.onDragStart({ index: initialFrom });
   flushWorklets();
-  return { open, list, moves, active, flushWorklets, switchProfile: () => { scope = 'profile-b'; } };
+  return { open, list, moves, active, flushWorklets, redraws, switchProfile: () => { scope = 'profile-b'; } };
 }
 
 function assertMoved(h: ReturnType<typeof harness>) {
-  assert.deepEqual(h.moves, [[playing + moving.from, playing + moving.to]]);
-  assert.equal(h.active.queue[playing + moving.to].id, `track-${playing + moving.from}`);
+  assert.deepEqual(h.moves, [[playing + moving.from - 2, playing + moving.to - 2]]);
+  assert.equal(h.active.queue[playing + moving.to - 2].id, `track-${playing + moving.from - 2}`);
   assert.equal(h.active.queue[h.active.index].id, `track-${playing}`);
   assert.equal(new Set(h.active.queue.map(({ id }) => id)).size, 120);
 }
@@ -169,5 +175,29 @@ test('an updated title does not invalidate the original drop positions', () => {
   h.list.close();
   h.flushWorklets();
   assertMoved(h);
-  assert.match(h.active.queue[playing + moving.to].title, /\(restored\)$/);
+  assert.match(h.active.queue[playing + moving.to - 2].title, /\(restored\)$/);
+});
+
+test('drops before Now playing move the song next without dragging a heading or the fixed song', () => {
+  const h = harness();
+  const dropped = { ...moving, to: 0 };
+  h.list.onDragEnd({ ...dropped, cancelled: false }); h.flushWorklets();
+  h.list.onReorder(dropped);
+  assert.deepEqual(h.moves, [[playing + moving.from - 2, playing + 1]]);
+  assert.equal(h.active.queue[h.active.index].id, `track-${playing}`);
+
+  for (const from of [0, 1, 2]) {
+    const fixed = harness(from);
+    const event = { from, to: 7 };
+    fixed.list.onDragEnd({ ...event, cancelled: false }); fixed.flushWorklets();
+    fixed.list.onReorder(event);
+    assert.deepEqual(fixed.moves, []);
+  }
+
+  const alreadyNext = harness(3);
+  const blocked = { from: 3, to: 0 };
+  alreadyNext.list.onDragEnd({ ...blocked, cancelled: false }); alreadyNext.flushWorklets();
+  alreadyNext.list.onReorder(blocked);
+  assert.deepEqual(alreadyNext.moves, []);
+  assert.equal(alreadyNext.redraws.length, 1);
 });

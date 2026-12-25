@@ -26,6 +26,7 @@ import { deleteProfileData } from '@/lib/profileData';
 import { setOfflineMode } from '@/api/netGate';
 import { clearProfileCache, queryClient } from '@/lib/query';
 import { deleteItem, getItem, setItem, setItemStrict } from '@/lib/storage';
+import { settleUndo } from './toast';
 
 const ACTIVE_KEY = 'resonus.auth';
 const PROFILES_KEY = 'resonus.profiles';
@@ -379,6 +380,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       auth.scopeUrl = existing.scopeUrl;
     }
     await ping(auth);
+    if (intent !== sessionIntent) return;
+    await settleUndo();
     // The just-used profile goes first (last-used ordering).
     const signedIn = await writeSession(async () => {
       if (intent !== sessionIntent) return false;
@@ -406,6 +409,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   switchProfile: async (profile) => {
     const intent = ++sessionIntent;
+    await settleUndo();
+    if (intent !== sessionIntent) return get().offline ? 'offline' : 'online';
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     await require('./player').usePlayerStore.getState().reset(true);
     // The recents are not wiped on the way out any more: they are the leaving
@@ -472,7 +477,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   removeProfile: async (profile) => {
     // Signed into the one being removed: leave it first, or its music would be
     // deleted from under a session still playing it.
-    if (profile._type === 'server' && sameAccount(get().auth, profile)) {
+    const { auth, offline, offlineSource } = get();
+    if (profile._type === 'server' ? sameAccount(auth, profile)
+      : !auth && offline && offlineSource && sameSource(profile.source, offlineSource)) {
       await get().logout();
     }
     const profiles = get().profiles.filter((p) => !same(p, profile));
@@ -613,6 +620,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // catalog.
     const owner = get().auth;
     if (!owner || get().offline) return;
+    if (!auto) await settleUndo();
+    if (get().auth !== owner || get().offline) return;
     // Before clearing cache: the two lists as last seen, and everything still
     // queued, written down. Waited for, unlike before: what browsing writes is
     // queued now, and going offline is exactly the moment none of it may still
@@ -644,6 +653,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // touched; views recalculate against the server when cache is cleared.
     const current = get().auth;
     if (!get().offline || !current) return;
+    await settleUndo();
     // See goOffline: selective invalidation instead of `clear()`, to avoid
     // discarding all cache and refetching everything at once on reconnect.
     // The mode changes BEFORE the outbox is flushed: offline mode now refuses
@@ -745,6 +755,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   logout: async () => {
     const intent = ++sessionIntent;
+    await settleUndo();
+    if (intent !== sessionIntent) return;
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     await require('./player').usePlayerStore.getState().reset(true);
     await writeSession(async () => {

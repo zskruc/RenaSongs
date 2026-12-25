@@ -9,10 +9,11 @@
  */
 import { MenuGlassCardFrame, MenuGlassCardHeader } from '@/components/MenuGlassCard';
 import { MenuMorphItem } from '@/components/MenuMorphItem';
+import { GlassTextInput } from '@/components/glass';
 import Icon from '@/components/Icon';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, Modal, StyleSheet, Text, View, type ViewToken } from 'react-native';
 
 
 import { addSongsToPlaylist, canEditPlaylist, COVER, coverArtUrl, createPlaylist, getPlaylists, playlistMembership, removeSongsFromPlaylist } from '@/api/data';
@@ -22,8 +23,10 @@ import { useBottomSheetAnim } from '@/hooks/useBottomSheetAnim';
 import { songsLabel, useT } from '@/i18n';
 import { MenuRequestScope } from '@/lib/menuRequest';
 import { membershipOf } from '@/lib/playlistMembership';
+import { playlistDestinations } from '@/lib/playlistOrganization';
 import { profileScopeId, useAuthStore } from '@/store/auth';
 import { useAutoDownloads } from '@/store/autoDownloads';
+import { organizePlaylist, usePlaylistOrganization } from '@/store/playlistOrganization';
 import { usePlaylistPicker } from '@/store/playlistPicker';
 import { useSettings } from '@/store/settings';
 import { useToast } from '@/store/toast';
@@ -119,6 +122,7 @@ function PlaylistPickerSession({ songs, excludeId, onClose, request }: PlaylistP
   const toast = useToast((state) => state.show);
   const t = useT();
   const lang = useSettings((state) => state.language);
+  const organization = usePlaylistOrganization();
   const mounted = useRef(false);
   const closing = useRef(false);
   const gestureTicket = useRef<number | null>(null);
@@ -126,6 +130,11 @@ function PlaylistPickerSession({ songs, excludeId, onClose, request }: PlaylistP
   const [busy, setBusy] = useState<string | null>(null);
   const [creating, setCreating] = useState<number | null>(null);
   const [present, setPresent] = useState<Record<string, string[]>>({});
+  const [query, setQuery] = useState('');
+  const [visibleIds, setVisibleIds] = useState<string[]>([]);
+  const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: ViewToken[] }) => {
+    setVisibleIds(viewableItems.map((token) => token.key));
+  }).current;
   const touched = useRef(new Set<string>());
   const completedReads = useRef(new Map<string, string | undefined>());
   const visible = !!songs?.length;
@@ -150,11 +159,18 @@ function PlaylistPickerSession({ songs, excludeId, onClose, request }: PlaylistP
   };
   const { data: playlists, isLoading } = useQuery({ queryKey: ['playlists'], queryFn: () => getPlaylists(), enabled: visible });
   const targets = useMemo(() => (playlists ?? []).filter((playlist) => playlist.id !== excludeId), [playlists, excludeId]);
+  const shown = useMemo(() => playlistDestinations(targets, query, organization.data.recentDestinations),
+    [targets, query, organization.data.recentDestinations]);
+  const membershipTargets = useMemo(() => {
+    const inView = new Set(visibleIds);
+    return shown.filter((playlist, index) => index < 12 || inView.has(playlist.id));
+  }, [shown, visibleIds]);
   useEffect(() => {
     if (!visible) return;
     let active = true;
-    const lists = targets.filter((playlist) => canEditPlaylist(playlist) && !touched.current.has(playlist.id)
+    const lists = membershipTargets.filter((playlist) => canEditPlaylist(playlist) && !touched.current.has(playlist.id)
       && (!completedReads.current.has(playlist.id) || completedReads.current.get(playlist.id) !== playlist.changed));
+    if (!lists.length) return;
     const current = () => active && mounted.current && request.isActive() && !closing.current;
     void playlistMembership(lists, wanted, (id, ids) => {
       if (!current() || touched.current.has(id)) return;
@@ -171,7 +187,7 @@ function PlaylistPickerSession({ songs, excludeId, onClose, request }: PlaylistP
       });
     });
     return () => { active = false; };
-  }, [visible, targets, wanted, request]);
+  }, [visible, membershipTargets, wanted, request]);
 
   if (!visible || !songs) return null;
   const refresh = (id: string) => {
@@ -197,7 +213,10 @@ function PlaylistPickerSession({ songs, excludeId, onClose, request }: PlaylistP
       if (!owns(ticket)) return;
       setPresent((previous) => ({ ...previous, [id]: ids }));
       refresh(id);
-      if (!removing) void useAutoDownloads.getState().reconcile(id, true);
+      if (!removing) {
+        void organizePlaylist(organization.profile, { type: 'rememberDestination', playlistId: id }).catch(() => {});
+        void useAutoDownloads.getState().reconcile(id, true);
+      }
     } catch (error) {
       if (!owns(ticket)) return;
       failure(error, removing); refresh(id);
@@ -229,6 +248,7 @@ function PlaylistPickerSession({ songs, excludeId, onClose, request }: PlaylistP
       const ids = await addSongsToPlaylist(id, songs!, { stillCurrent: sameProfile });
       if (!owns(ticket)) return;
       touched.current.add(id); setPresent((previous) => ({ ...previous, [id]: ids })); refresh(id);
+      void organizePlaylist(organization.profile, { type: 'rememberDestination', playlistId: id }).catch(() => {});
       void useAutoDownloads.getState().reconcile(id, true);
     } catch (error) { if (owns(ticket)) failure(error); }
     finally { busyRow.current = null; if (owns(ticket)) setBusy(null); }
@@ -244,9 +264,18 @@ function PlaylistPickerSession({ songs, excludeId, onClose, request }: PlaylistP
           <Text style={styles.rowText}>{t('New playlist')}</Text>
           {busy === 'create' && <ActivityIndicator size="small" color={colors.accent} />}
         </MenuMorphItem>
+        {targets.length > 5 ? <View style={styles.search}>
+          <Icon name="search" size={18} color={colors.textMuted} />
+          <GlassTextInput accessibilityLabel={t('Search playlists')} placeholder={t('Search playlists')}
+            placeholderTextColor={colors.textMuted} autoCorrect={false} value={query} onChangeText={setQuery}
+            style={styles.searchInput} />
+        </View> : null}
         {isLoading ? <ActivityIndicator style={{ marginVertical: spacing.lg }} color={colors.accent} /> :
-          <ScrollView style={{ flexShrink: 1, minHeight: 0 }} keyboardShouldPersistTaps="handled">
-            {targets.map((playlist) => {
+          <FlatList style={{ flexShrink: 1, minHeight: 0 }} keyboardShouldPersistTaps="handled" nestedScrollEnabled
+            data={shown} initialNumToRender={10} maxToRenderPerBatch={8} windowSize={5}
+            keyExtractor={(playlist) => playlist.id} onViewableItemsChanged={onViewableItemsChanged}
+            ListEmptyComponent={query ? <Text style={styles.description}>{t('No results')}</Text> : null}
+            renderItem={({ item: playlist }) => {
               const ids = present[playlist.id];
               const editable = canEditPlaylist(playlist);
               const state = ids ? membershipOf(ids, wanted) : null;
@@ -264,8 +293,7 @@ function PlaylistPickerSession({ songs, excludeId, onClose, request }: PlaylistP
                   : <Icon name={!editable ? 'lock-closed-outline' : state === 'all' ? 'checkmark-circle' : state === 'some' ? 'remove-circle-outline' : 'ellipse-outline'}
                     size={24} color={state === 'all' || state === 'some' ? colors.accent : colors.textMuted} />}
               </MenuMorphItem>;
-            })}
-          </ScrollView>}
+            }} />}
       </View>
     </MenuGlassCardFrame>}
     <Dialog inlineMenu visible={creating !== null} title={t('New playlist')} input={{ placeholder: t('Playlist name') }} confirmLabel={t('Create')}
@@ -310,6 +338,9 @@ const styles = themed((colors) => ({
     paddingVertical: spacing.md,
   },
   rowText: { color: colors.text, fontSize: fontSize.md, flexShrink: 1 },
+  search: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border, marginBottom: spacing.xs },
+  searchInput: { flex: 1, color: colors.text, fontSize: fontSize.md, minHeight: 44 },
   rowBody: { flex: 1 },
   rowCount: { color: colors.textSecondary, fontSize: fontSize.sm, marginTop: 4 },
   description: { color: colors.textSecondary, fontSize: fontSize.sm, marginBottom: spacing.sm },

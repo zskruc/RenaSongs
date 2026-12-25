@@ -5,7 +5,7 @@
      `src/i18n/context.jsonc`, and where a string shows up is read off the
      code, so both are fixed at the source and this page follows. -->
 
-Every string the app can show, under the screen it shows up on. 2397 of them.
+Every string the app can show, under the screen it shows up on. 2399 of them.
 The second column is only filled in where the English is ambiguous on its own
 If one tripped you up and the column is empty, that is worth telling us, and
 the answer goes into `src/i18n/context.jsonc` where the next translator of the
@@ -3468,6 +3468,7 @@ you are actually typing into, which is easier than reading it here.
 | `Nothing to shuffle yet` | Empty state: there is nothing here to play in random order |
 | `Off` | A setting value meaning disabled (crossfade, normalization…) |
 | `Offline` | The toast shown when the app falls into offline mode by itself, and the badge that says it is in it |
+| `Offline playlist edits conflict with the current server list.` |  |
 | `Open website` |  |
 | `OpenList music plays on this device.` |  |
 | `Organize & explore` |  |
@@ -3524,6 +3525,7 @@ you are actually typing into, which is easier than reading it here.
 | `Scrape music, review matches and manage sources` |  |
 | `Scraping source changed. Review the task before retrying.` |  |
 | `Search` | The search tab, and the action of searching |
+| `Search playlists` |  |
 | `Search this library` |  |
 | `See active tasks, choose download rules and manage space on this device.` |  |
 | `Select all` | Tick every song in the list at once |

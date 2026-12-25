@@ -15,7 +15,8 @@
 import { unstar } from '@/api/data';
 import type { Album, Artist, Song, StarType, Starred } from '@/api/subsonic';
 import { tg } from '@/i18n';
-import { showUndoToast, useToast } from '@/store/toast';
+import { showUndoToast } from '@/store/toast';
+import { captureLyricOwner } from './lyricOwner';
 import { queryClient } from './query';
 
 const KEY = ['starred'];
@@ -111,18 +112,33 @@ export function resyncFavorites(): void {
  */
 export function unstarWithUndo(type: StarType, id: string, revert?: () => void): void {
   const prev = queryClient.getQueryData<Starred>(KEY);
+  const playlist = queryClient.getQueryData<string[] | null>(PLAYLIST_KEY);
+  const current = captureLyricOwner();
+  let failed = false;
   applyStarChange(type, id, false);
   showUndoToast(tg('Removed from favorites'), tg('Undo'), {
-    commit: () => {
-      void unstar(id, type).catch(() => {
-        revert?.();
-        resyncFavorites();
-        useToast.getState().show(tg("Couldn't complete the action"));
-      });
-    },
+    current,
+    failed: tg("Couldn't complete the action"),
+    commit: () => unstar(id, type).catch((error) => { failed = true; throw error; }),
+    refresh: () => { if (failed) resyncFavorites(); },
     undo: () => {
-      if (prev) queryClient.setQueryData<Starred>(KEY, prev);
-      else resyncFavorites();
+      if (type === 'playlist') {
+        const at = playlist?.indexOf(id) ?? -1;
+        if (at >= 0) queryClient.setQueryData<string[] | null>(PLAYLIST_KEY, (list) => {
+          if (!list || list.includes(id)) return list;
+          return [...list.slice(0, at), id, ...list.slice(at)];
+        });
+      } else if (prev) queryClient.setQueryData<Starred>(KEY, (data) => {
+        if (!data) return;
+        const restore = <T extends { id: string }>(before: T[], now: T[]) => {
+          const at = before.findIndex((item) => item.id === id);
+          if (at < 0 || now.some((item) => item.id === id)) return now;
+          return [...now.slice(0, at), before[at], ...now.slice(at)];
+        };
+        return { ...data, songs: type === 'song' ? restore(prev.songs, data.songs) : data.songs,
+          albums: type === 'album' ? restore(prev.albums, data.albums) : data.albums,
+          artists: type === 'artist' ? restore(prev.artists, data.artists) : data.artists };
+      });
       revert?.();
     },
   });

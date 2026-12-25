@@ -48,6 +48,7 @@ import { formatTotalDuration } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
 import { reorderAutoscroll, reorderListPerf } from '@/lib/listPerf';
 import { sameQueueOrder } from '@/lib/queue';
+import { queueDrop, queueItems, type QueueItem } from '@/lib/queueItems';
 import { useAuthStore } from '@/store/auth';
 import { mixSeedOf, saveCurrentQueueToHistory, SOURCE_FAVORITES, SOURCE_HISTORY, usePlayerStore } from '@/store/player';
 import { usePlaylistPicker } from '@/store/playlistPicker';
@@ -110,6 +111,7 @@ const QueueRow = memo(function QueueRow({
   height,
   artworkSize = 44,
   rowPadding = spacing.sm,
+  fixed = false,
   openRequeue,
 }: {
   item: Song;
@@ -121,6 +123,7 @@ const QueueRow = memo(function QueueRow({
   height?: number;
   artworkSize?: number;
   rowPadding?: number;
+  fixed?: boolean;
   openRequeue: (run: (action: RequeueAction) => void) => void;
 }) {
   const showListArtwork = useSettings((s) => s.showListArtwork);
@@ -158,7 +161,7 @@ const QueueRow = memo(function QueueRow({
     else player.addToQueue(item);
     toast(t(action === 'next' ? 'Playing next' : 'Added to queue'));
   };
-  const beginReorder = () => { if (ownsRow()) { haptic('medium'); drag(); } };
+  const beginReorder = () => { if (!fixed && ownsRow()) { haptic('medium'); drag(); } };
   const row = (
     <Animated.View style={[styles.row, { paddingVertical: rowPadding }, height !== undefined && { minHeight: height }, state === 'previous' && styles.previous]}>
       <Pressable
@@ -173,7 +176,7 @@ const QueueRow = memo(function QueueRow({
         onPress={current ? undefined : () => {
           if (ownsRow()) usePlayerStore.getState().jumpTo(absIndex);
         }}
-        onLongPress={beginReorder}
+        onLongPress={fixed ? undefined : beginReorder}
       >
         {showListArtwork ? (
           <View style={{ width: artworkSize, height: artworkSize }}>
@@ -194,9 +197,11 @@ const QueueRow = memo(function QueueRow({
           accessibilityHint={item.title} onPress={() => void remove(false)}>
           <Icon name="close" size={22} color={colors.textSecondary} />
         </Pressable>
-        <Pressable hitSlop={6} accessibilityRole="button" accessibilityLabel={t('Reorder')} onPressIn={beginReorder}>
-          <Icon name="reorder-two" size={24} color={colors.textSecondary} />
-        </Pressable>
+        {fixed ? <View style={{ width: 24 }} /> : (
+          <Pressable hitSlop={6} accessibilityRole="button" accessibilityLabel={t('Reorder')} onPressIn={beginReorder}>
+            <Icon name="reorder-two" size={24} color={colors.textSecondary} />
+          </Pressable>
+        )}
       </View>
     </Animated.View>
   );
@@ -225,6 +230,7 @@ type QueueDragTarget = {
   to?: number;
   start: number;
   queue: readonly Song[];
+  items: readonly QueueItem[];
   queueId: string | undefined;
   scope: string | null;
 };
@@ -284,16 +290,13 @@ export default function QueueScreen() {
    * Where the list starts. With the played ones hidden it is the current song;
    * with them shown it is the whole queue, and then everything behind the
    * cursor is in the list like anything else, which is what lets it be dragged
-   * and removed (#157). Its absolute index is its own position, so `start` is
-   * all that stands between a list position and a queue one.
+   * and removed (#157). List positions also count the section headings.
    *
    * Not necessarily heard, by the way — jumping forward leaves the skipped ones
    * behind the cursor too, which is why that section isn't called "played".
    */
   const start = showPrevious ? 0 : index;
   const scope = savedQueueScope();
-  // Memoised: `data` changing identity on every render re-renders every row.
-  const rows = useMemo(() => queue.slice(start), [queue, start]);
   /**
    * A stable key per queue entry: its id plus which occurrence of that id it is
    * within the WHOLE queue, so the same song twice still gets distinct keys.
@@ -333,12 +336,7 @@ export default function QueueScreen() {
    * Section header for the row at queue position `abs` (or null).
    *
    * Only the first row of each run gets one, so a header appears exactly where
-   * the queue changes hands. Headers live inside the rows, not as items of
-   * their own. That's why the list has no `itemLayoutAnimation`: when a track
-   * ends every row shifts, the one that carried the header loses it and
-   * another grows one, so animating row layout animated rows changing height
-   * and read as the list rebuilding itself. Making them real items would mean
-   * remapping the drag-to-reorder indices around them.
+   * the queue changes hands. A heading is its own, non-draggable cell.
    */
   const headerFor = useCallback((abs: number): string | null => {
     const kindOf = (i: number) => queue[i]?.queued ? 'queued' : queue[i]?.fromMix ? 'mix' : 'source';
@@ -360,6 +358,12 @@ export default function QueueScreen() {
     }
     return contextHeader;
   }, [contextHeader, index, queue, start, t]);
+  const [layoutVersion, redraw] = useState(0);
+  // A clipped or heading-only drop can leave the order unchanged. Sending the
+  // same cells as new data still resets the native list's temporary layout.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const items = useMemo(() => queueItems(queue, start, rowKeys, headerFor), [queue, start, rowKeys, headerFor, layoutVersion]);
+  const openingIndex = showPrevious && current ? Math.max(0, items.findIndex((item) => item.absIndex === index)) : 0;
 
   // Supply a full scroll extent so a far current row can be reached on the
   // first imperative scroll. Nominal body heights are shared with the cells;
@@ -368,19 +372,18 @@ export default function QueueScreen() {
   const cellLayouts = useMemo(() => {
     if (!showPrevious) return undefined;
     let offset = 0;
-    return rows.map((song, relative) => {
-      const body = queueRowHeight(song, showArtwork ? artworkSize : 0, showExplicit, queueFontScale, rowPadding);
-      const heading = headerFor(start + relative);
-      const headerHeight = heading ? Math.ceil(QUEUE_HEADER_LINE * queueFontScale) + spacing.sm + (relative === 0 ? 0 : spacing.lg) : 0;
-      const length = body + headerHeight;
-      const layout = { index: relative, length, offset, body };
+    return items.map((item, relative) => {
+      const length = 'song' in item
+        ? queueRowHeight(item.song, showArtwork ? artworkSize : 0, showExplicit, queueFontScale, rowPadding)
+        : Math.ceil(QUEUE_HEADER_LINE * queueFontScale) + spacing.sm + (item.gap ? spacing.lg : 0);
+      const layout = { index: relative, length, offset };
       offset += length;
       return layout;
     });
-  }, [artworkSize, headerFor, queueFontScale, rowPadding, rows, showArtwork, showExplicit, showPrevious, start]);
+  }, [artworkSize, items, queueFontScale, rowPadding, showArtwork, showExplicit, showPrevious]);
 
-  const { listKey, positioning, registerRow, ...openingPosition } = useQueueOpeningPosition<Song>(
-    focused, current && showPrevious ? index : 0, current ? rows.length : 0, cellLayouts,
+  const { listKey, positioning, registerRow, ...openingPosition } = useQueueOpeningPosition<QueueItem>(
+    focused, openingIndex, current ? items.length : 0, cellLayouts,
   );
   // Worklet callbacks may arrive after navigation has closed this list.
   // Keep them scoped to this opening, even if the queue has already reopened.
@@ -392,10 +395,13 @@ export default function QueueScreen() {
 
     // Indices refer to the visible slice recorded when the drag began.
     const active = usePlayerStore.getState();
-    const liveStart = useSettings.getState().showPlayedInQueue ? 0 : active.index;
+    const showPlayed = useSettings.getState().showPlayedInQueue;
+    const liveStart = showPlayed ? 0 : active.index;
     if (target.queueId !== active.savedQueueId || target.start !== liveStart ||
       target.scope !== savedQueueScope() || !sameQueueOrder(target.queue, active.queue)) return;
-    moveTrack(target.start + target.from, target.start + target.to);
+    const drop = queueDrop(target.items, target.from, target.to, active.index, showPlayed);
+    if (drop && drop.from !== drop.to) moveTrack(drop.from, drop.to);
+    else if (!drag.closed) redraw((n) => n + 1);
   }, [drag, moveTrack]);
   useLayoutEffect(() => {
     drag.closed = !focused;
@@ -415,12 +421,15 @@ export default function QueueScreen() {
     if (!drag.closed && !drag.target) requeueTarget.current?.(action);
   };
   const captureDrag = (from: number) => {
-    if (focused) drag.target = { from, start, queue, queueId, scope };
+    const item = items[from];
+    if (focused && item && 'song' in item && (showPrevious || item.absIndex > index)) {
+      drag.target = { from, start, queue, items, queueId, scope };
+    }
   };
   const releaseDrag = (from: number, to: number, cancelled: boolean) => {
     const target = drag.target;
     if (!target || target.from !== from) return;
-    if (cancelled || from === to || to < 0 || target.start + to >= target.queue.length) {
+    if (cancelled || from === to || !target.items[to]) {
       drag.target = null;
       return;
     }
@@ -515,32 +524,27 @@ export default function QueueScreen() {
           accessibilityElementsHidden={positioning}
           panGesture={listPan}
           shouldUpdateActiveItem
-          data={rows}
+          data={items}
           getItemLayout={cellLayouts ? (_items, rowIndex) => cellLayouts[rowIndex]! : undefined}
-          // The cursor is not in `data`: without this, advancing a track would
-          // leave the accent and the speaker on the row that just ended.
-          extraData={index}
-          keyExtractor={(item, i) => rowKeys[start + i] ?? `${item.id}-${i}`}
+          keyExtractor={(item) => item.key}
           renderItem={({ item, index: rel }) => {
-            const abs = start + rel;
-            const header = headerFor(abs);
+            const abs = item.absIndex;
             return (
               <View style={styles.cell} collapsable={positioning ? false : undefined}
                 ref={positioning ? (view) => { registerRow(rel, view); } : undefined}>
-                {/* No gap above the first one: it is already at the top. */}
-                {header ? <SectionHeader title={header} gap={abs !== start} /> : null}
-                <QueueRow
-                  item={item}
+                {'song' in item ? <QueueRow
+                  item={item.song}
                   absIndex={abs}
                   queue={queue}
                   queueId={queueId}
                   scope={scope}
-                  height={cellLayouts?.[rel]?.body}
+                  height={cellLayouts?.[rel]?.length}
                   artworkSize={artworkSize}
                   rowPadding={rowPadding}
                   state={abs === index ? 'current' : abs < index ? 'previous' : 'upcoming'}
+                  fixed={!showPrevious && abs === index}
                   openRequeue={openRequeue}
-                />
+                /> : <SectionHeader title={item.title} gap={item.gap} />}
               </View>
             );
           }}

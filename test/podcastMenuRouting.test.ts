@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
+import { samePlaylistSequence } from '../src/lib/playlistReorderRules';
+import { showUndoToast, useToast } from '../src/store/toast';
 
 const source = ts.createSourceFile('SongMenuSheet.tsx', readFileSync(new URL('../src/components/SongMenuSheet.tsx', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const declaration = (name: string) => source.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === name) as ts.FunctionDeclaration;
@@ -67,44 +69,46 @@ function removalHarness() {
   const list = [{ id: 'p', songCount: 3 }];
   const cache = new Map<string, any>([['["playlist","p"]', original], ['["playlists"]', list]]);
   const invalidations: unknown[] = [], writes: any[] = [];
-  let undo: any;
   const queryClient = { getQueryData: (key: unknown) => cache.get(JSON.stringify(key)),
     setQueryData: (key: unknown, value: any) => { const name = JSON.stringify(key); const result = typeof value === 'function' ? value(cache.get(name)) : value; cache.set(name, result); return result; },
     invalidateQueries: (value: unknown) => invalidations.push(value),
   };
   const mod = execute(`${owns.getText(source)}\n${remove.getText(source)}\nexports.remove=removeFromList;`, {
     menuOwner: { auth: owner, offline: false, profile: 'one' }, profileScopeId: () => scope, useAuthStore: { getState: () => state },
+    captureLyricOwner: (profile: string) => { const captured = state; return () => scope === profile && state === captured; },
     auth: owner, offline: false, context: { playlistId: 'p', index: 1 }, song: { id: 'a' }, close() {},
-    queryClient, t: (key: string) => key, toast() {}, useToast: { getState: () => ({ show() {} }) },
-    showUndoToast: (_message: string, _label: string, callbacks: unknown) => { undo = callbacks; },
+    queryClient, t: (key: string) => key, toast() {}, showUndoToast, samePlaylistSequence,
     replacePlaylistTracklist: async (...args: unknown[]) => { writes.push(args); },
   });
-  return { mod, cache, original, list, invalidations, writes, undo: () => undo,
+  return { mod, cache, original, list, invalidations, writes,
+    commit: () => useToast.getState().hide(), undo: () => useToast.getState().runAction?.(),
     switchAccount() { state = { auth: nextOwner, offline: false }; scope = 'two'; },
     goOffline() { state = { ...state, offline: true }; },
   };
 }
 
 test('the actual delayed removal submits a subsequence with duplicate occurrences and the original expected IDs', async () => {
-  const h = removalHarness(); h.mod.remove(); h.undo().commit(); await turn();
+  const h = removalHarness(); h.mod.remove(); h.commit(); await turn();
   assert.deepEqual(JSON.parse(JSON.stringify(h.writes)), [['p', ['a', 'b'], ['a', 'a', 'b']]]);
 });
 
 test('deferred removal and Undo cannot mutate a new profile or a changed offline source', async () => {
   for (const change of ['switchAccount', 'goOffline'] as const) {
-    const h = removalHarness(); h.mod.remove();
-    h[change]();
-    const fresh = { songs: [{ id: 'belongs-to-new-owner' }] }; h.cache.set('["playlist","p"]', fresh);
-    h.undo().commit(); h.undo().undo(); await turn();
-    assert.equal(h.writes.length, 0);
-    assert.equal(h.cache.get('["playlist","p"]'), fresh);
+    for (const action of ['commit', 'undo'] as const) {
+      const h = removalHarness(); h.mod.remove();
+      h[change]();
+      const fresh = { songs: [{ id: 'belongs-to-new-owner' }] }; h.cache.set('["playlist","p"]', fresh);
+      h[action](); await turn();
+      assert.equal(h.writes.length, 0);
+      assert.equal(h.cache.get('["playlist","p"]'), fresh);
+    }
   }
 });
 
 test('Undo does not overwrite a newer same-account edit made after the optimistic removal', () => {
   const h = removalHarness(); h.mod.remove();
   const newer = { songs: [{ id: 'newer-order' }] }; h.cache.set('["playlist","p"]', newer);
-  h.undo().undo();
+  h.undo();
   assert.equal(h.cache.get('["playlist","p"]'), newer);
-  assert.ok(h.invalidations.length > 0);
+  assert.equal(h.writes.length, 0);
 });

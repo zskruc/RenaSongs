@@ -46,7 +46,7 @@ import { bump } from '@/lib/perfLog';
 import { profileScopeId, useAuthStore } from '@/store/auth';
 import { playCachedLyricResult } from '@/lib/cachedLyricPlayback';
 import { useToast } from '@/store/toast';
-import { currentSearchData, readCurrentSearch, searchGridGeometry, searchGridItems, searchRequestKey } from '@/lib/searchGrid';
+import { currentSearchData, musicQueryReady, readCurrentSearch, searchGridGeometry, searchGridItems, searchRequestKey } from '@/lib/searchGrid';
 import { useMediaMenu } from '@/store/mediaMenu';
 import { currentSong, usePlayerStore } from '@/store/player';
 import { ownsRecentSearches, useRecentSearches, type RecentItem } from '@/store/recentSearches';
@@ -112,6 +112,8 @@ export default function SearchScreen() {
   const [requestedFilter, setFilter] = useState<SearchFilter>('all');
   const filter = resolvedSearchFilter(presentation.data.search, requestedFilter);
   const debouncedQuery = useDebounce(query.trim(), 350);
+  const canSend = filter === 'lyrics' ? query.trim().length > 1 : musicQueryReady(query);
+  const canSendDebounced = musicQueryReady(debouncedQuery);
   const lyricSearch = useCachedLyricSearch(debouncedQuery);
   const lyricMatches = query.trim() === debouncedQuery ? lyricSearch.data ?? [] : [];
   const playing = usePlayerStore(currentSong);
@@ -197,14 +199,14 @@ export default function SearchScreen() {
     queryFn: ({ signal }) => { const owns = captureLyricOwner(profile); return readCurrentSearch(debouncedQuery, () => owns() && !signal.aborted
       && profileScopeId() === profile && useAuthStore.getState().auth === auth
       && useAuthStore.getState().offline === offline, search); },
-    enabled: canSearch && filter !== 'lyrics' && debouncedQuery.length > 1,
+    enabled: canSearch && filter !== 'lyrics' && canSendDebounced,
   });
   const queryMatches = query.trim() === debouncedQuery;
   useLibraries((state) => state.disabled);
   const musicIdentity = musicIndexIdentity();
   const indexed = useQuery({ queryKey: ['indexedMusicSearch', musicIdentity.profile, musicIdentity.source, debouncedQuery],
     queryFn: ({ signal }) => searchMusicIndex(debouncedQuery, musicIdentity, signal),
-    enabled: canSearch && filter !== 'lyrics' && debouncedQuery.length > 1, retry: false, staleTime: 30_000 });
+    enabled: canSearch && filter !== 'lyrics' && canSendDebounced, retry: false, staleTime: 30_000 });
   const serverData = currentSearchData(query, debouncedQuery, response);
   const data = useMemo(() => {
     if (!queryMatches) return undefined;
@@ -220,7 +222,7 @@ export default function SearchScreen() {
     }
     return { songs: merge(serverData?.songs, cached?.songs), albums: [...albums.values()], artists: merge(serverData?.artists, cached?.artists) };
   }, [serverData, indexed.data, queryMatches]);
-  const isFetching = query.trim().length > 1 && (!queryMatches || (filter === 'lyrics' ? lyricSearch.isFetching : queryFetching));
+  const isFetching = canSend && (!queryMatches || (filter === 'lyrics' ? lyricSearch.isFetching : queryFetching));
   const isError = queryMatches && (filter === 'lyrics' ? lyricSearch.isError : queryError && !(indexed.data?.songs.length || indexed.data?.artists.length || indexed.data?.albums.length));
 
   const openMediaMenu = useMediaMenu((s) => s.open);
@@ -232,11 +234,11 @@ export default function SearchScreen() {
   const { data: playlists, dataUpdatedAt: listVersion } = useQuery({
     queryKey: ['playlists'],
     queryFn: () => getPlaylists(),
-    enabled: canSearch && filter !== 'lyrics' && debouncedQuery.length > 1,
+    enabled: canSearch && filter !== 'lyrics' && canSendDebounced,
   });
   const { matches: playlistMatches, checkRemaining, checking: checkingPlaylists } = usePlaylistSongSearch({
     playlists, songs: data?.songs, query: debouncedQuery, listVersion, profile, offline, hidden,
-    enabled: canSearch && !loadingOrganization && playlistSection && queryMatches && debouncedQuery.length > 1,
+    enabled: canSearch && !loadingOrganization && playlistSection && queryMatches && canSendDebounced,
   });
   // Stations, filtered the same way and for the same reason. Server only:
   // Jellyfin doesn't manage them and offline there's nothing to stream.
@@ -247,10 +249,10 @@ export default function SearchScreen() {
   const { data: stations } = useQuery({
     queryKey: ['radioStations'],
     queryFn: () => getRadioStations(auth!),
-    enabled: canReadServerStations && filter !== 'lyrics' && debouncedQuery.length > 1,
+    enabled: canReadServerStations && filter !== 'lyrics' && canSendDebounced,
   });
   const stationMatches =
-    queryMatches && debouncedQuery.length > 1
+    queryMatches && canSendDebounced
       ? [...presentation.data.stations, ...(stations ?? [])].filter((r) =>
           r.name.toLowerCase().includes(debouncedQuery.toLowerCase()),
         )
@@ -293,7 +295,7 @@ export default function SearchScreen() {
   ) : isError ? (
     <Message text={t(filter === 'lyrics' ? 'Could not search cached lyrics. Try again.' : "Couldn't reach the server. Check your connection.")}
       onRetry={() => { if (filter === 'lyrics') void lyricSearch.refetch(); else void refetch(); }} />
-  ) : (data || filter === 'lyrics') && shownCount === 0 && !lyricSearch.indexing && !checkRemaining && !checkingPlaylists && query.trim().length > 1 ? (
+  ) : (data || filter === 'lyrics') && shownCount === 0 && !lyricSearch.indexing && !checkRemaining && !checkingPlaylists && canSend ? (
     <EmptyState icon="search-outline" title={t('No results')}
       subtitle={t('No results for “{q}”', { q: debouncedQuery })} />
   ) : null;

@@ -2087,6 +2087,7 @@ new file mode 100644
 +  }
 +}
 diff --git a/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt b/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
+index 196a5d57f887c2667a88543bd2f6a80044a044f2..766840b917ed813d00bd535d10f8bd378f9f9ccb 100644
 --- a/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
 +++ b/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
 @@ -23,10 +23,12 @@
@@ -2230,7 +2231,7 @@ diff --git a/android/src/main/java/expo/modules/audio/service/AudioControlsServi
      mediaButtons.add(
        CommandButton.Builder(if (isPlaying) CommandButton.ICON_PAUSE else CommandButton.ICON_PLAY)
          .setDisplayName(if (isPlaying) "Pause" else "Play")
-@@ -263,21 +335,64 @@
+@@ -263,19 +335,62 @@
      )
  
      // Add seek forward button if enabled
@@ -2248,10 +2249,10 @@ diff --git a/android/src/main/java/expo/modules/audio/service/AudioControlsServi
            .setSessionCommand(SessionCommand(ACTION_SEEK_FORWARD, Bundle.EMPTY))
 -          .setSlots(CommandButton.SLOT_FORWARD)
 +          .setSlots(*slot)
-+          .build()
-+      )
-+    }
-+
+           .build()
+       )
+     }
+ 
 +    // Add skip next button (primary forward slot)
 +    if (showSkipNext) {
 +      mediaButtons.add(
@@ -2260,10 +2261,10 @@ diff --git a/android/src/main/java/expo/modules/audio/service/AudioControlsServi
 +          .setEnabled(true)
 +          .setSessionCommand(SessionCommand(ACTION_SKIP_NEXT, Bundle.EMPTY))
 +          .setSlots(CommandButton.SLOT_FORWARD, CommandButton.SLOT_OVERFLOW)
-           .build()
-       )
-     }
- 
++          .build()
++      )
++    }
++
 +    // The heart, where the platform puts actions of the app's own: beside the
 +    // transport controls on the notification and the lock screen, and on the
 +    // car's playback screen. Only while JS says the song can be one (not a
@@ -2283,8 +2284,8 @@ diff --git a/android/src/main/java/expo/modules/audio/service/AudioControlsServi
 +
      session.setCustomLayout(mediaButtons)
      session.setMediaButtonPreferences(mediaButtons)
-   }
- 
++  }
++
 +  /** The heart changed for this player: the buttons and the notification again. */
 +  fun refreshFavorite(player: AudioPlayer) {
 +    if (player != currentPlayer) return
@@ -2292,11 +2293,9 @@ diff --git a/android/src/main/java/expo/modules/audio/service/AudioControlsServi
 +      updateSessionCustomLayout(player.ref.isPlaying)
 +      postOrStartForegroundNotificationNow(startInForeground = false)
 +    }
-+  }
-+
+   }
+ 
    private fun postOrStartForegroundNotification(startInForeground: Boolean) {
-     if (startInForeground) {
-       postOrStartForegroundNotificationNow(startInForeground = true)
 @@ -321,17 +436,30 @@
    }
  
@@ -2321,6 +2320,7 @@ diff --git a/android/src/main/java/expo/modules/audio/service/AudioControlsServi
 -        return super.getAvailableCommands().buildUpon()
 -          .remove(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
 -          .build()
+-      }
 +        // The JS queue can advance even when no gapless item is installed.
 +        // Controllers otherwise discard Next before our callback receives it.
 +        val commands = super.getAvailableCommands().buildUpon()
@@ -2330,12 +2330,21 @@ diff --git a/android/src/main/java/expo/modules/audio/service/AudioControlsServi
 +          .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
 +        if (isLive) commands.remove(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
 +        return commands.build()
-       }
++      }
 +
 +      override fun isCommandAvailable(command: Int): Boolean = getAvailableCommands().contains(command)
      }
    }
  
+@@ -358,7 +486,7 @@
+         currentArtwork = bitmap
+         postOrStartForegroundNotification(startInForeground = false)
+       }
+-    }
++    } ?: clearNotificationArtwork()
+     player?.isActiveForLockScreen = true
+ 
+     if (player != null) {
 @@ -371,7 +499,14 @@
            updateMetadata(metadata)
          }
@@ -2352,7 +2361,19 @@ diff --git a/android/src/main/java/expo/modules/audio/service/AudioControlsServi
            .build()
  
          // Replace the basic media session with a session connected to our playback service.
-@@ -452,7 +587,14 @@
+@@ -407,7 +542,10 @@
+         currentArtwork = bitmap
+         postOrStartForegroundNotification(startInForeground = false)
+       }
+-    } ?: postOrStartForegroundNotification(startInForeground = false)
++    } ?: run {
++      clearNotificationArtwork()
++      postOrStartForegroundNotification(startInForeground = false)
++    }
+   }
+ 
+   private fun clearSessionInternal() {
+@@ -452,7 +590,14 @@
            updateMetadata(metadata)
          }
          val session = MediaSession.Builder(context, sessionPlayer)
@@ -2368,12 +2389,38 @@ diff --git a/android/src/main/java/expo/modules/audio/service/AudioControlsServi
            .build()
  
          player.mediaSession.release()
-@@ -489,8 +631,17 @@
+@@ -472,7 +617,7 @@
+           currentArtwork = bitmap
+           postOrStartForegroundNotification(startInForeground = false)
+         }
+-      }
++      } ?: clearNotificationArtwork()
+     } else {
+       setActivePlayerInternal(player, metadata, options)
+     }
+@@ -482,21 +627,37 @@
+     clearSessionInternal()
+   }
+ 
++  private fun clearNotificationArtwork() {
++    artworkLoadJob?.cancel()
++    artworkLoadJob = null
++    currentArtworkUrl = null
++    currentArtwork = null
++  }
++
+   private fun loadArtworkFromUrl(url: URL, callback: (Bitmap?) -> Unit) {
+     if (url != currentArtworkUrl) {
++      clearNotificationArtwork()
+       currentArtworkUrl = url
+-      artworkLoadJob?.cancel()
  
        artworkLoadJob = scope.launch {
          try {
 -          val inputStream = url.openConnection().getInputStream()
 -          val bitmap = BitmapFactory.decodeStream(inputStream)
+-
+-          if (isActive) {
 +          val bitmap = if (url.protocol == "http" || url.protocol == "https") {
 +            val request = Request.Builder().url(url).build()
 +            artworkHttpClient.newCall(request).execute().use { response ->
@@ -2385,10 +2432,17 @@ diff --git a/android/src/main/java/expo/modules/audio/service/AudioControlsServi
 +          } else {
 +            url.openConnection().getInputStream().use { BitmapFactory.decodeStream(it) }
 +          }
- 
-           if (isActive) {
++
++          if (isActive && currentArtworkUrl == url) {
              callback(bitmap)
-@@ -558,6 +709,9 @@
+           }
+         } catch (e: Exception) {
+-          if (isActive) {
++          if (isActive && currentArtworkUrl == url) {
+             callback(null)
+           }
+         }
+@@ -558,6 +719,9 @@
  
      const val ACTION_SEEK_FORWARD = "expo.modules.audio.action.SEEK_FORWARD"
      const val ACTION_SEEK_BACKWARD = "expo.modules.audio.action.SEEK_BACKWARD"

@@ -21,7 +21,7 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import * as SQLite from 'expo-sqlite';
 
-import type { Album, Song } from '@/api/subsonic';
+import type { Album, Playlist, Song } from '@/api/subsonic';
 import type { Remap, RemapPair } from './navidromeRemap';
 import { planRemap, remapAlbum, remapSong } from './navidromeRemap';
 import { timed } from './perfLog';
@@ -99,6 +99,7 @@ CREATE TABLE IF NOT EXISTS artists (
   cover_uri TEXT
 );
 CREATE INDEX IF NOT EXISTS artists_server ON artists(server_id);
+CREATE TABLE IF NOT EXISTS pending_downloads (id TEXT PRIMARY KEY NOT NULL, data TEXT NOT NULL);
 `;
 
 /** One handle per profile directory, opened once. */
@@ -219,6 +220,56 @@ function serialized<T>(fn: () => Promise<T>): Promise<T> {
   const run = writeQueue.then(fn, fn);
   writeQueue = run.catch(() => {});
   return run;
+}
+
+export interface PendingDownload {
+  key: string;
+  songs: Song[];
+  albums: Album[];
+  playlist?: Pick<Playlist, 'id' | 'name' | 'comment'>;
+}
+
+const DOWNLOAD_PAUSE_KEY = '@paused';
+
+export async function pendingDownloads(dir: string): Promise<{ paused: boolean; jobs: PendingDownload[] }> {
+  const db = await catalogDb(dir);
+  const rows = await db.getAllAsync<{ id: string; data: string }>('SELECT id, data FROM pending_downloads ORDER BY rowid');
+  const jobs: PendingDownload[] = [];
+  for (const row of rows) {
+    if (row.id === DOWNLOAD_PAUSE_KEY) continue;
+    try {
+      const job = JSON.parse(row.data) as PendingDownload;
+      if (job.key === row.id && Array.isArray(job.albums) && Array.isArray(job.songs)
+        && job.songs.every((song) => typeof song?.id === 'string' && !!song.id && !song.url && !song.localUri)) jobs.push(job);
+    } catch { /* The rest of a profile's valid jobs can be recovered. */ }
+  }
+  return { paused: rows.some((row) => row.id === DOWNLOAD_PAUSE_KEY), jobs };
+}
+
+export async function savePendingDownload(dir: string, job: PendingDownload, current: () => boolean): Promise<void> {
+  return serialized(async () => {
+    if (!current()) return;
+    const db = await catalogDb(dir);
+    if (current()) await db.runAsync('INSERT OR REPLACE INTO pending_downloads (id, data) VALUES (?, ?)', [job.key, JSON.stringify(job)]);
+  });
+}
+
+export async function setPendingDownloadsPaused(dir: string, paused: boolean, current: () => boolean): Promise<void> {
+  return serialized(async () => {
+    if (!current()) return;
+    const db = await catalogDb(dir);
+    if (!current()) return;
+    if (paused) await db.runAsync('INSERT OR IGNORE INTO pending_downloads (id, data) VALUES (?, ?)', [DOWNLOAD_PAUSE_KEY, 'true']);
+    else await db.runAsync('DELETE FROM pending_downloads WHERE id = ?', [DOWNLOAD_PAUSE_KEY]);
+  });
+}
+
+export async function removePendingDownload(dir: string, id: string | null): Promise<void> {
+  return serialized(async () => {
+    const db = await catalogDb(dir);
+    if (id === null) await db.runAsync('DELETE FROM pending_downloads');
+    else await db.runAsync('DELETE FROM pending_downloads WHERE id = ?', [id]);
+  });
 }
 
 

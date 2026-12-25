@@ -162,7 +162,8 @@ test('the actual player outro callback pauses once, marks complete and obeys con
 test('the actual natural-end branch keeps manual music behavior while honoring podcast continuous playback', () => {
   const file = ts.createSourceFile('player.ts', readFileSync(new URL('../src/store/player.ts', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true);
   const onStatus = file.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'onStatus') as ts.FunctionDeclaration;
-  const branch = onStatus.body!.statements.find((node) => ts.isIfStatement(node) && node.expression.getText(file) === 'status.didJustFinish');
+  const branch = onStatus.body!.statements.find((node) => ts.isIfStatement(node) && node.expression.getText(file) === 'status.didJustFinish'
+    && node.thenStatement.getText(file).includes('finishSongCount(status)'));
   assert.ok(branch);
   for (const mode of ['music', 'continuous', 'stop', 'repeat', 'sleep'] as const) {
     const state = { isPlaying: true, index: 0, repeat: mode === 'repeat' ? 'one' : 'off' };

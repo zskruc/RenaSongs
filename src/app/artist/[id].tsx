@@ -80,6 +80,7 @@ import { useFavoriteIds } from '@/hooks/useFavoriteIds';
 import { useLiquidDockScrollHandler } from '@/hooks/useLiquidDock';
 import { songsLabel, useT } from '@/i18n';
 import { splitArtistAlbums } from '@/lib/artistAlbums';
+import { queueUsesSource } from '@/lib/queue';
 import { groupArtistAlbums, RELEASE_GROUP_TITLE } from '@/lib/releaseGroups';
 import { listPerf } from '@/lib/listPerf';
 import { useAuthStore } from '@/store/auth';
@@ -136,7 +137,7 @@ export default function ArtistScreen() {
   const playQueue = usePlayerStore((s) => s.playQueue);
   const showListArtwork = useSettings((s) => s.showListArtwork);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
-  const sourceHref = usePlayerStore((s) => s.sourceHref);
+  const isCurrentArtistQueue = usePlayerStore((s) => queueUsesSource(s, `/artist/${id}`));
   const togglePlay = usePlayerStore((s) => s.toggle);
   const playerShuffle = usePlayerStore((s) => s.shuffle);
   const [bioExpanded, setBioExpanded] = useState(false);
@@ -338,7 +339,6 @@ export default function ArtistScreen() {
   // playing is this artist's (Spotify-style); otherwise it starts the popular
   // tracks. `sourceHref` identifies the context regardless of how it started
   // (the play button and shuffle both set it).
-  const isCurrentArtistQueue = sourceHref === `/artist/${id}`;
   const showPause = isCurrentArtistQueue && isPlaying;
   // Shuffle icon lights up (accent) while this artist's queue is the one playing
   // and it's shuffled — same "reflects the live state" idea as the play button.
@@ -468,7 +468,7 @@ export default function ArtistScreen() {
   }
 
   function playArtist() {
-    if (isCurrentArtistQueue) togglePlay();
+    if (queueUsesSource(usePlayerStore.getState(), `/artist/${id}`)) togglePlay();
     else if (top.length > 0) void playQueue(top, 0, data!.artist.name, `/artist/${id}`);
     else if (albums.length > 0 && !starting) {
       setStarting(true);

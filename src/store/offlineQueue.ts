@@ -50,6 +50,11 @@ interface QueuePlaylist {
   public?: boolean;
   /** Desired final tracklist (song ids); undefined = no change. */
   songIds?: string[];
+  /** The original list as seen by the first offline edit. */
+  tracklistBase?: string[];
+  /** Written before the network mutation, so a lost response can be retried
+   * without duplicating an already-applied change. */
+  tracklistAttempt?: { desired: string[]; result: string[] };
 }
 
 /**
@@ -113,6 +118,8 @@ interface QueueState {
   clearRatings: () => void;
   /** Merges changes into the desired state of a playlist. */
   setPlaylist: (id: string, patch: Partial<QueuePlaylist>) => void;
+  setPlaylistTracks: (id: string, before: string[], desired: string[]) => void;
+  checkpointPlaylistTracks: (id: string, expected: QueuePlaylist, result: string[], owner: SubsonicAuth) => Promise<QueuePlaylist>;
   /** Removes a playlist's queue entry (created-and-deleted, or after sync). */
   removePlaylistEntry: (id: string) => void;
   /** Stores song metadata to display them when editing playlists offline. */
@@ -213,6 +220,24 @@ export const useOfflineQueue = create<QueueState>((set) => {
     setRating: (id, rating) => { update((data) => { const blockedRatings = { ...data.blockedRatings }; delete blockedRatings[id]; return { ...data, blockedRatings, ratings: { ...data.ratings, [id]: rating } }; }); },
     clearRatings: () => { update((data) => ({ ...data, ratings: {} })); },
     setPlaylist: (id, patch) => { const value = { ...patch }; update((data) => ({ ...data, playlists: { ...data.playlists, [id]: { ...data.playlists?.[id], ...value } } })); },
+    setPlaylistTracks: (id, before, desired) => {
+      const base = [...before], songIds = [...desired];
+      update((data) => {
+        const old = data.playlists?.[id];
+        return { ...data, playlists: { ...data.playlists, [id]: { ...old, songIds,
+          tracklistBase: old?.created || old?.needsInitialVerification ? undefined : old?.songIds ? old.tracklistBase : base,
+        } } };
+      });
+    },
+    checkpointPlaylistTracks: async (id, expected, result, owner) => {
+      const entry = entries.get(outboxFileFor(owner));
+      if (!entry || entry.data.playlists?.[id] !== expected || activeFile() !== entry.file)
+        throw new Error('Playlist changed before syncing');
+      const value = { ...expected, tracklistAttempt: { desired: [...(expected.songIds ?? [])], result: [...result] } };
+      updateEntry(entry, (data) => ({ ...data, playlists: { ...data.playlists, [id]: value } }));
+      await persist(entry);
+      return value;
+    },
     removePlaylistEntry: (id) => { update((data) => { const playlists = { ...data.playlists }; delete playlists[id]; return { ...data, playlists }; }); },
     rememberSongs: (songs) => { const copied = songs.map((song) => ({ ...song })); update((data) => ({ ...data, songMeta: { ...data.songMeta, ...Object.fromEntries(copied.map((song) => [song.id, song])) } })); },
     clearPlaylists: () => { update((data) => ({ ...data, playlists: {}, songMeta: {} })); },
