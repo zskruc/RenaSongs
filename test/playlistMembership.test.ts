@@ -117,6 +117,11 @@ function harness(initial: string[] = ['a', 'b', 'a'], localApi: Record<string, u
     '@/store/offlineQueue': { useOfflineQueue: { getState: () => ({ data: queueData, load: async () => {},
       rememberSongs: (songs: Song[]) => { for (const value of songs) queueData.songMeta[value.id] = value; },
       setPlaylist: (id: string, patch: object) => { queueData.playlists[id] = { ...queueData.playlists[id], ...patch }; },
+      setPlaylistTracks: (id: string, before: string[], desired: string[]) => {
+        const old = queueData.playlists[id];
+        queueData.playlists[id] = { ...old, songIds: [...desired], tracklistBase: old?.songIds ? old.tracklistBase : [...before] };
+      },
+      flushPersistence: async () => {},
     }) } },
     '@/store/settings': { useSettings: { getState: () => ({ hideUnavailableOffline: true }) } },
     '@/lib/query': { queryClient: { getQueryData: () => undefined, invalidateQueries: (value: unknown) => invalidates.push(value),
