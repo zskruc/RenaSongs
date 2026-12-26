@@ -12,25 +12,20 @@
  */
 import { useLiquidDockScrollHandler } from '@/hooks/useLiquidDock';
 import { GlassSwitch } from '@/components/glass';
-import Icon from '@/components/Icon';
-import { Pressable, Text, View } from 'react-native';
-import ReorderableList, {
-  useReorderableDrag,
-  type ReorderableListReorderEvent,
-} from 'react-native-reorderable-list';
+import { SettingsReorderItem, SettingsReorderRow } from '@/components/SettingsReorderItem';
+import { Text } from 'react-native';
+import ReorderableList, { type ReorderableListReorderEvent } from 'react-native-reorderable-list';
 
-import { SETTINGS_ROW_LAYOUT, ScreenHeader, SettingsSafeArea } from '@/components/SettingsUI';
+import { ScreenHeader, SettingsSafeArea } from '@/components/SettingsUI';
 import { useAccent } from '@/hooks/useAccent';
 import { useScreenBottomPadding } from '@/hooks/useScreenBottomPadding';
 import { centredPadding, useScreenSize } from '@/hooks/useScreenSize';
 import { useT } from '@/i18n';
-import { haptic } from '@/lib/haptics';
 import { TABS } from '@/lib/tabOrigin';
 import { useSettings, type BottomTab } from '@/store/settings';
 import {
   colors,
   fontSize,
-  radius,
   spacing,
   SCREEN_BOTTOM_PADDING,
   themed,
@@ -39,7 +34,6 @@ import {
 
 function TabRow({ tab }: { tab: BottomTab }) {
   const t = useT();
-  const drag = useReorderableDrag();
   const setBottomTab = useSettings((s) => s.setBottomTab);
   const accent = useAccent();
   const label = TABS.find((x) => x.segment === tab.key)?.label ?? tab.key;
@@ -47,19 +41,7 @@ function TabRow({ tab }: { tab: BottomTab }) {
   // preference like any other; whether it is there at all is not.
   const fixed = tab.key === 'index';
   return (
-    <View style={styles.row}>
-      <Pressable
-        hitSlop={10}
-        onPressIn={() => {
-          haptic('medium');
-          drag();
-        }}
-        accessibilityRole="button"
-        accessibilityLabel={t('Reorder')}
-      >
-        <Icon name="reorder-two" size={24} color={colors.textSecondary} />
-      </Pressable>
-      <Text style={styles.label}>{t(label)}</Text>
+    <SettingsReorderRow label={t(label)}>
       {fixed ? (
         <Text style={styles.fixed}>{t('Always shown')}</Text>
       ) : (
@@ -71,7 +53,7 @@ function TabRow({ tab }: { tab: BottomTab }) {
           thumbColor={colors.knob}
         />
       )}
-    </View>
+    </SettingsReorderRow>
   );
 }
 
@@ -92,8 +74,13 @@ export default function NavigationBarSettings() {
       <ReorderableList
         onScroll={dockScroll}
         data={bottomTabs}
+        shouldUpdateActiveItem
         keyExtractor={(item) => item.key}
-        renderItem={({ item }) => <TabRow tab={item} />}
+        renderItem={({ item, index }) => (
+          <SettingsReorderItem index={index} count={bottomTabs.length}>
+            <TabRow tab={item} />
+          </SettingsReorderItem>
+        )}
         onReorder={({ from, to }: ReorderableListReorderEvent) => {
           const next = bottomTabs.slice();
           const [moved] = next.splice(from, 1);
@@ -120,17 +107,6 @@ const styles = themed((colors) => ({
     marginBottom: spacing.sm,
   },
   list: { paddingHorizontal: spacing.lg, paddingBottom: SCREEN_BOTTOM_PADDING },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    ...SETTINGS_ROW_LAYOUT,
-    paddingHorizontal: spacing.lg,
-    marginBottom: spacing.sm,
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-  },
-  label: { flex: 1, flexShrink: 1, color: colors.text, fontSize: fontSize.md, lineHeight: 22, fontWeight: '500' },
   // Where the switch would be, in the voice of something that is not a
   // control: it is an answer to "why can I not turn this one off".
   fixed: { color: colors.textSecondary, fontSize: fontSize.sm, lineHeight: 20, flexShrink: 1, textAlign: 'right' },

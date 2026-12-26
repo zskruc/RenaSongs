@@ -8,25 +8,20 @@
  */
 import { useLiquidDockScrollHandler } from '@/hooks/useLiquidDock';
 import { GlassSwitch } from '@/components/glass';
-import Icon from '@/components/Icon';
-import { Pressable, Text, View } from 'react-native';
-import ReorderableList, {
-  useReorderableDrag,
-  type ReorderableListReorderEvent,
-} from 'react-native-reorderable-list';
+import { SettingsReorderItem, SettingsReorderRow } from '@/components/SettingsReorderItem';
+import { Text, View } from 'react-native';
+import ReorderableList, { type ReorderableListReorderEvent } from 'react-native-reorderable-list';
 
 import { centredPadding, useScreenSize } from '@/hooks/useScreenSize';
 
-import { SETTINGS_ROW_LAYOUT, ScreenHeader, SettingsSafeArea, SwitchList } from '@/components/SettingsUI';
+import { ScreenHeader, SettingsSafeArea, SwitchList } from '@/components/SettingsUI';
 import { useLocalProfile } from '@/hooks/useLocalProfile';
 import { useT } from '@/i18n';
-import { haptic } from '@/lib/haptics';
 import { useAuthStore } from '@/store/auth';
 import { useSettings, type HomeChip, type HomeChipKey } from '@/store/settings';
 import {
   colors,
   fontSize,
-  radius,
   spacing,
   SCREEN_BOTTOM_PADDING,
   themed,
@@ -50,7 +45,6 @@ const LABEL: Record<HomeChipKey, string> = {
 
 function ChipRow({ chip, disabled }: { chip: HomeChip; disabled?: boolean }) {
   const t = useT();
-  const drag = useReorderableDrag();
   const setHomeChip = useSettings((s) => s.setHomeChip);
   // From the store, not `colors.accent`: without subscription the switch would
   // keep the previous accent while the screen stays mounted.
@@ -58,28 +52,16 @@ function ChipRow({ chip, disabled }: { chip: HomeChip; disabled?: boolean }) {
   return (
     // Still draggable while greyed out: where it goes is a preference about the
     // Home screen you get back, and it costs nothing to set now.
-    <View style={[styles.row, disabled && { opacity: 0.5 }]}>
-      <Pressable
-        hitSlop={10}
-        onPressIn={() => {
-          haptic('medium');
-          drag();
-        }}
-        accessibilityRole="button"
-        accessibilityLabel={t('Reorder')}
-      >
-        <Icon name="reorder-two" size={24} color={colors.textSecondary} />
-      </Pressable>
-      <Text style={styles.label}>{t(LABEL[chip.key])}</Text>
+    <SettingsReorderRow label={t(LABEL[chip.key])} muted={disabled}>
       <GlassSwitch
-          accessibilityLabel={t(LABEL[chip.key])}
+        accessibilityLabel={t(LABEL[chip.key])}
         value={chip.enabled}
         onValueChange={(v) => setHomeChip(chip.key, v)}
         disabled={disabled}
         trackColor={{ false: colors.control, true: accent }}
         thumbColor={colors.knob}
       />
-    </View>
+    </SettingsReorderRow>
   );
 }
 
@@ -125,9 +107,12 @@ export default function HomeChipsSettings() {
       <ReorderableList
         onScroll={dockScroll}
         data={visible}
+        shouldUpdateActiveItem
         keyExtractor={(item) => item.key}
-        renderItem={({ item }) => (
-          <ChipRow chip={item} disabled={offline && SERVER_ONLY.includes(item.key)} />
+        renderItem={({ item, index }) => (
+          <SettingsReorderItem index={index} count={visible.length}>
+            <ChipRow chip={item} disabled={offline && SERVER_ONLY.includes(item.key)} />
+          </SettingsReorderItem>
         )}
         // Under the last chip, and scrolling with them: it is about the row as
         // a whole rather than about any one chip, and a switch pinned to the
@@ -166,7 +151,7 @@ export default function HomeChipsSettings() {
 }
 
 const styles = themed((colors) => ({
-  // Clear of the last chip, which is a card of the same width right above it.
+  // Keep the footer clear of the end of the chip group.
   iconsBox: { marginTop: spacing.lg },
   allBox: { marginBottom: spacing.md },
   hint: {
@@ -177,15 +162,4 @@ const styles = themed((colors) => ({
     marginBottom: spacing.sm,
   },
   list: { paddingHorizontal: spacing.lg, paddingBottom: SCREEN_BOTTOM_PADDING },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    ...SETTINGS_ROW_LAYOUT,
-    paddingHorizontal: spacing.lg,
-    marginBottom: spacing.sm,
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-  },
-  label: { flex: 1, flexShrink: 1, color: colors.text, fontSize: fontSize.md, lineHeight: 22, fontWeight: '500' },
 }));

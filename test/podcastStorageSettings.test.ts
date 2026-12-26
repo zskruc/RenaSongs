@@ -10,7 +10,7 @@ import { create as createStore } from 'zustand';
 
 import { formatBytes } from '../src/lib/format';
 import { SETTINGS_SEARCH_ENTRIES } from '../src/lib/settingsSearchEntries';
-import { SETTINGS_CATEGORY_PAGES, SETTINGS_HOME_GROUPS } from '../src/lib/settingsNavigation';
+import { SETTINGS_CATEGORY_PAGES, SETTINGS_HOME_GROUPS, SETTINGS_MAINTENANCE_GROUP } from '../src/lib/settingsNavigation';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const element = React.createElement;
@@ -227,14 +227,16 @@ test('the actual settings directory reaches podcast storage through storage and 
     'expo-router': { useRouter: () => ({ push: (path: string) => paths.push(path), replace() {} }) },
     '@/hooks/useScrollTopOnReselect': { useScrollTopOnReselect() {} },
     '@/components/DockScrollView': { DockScrollView: 'ScrollView' },
+    '@/components/SettingsDirectorySearch': { __esModule: true, default: ({ renderDirectory }: { renderDirectory: (recent: null) => React.ReactNode }) => renderDirectory(null) },
     '@/components/Icon': { __esModule: true, default: Icon },
     '@/components/SettingsUI': { ScreenHeader: 'ScreenHeader', SettingsSafeArea: 'SettingsSafeArea',
       SettingRow: 'SettingRow', SettingsPage: 'SettingsPage', SettingsGroup: 'SettingsGroup', SettingsIntro: 'SettingsIntro',
       SwitchList: 'SwitchList', settingsStyles: {} },
     '@/i18n': { useT: () => translate },
-    '@/lib/settingsNavigation': { SETTINGS_CATEGORY_PAGES, SETTINGS_HOME_GROUPS },
+    '@/lib/settingsNavigation': { SETTINGS_CATEGORY_PAGES, SETTINGS_HOME_GROUPS, SETTINGS_MAINTENANCE_GROUP },
     '@/store/auth': { useAuthStore: (select: (state: typeof auth) => unknown) => select(auth) },
-    '@/store/downloads': { useDownloads: (select: (state: { hydrated: boolean }) => unknown) => select({ hydrated: true }), anyDownloads: () => false },
+    '@/store/downloads': { useDownloads: (select: (state: { hydrated: boolean; queue: unknown[] }) => unknown) =>
+      select({ hydrated: true, queue: [] }), anyDownloads: () => false },
     '@/store/settings': { useSettings: (select: (state: typeof settingState) => unknown) => select(settingState) },
     '@/store/toast': { useToast: (select: (state: { show(): void }) => unknown) => select({ show() {} }) },
     '@/theme': { useTheme: () => colors, fontSize: {}, radius: {}, themed: (factory: (value: typeof colors) => unknown) => factory(colors) },

@@ -6172,7 +6172,7 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "id": "/settings/theme#Accent color",
     "route": "/settings/theme",
     "title": "Accent color",
-    "chinese": "强调色",
+    "chinese": "主题色",
     "section": "Theme",
     "breadcrumbs": [
       "Appearance & layout",
@@ -6184,7 +6184,7 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "Choose a color",
       "手动选择",
       "Follow album artwork",
-      "跟随专辑封面"
+      "自动 · 跟随专辑封面"
     ],
     "anchor": "Accent color",
     "legacyIds": [

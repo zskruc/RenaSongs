@@ -7,19 +7,15 @@ import { useLiquidDockScrollHandler } from '@/hooks/useLiquidDock';
 import { GlassSwitch, GlassPressable } from '@/components/glass';
 import { useDiscoveryPreferences } from '@/store/discoveryPreferences';
 import { homeShelfPreset, type ShelfLayout, type ShelfPreference } from '@/lib/discoveryPreferences';
-import Icon from '@/components/Icon';
+import { SettingsReorderItem, SettingsReorderRow } from '@/components/SettingsReorderItem';
 import { homeShelfItemLimit, maximumHomeShelfItems } from '@/lib/homeShelfLimits';
-import { Pressable, Text, View } from 'react-native';
-import ReorderableList, {
-  useReorderableDrag,
-  type ReorderableListReorderEvent,
-} from 'react-native-reorderable-list';
+import { Text, View } from 'react-native';
+import ReorderableList, { type ReorderableListReorderEvent } from 'react-native-reorderable-list';
 
 import { centredPadding, useScreenSize } from '@/hooks/useScreenSize';
 
-import { SETTINGS_ROW_LAYOUT, ScreenHeader, SelectList, SettingsGroup, SettingsSafeArea, SliderRow } from '@/components/SettingsUI';
+import { ScreenHeader, SelectList, SettingsGroup, SettingsSafeArea, SliderRow } from '@/components/SettingsUI';
 import { useT } from '@/i18n';
-import { haptic } from '@/lib/haptics';
 import { useAuthStore } from '@/store/auth';
 import { useSettings, type HomeSection, type HomeSectionKey } from '@/store/settings';
 import {
@@ -54,7 +50,6 @@ const LABEL: Record<HomeSectionKey, string> = {
 
 function SectionRow({ section }: { section: HomeSection }) {
   const t = useT();
-  const drag = useReorderableDrag();
   const prefs = useDiscoveryPreferences();
   const preference: ShelfPreference = prefs.data.shelves[section.key] ?? { layout: 'default' as ShelfLayout, size: 'default' as const, limit: homeShelfItemLimit(section.key) };
   const change = (patch: Partial<typeof preference>) => void prefs.change((data) => ({ ...data, shelves: { ...data.shelves, [section.key]: { ...preference, ...patch } } }));
@@ -63,53 +58,39 @@ function SectionRow({ section }: { section: HomeSection }) {
   // keep the previous accent while the screen stays mounted.
   const { accent } = useTheme();
   return (
-    <View style={styles.section}>
-    <SettingsGroup>
-    <View style={styles.row}>
-      <Pressable
-        hitSlop={10}
-        onPressIn={() => {
-          haptic('medium');
-          drag();
-        }}
-        accessibilityRole="button"
-        accessibilityLabel={t('Reorder')}
-      >
-        <Icon name="reorder-two" size={24} color={colors.textSecondary} />
-      </Pressable>
-      <Text style={styles.label}>{t(LABEL[section.key])}</Text>
-      <GlassSwitch
-        accessibilityLabel={t(LABEL[section.key])}
-        value={section.enabled}
-        onValueChange={(v) => setHomeSection(section.key, v)}
-        trackColor={{ false: colors.control, true: accent }}
-        thumbColor={colors.knob}
-      />
-    </View>
-    {section.key !== 'dailyRecommendations' ? <>
-      {!['mostPlayedSongs', 'randomSongs', 'recentSongs'].includes(section.key) ? <SelectList
-        label={t('Layout')}
-        value={preference.layout}
-        options={(['default', 'cards', 'rows', 'grid'] as const).map((layout) => ({ value: layout, label: t(layout === 'default' ? 'Default layout' : layout === 'cards' ? 'Cards' : layout === 'grid' ? 'Grid' : 'Rows') }))}
-        onChange={(layout) => change({ layout })}
-      /> : null}
-      {!['mostPlayedSongs', 'randomSongs', 'recentSongs'].includes(section.key) && !['rows', 'compact'].includes(preference.layout) ? <SelectList
-        label={t('Cover size')}
-        value={preference.size}
-        options={(['small', 'default', 'large'] as const).map((size) => ({ value: size, label: t(size === 'small' ? 'Small covers' : size === 'large' ? 'Large covers' : 'Default size') }))}
-        onChange={(size) => change({ size })}
-      /> : null}
-      {preference.layout === 'grid' || ['mostPlayedSongs', 'randomSongs', 'recentSongs'].includes(section.key) ? <SelectList
-        label={t('Rows per column')}
-        value={preference.rows ?? (['mostPlayedSongs', 'randomSongs', 'recentSongs'].includes(section.key) ? 3 : 2)}
-        options={([1, 2, 3] as const).map((rows) => ({ value: rows, label: t('{n} rows', { n: rows }) }))}
-        onChange={(rows) => change({ rows })}
-      /> : null}
-      <SliderRow label={t('Items per section')} value={homeShelfItemLimit(section.key, preference.limit)} min={3} max={maximumHomeShelfItems(section.key)}
-        formatValue={String} onChange={(limit) => change({ limit })} />
-    </> : null}
+    <SettingsGroup embedded>
+      <SettingsReorderRow label={t(LABEL[section.key])}>
+        <GlassSwitch
+          accessibilityLabel={t(LABEL[section.key])}
+          value={section.enabled}
+          onValueChange={(v) => setHomeSection(section.key, v)}
+          trackColor={{ false: colors.control, true: accent }}
+          thumbColor={colors.knob}
+        />
+      </SettingsReorderRow>
+      {section.key !== 'dailyRecommendations' ? <>
+        {!['mostPlayedSongs', 'randomSongs', 'recentSongs'].includes(section.key) ? <SelectList
+          label={t('Layout')}
+          value={preference.layout}
+          options={(['default', 'cards', 'rows', 'grid'] as const).map((layout) => ({ value: layout, label: t(layout === 'default' ? 'Default layout' : layout === 'cards' ? 'Cards' : layout === 'grid' ? 'Grid' : 'Rows') }))}
+          onChange={(layout) => change({ layout })}
+        /> : null}
+        {!['mostPlayedSongs', 'randomSongs', 'recentSongs'].includes(section.key) && !['rows', 'compact'].includes(preference.layout) ? <SelectList
+          label={t('Cover size')}
+          value={preference.size}
+          options={(['small', 'default', 'large'] as const).map((size) => ({ value: size, label: t(size === 'small' ? 'Small covers' : size === 'large' ? 'Large covers' : 'Default size') }))}
+          onChange={(size) => change({ size })}
+        /> : null}
+        {preference.layout === 'grid' || ['mostPlayedSongs', 'randomSongs', 'recentSongs'].includes(section.key) ? <SelectList
+          label={t('Rows per column')}
+          value={preference.rows ?? (['mostPlayedSongs', 'randomSongs', 'recentSongs'].includes(section.key) ? 3 : 2)}
+          options={([1, 2, 3] as const).map((rows) => ({ value: rows, label: t('{n} rows', { n: rows }) }))}
+          onChange={(rows) => change({ rows })}
+        /> : null}
+        <SliderRow label={t('Items per section')} value={homeShelfItemLimit(section.key, preference.limit)} min={3} max={maximumHomeShelfItems(section.key)}
+          formatValue={String} onChange={(limit) => change({ limit })} />
+      </> : null}
     </SettingsGroup>
-    </View>
   );
 }
 
@@ -141,8 +122,13 @@ export default function HomeSectionsSettings() {
       <ReorderableList
         onScroll={dockScroll}
         data={visible}
+        shouldUpdateActiveItem
         keyExtractor={(item) => item.key}
-        renderItem={({ item }) => <SectionRow section={item} />}
+        renderItem={({ item, index }) => (
+          <SettingsReorderItem index={index} count={visible.length}>
+            <SectionRow section={item} />
+          </SettingsReorderItem>
+        )}
         onReorder={({ from, to }: ReorderableListReorderEvent) => {
           const nextVisible = visible.slice();
           const [moved] = nextVisible.splice(from, 1);
@@ -175,16 +161,7 @@ const styles = themed((colors) => ({
     marginBottom: spacing.sm,
   },
   list: { paddingHorizontal: spacing.lg, paddingBottom: SCREEN_BOTTOM_PADDING },
-  section: { marginBottom: spacing.sm },
   presets: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginBottom: spacing.md },
   presetButton: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm, minHeight: 44, justifyContent: 'center', borderRadius: 14, backgroundColor: colors.surfaceHighlight },
   presetLabel: { color: colors.text, fontSize: fontSize.sm, lineHeight: 20, fontWeight: '500' },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    ...SETTINGS_ROW_LAYOUT,
-    paddingHorizontal: spacing.lg,
-  },
-  label: { flex: 1, color: colors.text, fontSize: fontSize.md, lineHeight: 22, fontWeight: '500' },
 }));

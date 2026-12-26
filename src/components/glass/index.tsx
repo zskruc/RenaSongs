@@ -249,19 +249,22 @@ export function GlassSwitch({
   value = false, disabled, onValueChange, onChange, style,
   trackColor, thumbColor, ios_backgroundColor, ...viewProps
 }: SwitchProps) {
+  const { accent } = useTheme();
   const dark = useThemeMode() === 'dark';
+  const activeTrackTintColor = trackColor?.true === undefined ? accent : trackColor.true;
   if (!isLiquidGlassAvailable) {
     return (
       <View collapsable={false} style={[switchStyles.frame, style]}>
         <Switch {...viewProps} style={switchStyles.control} value={value} disabled={disabled}
           onValueChange={onValueChange} onChange={onChange}
-          trackColor={trackColor} thumbColor={thumbColor} ios_backgroundColor={ios_backgroundColor} />
+          trackColor={{ ...trackColor, true: activeTrackTintColor }} thumbColor={thumbColor} ios_backgroundColor={ios_backgroundColor} />
       </View>
     );
   }
   return (
     <View {...viewProps} collapsable={false} style={[switchStyles.frame, style]}>
       <LiquidGlassToggle style={switchStyles.control} value={value} disabled={disabled} dark={dark}
+        activeTrackTintColor={activeTrackTintColor}
         onStartShouldSetResponder={() => true}
         onResponderTerminationRequest={() => false}
         accessible={viewProps.accessible}
@@ -297,14 +300,15 @@ const switchStyles = StyleSheet.create({
 });
 
 export function GlassSlider({
-  style, value, minimumValue, maximumValue, step, disabled, activeTrackTintColor,
+  style, value, minimumValue, maximumValue, step, disabled, activeTrackTintColor, minimumTrackTintColor,
   onValueChange, onSlidingStart, onSlidingComplete, onSlidingCancel,
   accessibilityLabel, accessibilityHint, accessibilityElementsHidden,
   importantForAccessibility, testID, ...fallbackProps
 }: SliderProps & { onSlidingCancel?: () => void; activeTrackTintColor?: ColorValue | null }) {
   const dark = useThemeMode() === 'dark';
+  const trackTint = activeTrackTintColor === undefined ? minimumTrackTintColor : activeTrackTintColor;
   if (!isLiquidGlassAvailable) {
-    return <Slider {...fallbackProps} minimumTrackTintColor={typeof activeTrackTintColor === 'string' ? activeTrackTintColor : fallbackProps.minimumTrackTintColor} style={style} value={value} minimumValue={minimumValue}
+    return <Slider {...fallbackProps} minimumTrackTintColor={typeof trackTint === 'string' ? trackTint : minimumTrackTintColor} style={style} value={value} minimumValue={minimumValue}
       maximumValue={maximumValue} step={step} disabled={disabled} testID={testID}
       accessibilityLabel={accessibilityLabel} accessibilityHint={accessibilityHint}
       accessibilityElementsHidden={accessibilityElementsHidden}
@@ -315,7 +319,7 @@ export function GlassSlider({
     <View collapsable={false} style={[{ height: 48, minHeight: 48, alignSelf: 'stretch' }, style]} testID={testID}>
       <LiquidGlassSlider style={StyleSheet.absoluteFill} value={value} minimumValue={minimumValue}
         maximumValue={maximumValue} step={step} disabled={disabled} dark={dark}
-        activeTrackTintColor={activeTrackTintColor}
+        activeTrackTintColor={trackTint}
         onStartShouldSetResponder={() => true}
         onResponderTerminationRequest={() => true}
         accessibilityLabel={accessibilityLabel} accessibilityHint={accessibilityHint}

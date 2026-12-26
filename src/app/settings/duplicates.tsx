@@ -5,7 +5,7 @@ import { ActivityIndicator, FlatList, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import type { Song } from '@/api/subsonic';
 import { GlassPressable } from '@/components/glass';
-import { SettingsPage, settingsStyles } from '@/components/SettingsUI';
+import { SettingsListItem, SettingsPage, settingsStyles } from '@/components/SettingsUI';
 import { TrackRow } from '@/components/TrackRow';
 import { useLiquidDockScrollHandler } from '@/hooks/useLiquidDock';
 import { useMusicToolsCatalog } from '@/hooks/useMusicToolsCatalog';
@@ -67,14 +67,22 @@ export default function DuplicateSongsPage() {
         {data ? <Text style={settingsStyles.sectionTitle}>{t('Candidate groups: {n}', { n: data.groups })}</Text> : null}
       </>}
       ListEmptyComponent={!catalog.loading && !analyzing && !catalog.error ? <Text style={styles.empty}>{t('No duplicate candidates found')}</Text> : null}
-      renderItem={({ item }) => item.song ? <View>
-        <TrackRow song={item.song} showMenu={false} showFavorite={false} swipeable={false} isCurrent={playing?.id === item.song.id}
-          onPress={() => { void usePlayerStore.getState().playQueue(item.group.songs, item.index, 'duplicates', '/settings/duplicates'); }} />
-        <Text style={styles.quality}>{quality(item.song)}</Text>
-      </View> : <View style={styles.group}>
-        <Text style={styles.groupTitle}>{item.group.title}</Text>
-        <Text style={styles.muted}>{item.group.artist} · {t(item.group.versions ? 'Possible alternate versions' : 'Similar copies')}</Text>
-      </View>} />
+      renderItem={({ item }) => {
+        const { song, group, index } = item;
+        if (!song) return <View style={styles.groupSpacing}>
+          <SettingsListItem first last={false}>
+            <View style={styles.group}>
+              <Text style={styles.groupTitle}>{group.title}</Text>
+              <Text style={styles.muted}>{group.artist} · {t(group.versions ? 'Possible alternate versions' : 'Similar copies')}</Text>
+            </View>
+          </SettingsListItem>
+        </View>;
+        return <SettingsListItem first={false} last={index === group.songs.length - 1}>
+          <TrackRow song={song} showMenu={false} showFavorite={false} swipeable={false} isCurrent={playing?.id === song.id}
+            onPress={() => { void usePlayerStore.getState().playQueue(group.songs, index, 'duplicates', '/settings/duplicates'); }} />
+          <Text style={styles.quality}>{quality(song)}</Text>
+        </SettingsListItem>;
+      }} />
   </SettingsPage>;
 }
 
@@ -85,7 +93,8 @@ const styles = themed((theme) => ({
   muted: { color: theme.textSecondary, fontSize: fontSize.xs }, error: { color: theme.danger },
   progress: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.md },
   empty: { color: theme.textSecondary, paddingVertical: spacing.lg },
-  group: { paddingTop: spacing.lg, paddingBottom: spacing.sm },
+  groupSpacing: { paddingTop: spacing.md },
+  group: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
   groupTitle: { color: theme.text, fontSize: fontSize.md, fontWeight: '600' },
   quality: { color: theme.textMuted, fontSize: fontSize.xs, marginLeft: 68, marginBottom: spacing.sm },
 }));

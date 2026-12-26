@@ -15,24 +15,19 @@
  */
 import { useLiquidDockScrollHandler } from '@/hooks/useLiquidDock';
 import { GlassSwitch } from '@/components/glass';
-import Icon from '@/components/Icon';
-import { Pressable, Text, View } from 'react-native';
-import ReorderableList, {
-  useReorderableDrag,
-  type ReorderableListReorderEvent,
-} from 'react-native-reorderable-list';
+import { SettingsReorderItem, SettingsReorderRow } from '@/components/SettingsReorderItem';
+import { Text } from 'react-native';
+import ReorderableList, { type ReorderableListReorderEvent } from 'react-native-reorderable-list';
 
-import { SETTINGS_ROW_LAYOUT, ScreenHeader, SettingsSafeArea } from '@/components/SettingsUI';
+import { ScreenHeader, SettingsSafeArea } from '@/components/SettingsUI';
 import { useScreenBottomPadding } from '@/hooks/useScreenBottomPadding';
 import { centredPadding, useScreenSize } from '@/hooks/useScreenSize';
 import { useT } from '@/i18n';
-import { haptic } from '@/lib/haptics';
 import { useSettings, type ExploreSection, type ExploreSectionKey } from '@/store/settings';
 import { useToast } from '@/store/toast';
 import {
   colors,
   fontSize,
-  radius,
   spacing,
   SCREEN_BOTTOM_PADDING,
   themed,
@@ -60,32 +55,19 @@ function SectionRow({
   onToggle: (value: boolean) => void;
 }) {
   const t = useT();
-  const drag = useReorderableDrag();
   // From the store, not `colors.accent`: without subscription the switch would
   // keep the previous accent while the screen stays mounted.
   const { accent } = useTheme();
   return (
-    <View style={styles.row}>
-      <Pressable
-        hitSlop={10}
-        onPressIn={() => {
-          haptic('medium');
-          drag();
-        }}
-        accessibilityRole="button"
-        accessibilityLabel={t('Reorder')}
-      >
-        <Icon name="reorder-two" size={24} color={colors.textSecondary} />
-      </Pressable>
-      <Text style={styles.label}>{t(LABEL[section.key])}</Text>
+    <SettingsReorderRow label={t(LABEL[section.key])}>
       <GlassSwitch
-          accessibilityLabel={t(LABEL[section.key])}
+        accessibilityLabel={t(LABEL[section.key])}
         value={section.enabled}
         onValueChange={onToggle}
         trackColor={{ false: colors.control, true: accent }}
         thumbColor={colors.knob}
       />
-    </View>
+    </SettingsReorderRow>
   );
 }
 
@@ -123,9 +105,12 @@ export default function ExploreSectionsSettings() {
       <ReorderableList
         onScroll={dockScroll}
         data={sections}
+        shouldUpdateActiveItem
         keyExtractor={(item) => item.key}
-        renderItem={({ item }) => (
-          <SectionRow section={item} onToggle={(v) => toggle(item.key, v)} />
+        renderItem={({ item, index }) => (
+          <SettingsReorderItem index={index} count={sections.length}>
+            <SectionRow section={item} onToggle={(v) => toggle(item.key, v)} />
+          </SettingsReorderItem>
         )}
         onReorder={({ from, to }: ReorderableListReorderEvent) => {
           if (from === to || from < 0 || to < 0 || from >= sections.length || to >= sections.length) return;
@@ -154,15 +139,4 @@ const styles = themed((colors) => ({
     marginBottom: spacing.sm,
   },
   list: { paddingHorizontal: spacing.lg, paddingBottom: SCREEN_BOTTOM_PADDING },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    ...SETTINGS_ROW_LAYOUT,
-    paddingHorizontal: spacing.lg,
-    marginBottom: spacing.sm,
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-  },
-  label: { flex: 1, flexShrink: 1, color: colors.text, fontSize: fontSize.md, lineHeight: 22, fontWeight: '500' },
 }));

@@ -83,7 +83,8 @@ function harness(queue: QueueItem[] = []) {
     'react-native': { ActivityIndicator: 'Spinner', Text: 'Text', View: 'View', Platform: { OS: 'android' } },
     'react-native-reanimated': { __esModule: true, default: { createAnimatedComponent: (value: unknown) => value } },
     'zustand/react/shallow': { useShallow: (selector: unknown) => selector },
-    '@/components/SettingsUI': { SettingRow: 'SettingRow', SettingsGroup: 'SettingsGroup', SettingsPage: 'SettingsPage',
+    '@/components/SettingsUI': { SettingRow: 'SettingRow', SettingsGroup: 'SettingsGroup',
+      SettingsListItem: 'SettingsListItem', SettingsPage: 'SettingsPage',
       settingsStyles: { content: {}, sectionDescription: {}, sectionTitle: {} } },
     '@/hooks/useLiquidDock': { useLiquidDockScrollHandler: () => scrollHandler },
     '@/hooks/useScreenBottomPadding': { useScreenBottomPadding: () => 200 },
@@ -105,7 +106,11 @@ function harness(queue: QueueItem[] = []) {
   const list = () => findAll(tree, (node) => node.type === 'QueueList')[0];
   return { state, auth, calls, colors, scrollHandler, render, tree: () => tree,
     list, action: (label: string) => findAll(tree, (node) => node.type === 'SettingRow' && node.props.label === label)[0],
-    row: (value: QueueItem) => { const row = list().props.renderItem({ item: value }); return row.type(row.props); },
+    row: (value: QueueItem) => {
+      const groupItem = list().props.renderItem({ item: value, index: state.queue.indexOf(value) });
+      const row = groupItem.props.children;
+      return row.type(row.props);
+    },
     pauseWork: (work: typeof pauseWork) => { pauseWork = work; }, unmount: () => cleanups.forEach((close) => close()),
   };
 }

@@ -148,6 +148,7 @@ class LiquidGlassModule : Module() {
       Prop("value") { view: LiquidGlassToggleView, value: Boolean -> view.value = value }
       Prop("disabled") { view: LiquidGlassToggleView, value: Boolean -> view.controlDisabled = value }
       Prop("dark") { view: LiquidGlassToggleView, value: Boolean -> view.dark = value }
+      Prop("activeTrackTintColor") { view: LiquidGlassToggleView, value: Int? -> view.activeTrackTintColor = value }
     }
 
     View(LiquidGlassSliderView::class) {

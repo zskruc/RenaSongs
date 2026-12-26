@@ -21,14 +21,14 @@ test('actual recovery screen journals before insertion and offers resume after a
     ...data.map((item: any, index: number) => React.createElement(React.Fragment, { key: index }, renderItem({ item, index }))));
   const exports: Record<string, any> = {};
   const imports: Record<string, unknown> = {
-    react: React, 'react/jsx-runtime': JSXRuntime, 'react-native': { Text: 'Text', TextInput: 'Input', Pressable: 'Button', ActivityIndicator: 'Spinner', FlatList: List },
+    react: React, 'react/jsx-runtime': JSXRuntime, 'react-native': { Text: 'Text', TextInput: 'Input', Pressable: 'Button', View: 'View', ActivityIndicator: 'Spinner', FlatList: List },
     'react-native-reanimated': { __esModule: true, default: { createAnimatedComponent: (value: unknown) => value } },
     'expo-router': { useLocalSearchParams: () => ({ playlistId: 'list' }), useRouter: () => ({ push() {} }) },
     '@/api/data': { getPlaylist: async () => ({ playlist: { id: 'list', name: 'List', songCount: songs.length }, songs }), getPlaylistForEditing: async () => ({ playlist: { id: 'list', name: 'List' }, songs }),
       insertRecoveredPlaylistTracks: async (_id: string, _rows: unknown, before: string[]) => {
         assert.ok(journal, 'intent is durably accepted before the playlist mutation'); assert.deepEqual(before, ['a']); inserts++; songs = [a, recovered]; return songs;
       }, star: async () => {}, setRating: async () => {} },
-    '@/components/SettingsUI': { SettingsPage: 'Page', SettingRow: 'Row', settingsStyles: { content: {} } },
+    '@/components/SettingsUI': { SettingsPage: 'Page', SettingsGroup: 'Group', SettingsListItem: 'ListItem', SettingRow: 'Row', settingsStyles: { content: {} } },
     '@/components/SheetModal': { SheetModal: () => null }, '@/hooks/useLiquidDock': { useLiquidDockScrollHandler: () => () => {} },
     '@/hooks/useScreenBottomPadding': { useScreenBottomPadding: () => 0 }, '@/i18n': { useT: () => t },
     '@/lib/musicToolsCatalog': { readMusicCatalog: async () => ({ songs: [a, recovered] }) },
@@ -36,7 +36,7 @@ test('actual recovery screen journals before insertion and offers resume after a
     '@/store/playlistRecovery': { personalOwner: () => owner, readRecoveryPlaylist: async () => records, exportPlaylistRecovery: async () => [records], wholeLibraryReadError: () => undefined,
       saveRecoveryPlaylist: async (next: models.RecoveryPlaylist) => { if (fail) { fail = false; throw new Error('Disk full'); } records = next; } },
     '@/store/playlistRecoveryJournal': { readRecoveryJournal: async () => journal, saveRecoveryJournal: async (_key: string, value: unknown) => { journal = JSON.parse(JSON.stringify(value)); }, deleteRecoveryJournal: async () => { journal = undefined; } },
-    '@/lib/query': { queryClient: { invalidateQueries: async () => {} } }, '@/theme': { colors: palette, themed: (fn: any) => fn(palette), useTheme() {} },
+    '@/lib/query': { queryClient: { invalidateQueries: async () => {} } }, '@/theme': { colors: palette, spacing: { sm: 8 }, themed: (fn: any) => fn(palette), useTheme() {} },
   };
   runInNewContext(ts.transpileModule(readFileSync(new URL('../src/app/settings/playlist-recovery.tsx', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText,
     { exports, Date, setTimeout, clearTimeout, require(name: string) { assert.ok(Object.hasOwn(imports, name), name); return imports[name]; } });

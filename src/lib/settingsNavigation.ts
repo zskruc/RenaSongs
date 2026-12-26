@@ -10,26 +10,31 @@ export type SettingsDestination = {
 export type SettingsNavigationGroup = { title: string; description?: string; rows: readonly SettingsDestination[] };
 
 export const SETTINGS_HOME_GROUPS: readonly SettingsNavigationGroup[] = [
+  { title: 'Quick access', rows: [
+    { route: '/settings/download-manager', title: 'Download manager', icon: 'download-outline', serverOnly: true },
+  ] },
   { title: 'Listening', rows: [
-    { route: '/settings/playback', title: 'Playback & sound', description: 'Audio quality, equalizer and playback behavior', icon: 'musical-notes-outline' },
-    { route: '/settings/player', title: 'Player & lyrics', description: 'Player controls, mini player and lyric display', icon: 'play-circle-outline' },
-    { route: '/settings/longform', title: 'Podcasts & long audio', description: 'Podcasts, audiobooks, bookmarks and chapters', icon: 'mic-outline' },
+    { route: '/settings/playback', title: 'Playback & sound', icon: 'musical-notes-outline' },
+    { route: '/settings/player', title: 'Player & lyrics', icon: 'play-circle-outline' },
+    { route: '/settings/longform', title: 'Podcasts & long audio', icon: 'mic-outline' },
   ] },
   { title: 'Interface & library', rows: [
-    { route: '/settings/personalization', title: 'Appearance & layout', description: 'Theme, glass, text and page layouts', icon: 'color-palette-outline' },
-    { route: '/settings/music-tools', title: 'Library & metadata', description: 'Library sources, organization and local metadata', icon: 'library-outline' },
+    { route: '/settings/personalization', title: 'Appearance & layout', icon: 'color-palette-outline' },
+    { route: '/settings/music-tools', title: 'Library & metadata', icon: 'library-outline' },
   ] },
-  { title: 'Storage & maintenance', rows: [
-    { route: '/settings/storage', title: 'Downloads & storage', description: 'Download queues, offline files and cache', icon: 'download-outline' },
-    { route: '/settings/data-tools', title: 'Backup & transfer', description: 'Backups, imports, transfers and recovery', icon: 'archive-outline' },
-    { route: '/settings/about', title: 'About & diagnostics', description: 'Version, updates, help and troubleshooting', icon: 'information-circle-outline' },
+  { title: 'This device', rows: [
+    { route: '/settings/storage', title: 'Downloads & storage', icon: 'file-tray-outline' },
   ] },
 ];
+
+export const SETTINGS_MAINTENANCE_GROUP: SettingsNavigationGroup = { title: 'Maintenance', rows: [
+  { route: '/settings/data-tools', title: 'Backup & transfer', icon: 'archive-outline' },
+  { route: '/settings/about', title: 'About & diagnostics', icon: 'information-circle-outline' },
+] };
 
 export const SETTINGS_CATEGORY_PAGES = {
   library: {
     title: 'Library & metadata',
-    description: 'Manage where music comes from, organize your collection and enrich its information.',
     groups: [
       { title: 'Library sources & search', rows: [
         { route: '/settings/library', title: 'Library', description: 'Server libraries, scanning and local music', icon: 'server-outline', library: true },
@@ -50,7 +55,6 @@ export const SETTINGS_CATEGORY_PAGES = {
   },
   longform: {
     title: 'Podcasts & long audio',
-    description: 'Keep spoken audio, saved positions and listening sessions together.',
     groups: [
       { title: 'Podcasts', rows: [
         { route: '/local-podcasts', title: 'Local podcasts', icon: 'mic-outline' },
@@ -70,7 +74,6 @@ export const SETTINGS_CATEGORY_PAGES = {
   },
   storage: {
     title: 'Downloads & storage',
-    description: 'See active tasks, choose download rules and manage space on this device.',
     groups: [
       { title: 'Active tasks', rows: [
         { route: '/settings/download-manager', title: 'Download manager', description: 'Song progress, pause, resume and cancel', icon: 'download-outline', serverOnly: true },
@@ -87,7 +90,6 @@ export const SETTINGS_CATEGORY_PAGES = {
   },
   data: {
     title: 'Backup & transfer',
-    description: 'Back up your personal data, move music and recover changes in one place.',
     groups: [
       { title: 'Backup & restore', rows: [
         { route: '/settings/personal-backup', title: 'Personal backup and restore', description: 'Playlists, favorites, ratings and personal data', icon: 'archive-outline' },
@@ -104,4 +106,4 @@ export const SETTINGS_CATEGORY_PAGES = {
       ] },
     ],
   },
-} satisfies Record<string, { title: string; description: string; groups: readonly SettingsNavigationGroup[] }>;
+} satisfies Record<string, { title: string; groups: readonly SettingsNavigationGroup[] }>;

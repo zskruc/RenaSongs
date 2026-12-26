@@ -4,7 +4,7 @@ import { ColorPickerDialog } from '@/components/ColorPickerDialog';
 import { GlassTuningPreview } from '@/components/GlassTuningPreview';
 import { GlassPressable as Pressable, GlassSlider as Slider, GlassSwitch as Switch } from '@/components/glass';
 import Icon from '@/components/Icon';
-import { SettingsPage } from '@/components/SettingsUI';
+import { SettingsGroup, SettingsIntro, SettingsPage, SettingsPanel, settingsStyles } from '@/components/SettingsUI';
 import { useT, type TFunction } from '@/i18n';
 import {
   exportGlassTuning, getGlassDefaults, resolveGlassProfile, useGlassTuning,
@@ -12,7 +12,7 @@ import {
 } from '@/store/glassTuning';
 import { useSettings } from '@/store/settings';
 import { useToast } from '@/store/toast';
-import { SCREEN_BOTTOM_PADDING, themed, useTheme, useThemeMode } from '@/theme';
+import { radius, spacing, themed, useTheme, useThemeMode } from '@/theme';
 import { useState } from 'react';
 import { Share, Text, View } from 'react-native';
 import { isLiquidGlassAvailable } from '../../../modules/liquid-glass';
@@ -167,17 +167,17 @@ export default function GlassTuningSettings() {
 
   return (
     <SettingsPage title={t('Glass tuning')}>
-      <View style={[styles.targets, styles.modes]}>
+      <SettingsPanel style={[styles.targets, styles.modes]}>
         {MODES.map((item) => (
           <Pressable key={item.value} disabled={!hydrated || saving}
             onPress={() => { setMode(item.value); setPickerOpen(false); }}
             accessibilityRole="button" accessibilityState={{ selected: mode === item.value }}
             style={[styles.targetButton, mode === item.value && styles.targetActive, !hydrated && styles.disabled]}>
-            <Text style={[styles.targetLabel, mode === item.value && { color: colors.accent }]}>{t(item.label)}</Text>
+            <Text style={[styles.targetLabel, mode === item.value && styles.targetLabelActive]}>{t(item.label)}</Text>
           </Pressable>
         ))}
-      </View>
-      <View style={styles.targets}>
+      </SettingsPanel>
+      <SettingsPanel style={styles.targets}>
         {TARGETS.map((item) => (
           <Pressable
             key={item.value}
@@ -186,10 +186,10 @@ export default function GlassTuningSettings() {
             accessibilityState={{ selected: target === item.value }}
             style={[styles.targetButton, target === item.value && styles.targetActive]}
           >
-            <Text style={[styles.targetLabel, target === item.value && { color: colors.accent }]}>{t(item.label)}</Text>
+            <Text style={[styles.targetLabel, target === item.value && styles.targetLabelActive]}>{t(item.label)}</Text>
           </Pressable>
         ))}
-      </View>
+      </SettingsPanel>
       <GlassTuningPreview target={target} />
       <View style={styles.actions}>
         <Pressable
@@ -214,77 +214,84 @@ export default function GlassTuningSettings() {
           <Text style={styles.actionLabel}>{t('Restore AM++ defaults')}</Text>
         </Pressable>
       </View> : null}
-      <DockScrollView style={styles.scroll} contentContainerStyle={styles.content}>
-        <Text style={styles.introduction}>{t('Changes apply live. Save to keep them after restarting. Export your finished settings and send them to me.')}</Text>
+      <DockScrollView style={styles.scroll} contentContainerStyle={settingsStyles.content}>
+        <SettingsIntro description={t('Changes apply live. Save to keep them after restarting. Export your finished settings and send them to me.')} />
         {mode === 'kyantDefault' ? <Text style={styles.notice}>{t('Uses AndroidLiquidGlass’s original button, bottom tabs, and dialog materials. Your saved custom parameters are kept.')}</Text> : null}
         {mode === 'amPlus' ? <Text style={styles.notice}>{t('AM++ keeps its dock layout and motion while you tune its glass. Save changes separately, or restore and save all AM++ defaults with one tap. Your Custom parameters stay unchanged.')}</Text> : null}
         {mode === 'iphoneReference' ? <Text style={styles.notice}>{t('iOS reference approximates the observed appearance. Your saved parameters are kept.')}</Text> : null}
         {!isLiquidGlassAvailable ? <Text style={styles.notice}>{t('Native liquid glass is unavailable on this device. This preview uses a solid fallback.')}</Text> : null}
         {!enabled ? (
-          <View style={styles.noticeBox}>
+          <SettingsPanel style={styles.noticeBox}>
             <Text style={styles.notice}>{t('Enable glass for this control to see your changes.')}</Text>
             <Pressable
               onPress={() => target === 'miniPlayer' ? setBlurMiniPlayer(true) : setBlurBars(true)}
               accessibilityRole="button"
               style={styles.smallButton}
             ><Text style={styles.linkLabel}>{t('Enable glass')}</Text></Pressable>
-          </View>
+          </SettingsPanel>
         ) : null}
         {target === 'controls' && mode !== 'kyantDefault' ? <Text style={styles.description}>{t('These parameters apply to panels, dialogs, and fields. Buttons use their original styles.')}</Text> : null}
-        <Text style={styles.sectionTitle}>{t('Starting styles')}</Text>
-        <View style={styles.presets}>
-          {([{ kind: 'clear', label: 'Clear glass' }, { kind: 'strong', label: 'Strong lens' }, { kind: 'soft', label: 'Soft glass' }] as const).map((item) => (
-            <Pressable key={item.kind} onPress={() => preset(item.kind)} disabled={editingDisabled} accessibilityRole="button" style={[styles.presetButton, editingDisabled && styles.disabled]}>
-              <Text style={styles.actionLabel}>{t(item.label)}</Text>
-            </Pressable>
-          ))}
-        </View>
-        <Text style={styles.sectionTitle}>{t('Lens and light')}</Text>
-        <View style={styles.card}>
+        <SettingsGroup title={t('Starting styles')}>
+          <View style={styles.presets}>
+            {([{ kind: 'clear', label: 'Clear glass' }, { kind: 'strong', label: 'Strong lens' }, { kind: 'soft', label: 'Soft glass' }] as const).map((item) => (
+              <Pressable key={item.kind} onPress={() => preset(item.kind)} disabled={editingDisabled} accessibilityRole="button"
+                style={[styles.presetButton, editingDisabled && styles.disabled]}>
+                <Text style={[styles.actionLabel, styles.optionLabel]}>{t(item.label)}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </SettingsGroup>
+        <SettingsGroup title={t('Lens and light')}>
           {parameters.map((parameter) => (
             <ParameterSlider key={parameter.key} parameter={parameter} value={profile[parameter.key]} disabled={editingDisabled} t={t} onChange={(value) => update(target, { [parameter.key]: value })} />
           ))}
-        </View>
+        </SettingsGroup>
         {allowsTint ? (
-          <>
-            <Text style={styles.sectionTitle}>{t('Glass tint')}</Text>
-            <Text style={styles.description}>{t('Choose a color; tint opacity controls how much it covers the background.')}</Text>
-            <View style={styles.swatches}>
-              {TINTS.map((swatch) => {
-                const selected = swatch.color === null ? automaticTint : !automaticTint && profile.tintColor?.toUpperCase() === swatch.color;
-                return (
-                  <Pressable
-                    buttonMaterial={false}
-                    key={swatch.label}
-                    onPress={() => update(target, { tintColor: swatch.color })}
-                    disabled={editingDisabled}
-                    accessibilityRole="button"
-                    accessibilityLabel={t(swatch.label)}
-                    accessibilityState={{ selected }}
-                    style={[styles.swatch, { backgroundColor: swatch.color ?? colors.surfaceHighlight }, selected && styles.swatchSelected, editingDisabled && styles.disabled]}
-                  >
-                    {swatch.color === null ? <Text style={[styles.autoLabel, { color: colors.text }]}>{t('Auto::glass')}</Text> : null}
-                    {selected ? <Icon name="checkmark" size={22} color={swatch.color === '#000000' ? '#FFFFFF' : swatch.color ? '#121620' : colors.text} /> : null}
-                  </Pressable>
-                );
-              })}
-              <Pressable buttonMaterial={false} disabled={editingDisabled} onPress={() => setPickerOpen(true)} accessibilityRole="button" accessibilityLabel={t('Custom color')} style={[styles.swatch, styles.customSwatch, profile.tintColor && !TINTS.some((tint) => tint.color === profile.tintColor?.toUpperCase()) ? { backgroundColor: profile.tintColor } : null, editingDisabled && styles.disabled]}>
-                <Icon name="color-palette-outline" size={22} color={profile.tintColor && !TINTS.some((tint) => tint.color === profile.tintColor?.toUpperCase()) ? contrastingInk(profile.tintColor) : colors.text} />
-              </Pressable>
+          <SettingsGroup title={t('Glass tint')} description={t('Choose a color; tint opacity controls how much it covers the background.')}>
+            <View style={styles.tintOptions}>
+              <View style={styles.swatches}>
+                {TINTS.map((swatch) => {
+                  const selected = swatch.color === null ? automaticTint : !automaticTint && profile.tintColor?.toUpperCase() === swatch.color;
+                  return (
+                    <Pressable
+                      buttonMaterial={false}
+                      key={swatch.label}
+                      onPress={() => update(target, { tintColor: swatch.color })}
+                      disabled={editingDisabled}
+                      accessibilityRole="button"
+                      accessibilityLabel={t(swatch.label)}
+                      accessibilityState={{ selected }}
+                      style={[styles.swatch, { backgroundColor: swatch.color ?? colors.surfaceHighlight }, selected && styles.swatchSelected, editingDisabled && styles.disabled]}
+                    >
+                      {swatch.color === null ? <Text style={[styles.autoLabel, { color: colors.text }]}>{t('Auto::glass')}</Text> : null}
+                      {selected ? <Icon name="checkmark" size={22} color={swatch.color === '#000000' ? '#FFFFFF' : swatch.color ? '#121620' : colors.text} /> : null}
+                    </Pressable>
+                  );
+                })}
+                <Pressable buttonMaterial={false} disabled={editingDisabled} onPress={() => setPickerOpen(true)} accessibilityRole="button" accessibilityLabel={t('Custom color')} style={[styles.swatch, styles.customSwatch, profile.tintColor && !TINTS.some((tint) => tint.color === profile.tintColor?.toUpperCase()) ? { backgroundColor: profile.tintColor } : null, editingDisabled && styles.disabled]}>
+                  <Icon name="color-palette-outline" size={22} color={profile.tintColor && !TINTS.some((tint) => tint.color === profile.tintColor?.toUpperCase()) ? contrastingInk(profile.tintColor) : colors.text} />
+                </Pressable>
+              </View>
+              <Text style={styles.tintValue}>{automaticTint ? t('Automatic tint follows each control’s original color.') : profile.tintColor}</Text>
             </View>
-            <Text style={styles.tintValue}>{automaticTint ? t('Automatic tint follows each control’s original color.') : profile.tintColor}</Text>
-          </>
+          </SettingsGroup>
         ) : null}
-        <View style={styles.card}>
-          <View style={styles.toggleRow}>
-            <View style={styles.toggleText}><Text style={styles.parameterLabel}>{t('Depth effect')}</Text><Text style={styles.description}>{t('Adds a rounded three-dimensional lens shape.')}</Text></View>
+        <SettingsGroup>
+          <View style={[settingsStyles.row, settingsStyles.groupedRow]}>
+            <View style={settingsStyles.rowLabelBox}>
+              <Text style={settingsStyles.rowLabel}>{t('Depth effect')}</Text>
+              <Text style={settingsStyles.rowDescription}>{t('Adds a rounded three-dimensional lens shape.')}</Text>
+            </View>
             <Switch value={profile.depthEffect} disabled={editingDisabled} onValueChange={(value) => update(target, { depthEffect: value })} trackColor={{ true: colors.accent }} accessibilityLabel={t('Depth effect')} />
           </View>
-          <View style={styles.toggleRow}>
-            <View style={styles.toggleText}><Text style={styles.parameterLabel}>{t('Color dispersion')}</Text><Text style={styles.description}>{t('Adds subtle colored edges to refracted details.')}</Text></View>
+          <View style={[settingsStyles.row, settingsStyles.groupedRow]}>
+            <View style={settingsStyles.rowLabelBox}>
+              <Text style={settingsStyles.rowLabel}>{t('Color dispersion')}</Text>
+              <Text style={settingsStyles.rowDescription}>{t('Adds subtle colored edges to refracted details.')}</Text>
+            </View>
             <Switch value={profile.chromaticAberration} disabled={editingDisabled} onValueChange={(value) => update(target, { chromaticAberration: value })} trackColor={{ true: colors.accent }} accessibilityLabel={t('Color dispersion')} />
           </View>
-        </View>
+        </SettingsGroup>
         <View style={styles.management}>
           <Pressable
             onPress={() => {
@@ -297,20 +304,22 @@ export default function GlassTuningSettings() {
           ><Text style={styles.linkLabel}>{t('Apply to all controls')}</Text></Pressable>
           <Pressable onPress={resetParameters} disabled={editingDisabled || saving} accessibilityRole="button" style={[styles.smallButton, (editingDisabled || saving) && styles.disabled]}><Text style={styles.linkLabel}>{t('Reset this control')}</Text></Pressable>
         </View>
-        <Text style={styles.sectionTitle}>{t('Current parameters')}</Text>
+        <Text style={settingsStyles.sectionTitle}>{t('Current parameters')}</Text>
         <Text style={styles.description}>{t('You can copy or screenshot these values. Export includes all three control styles.')}</Text>
         {mode === 'iphoneReference' ? <Text style={styles.description}>{t('Export keeps your three custom styles; the reference style does not overwrite them.')}</Text> : null}
         {mode === 'kyantDefault' ? <Text style={styles.description}>{t('Export keeps your three custom styles; the default materials do not overwrite them.')}</Text> : null}
         {mode === 'amPlus' ? <Text style={styles.description}>{t('Export includes the active AM++ parameters for all three surfaces, separately from Custom parameters.')}</Text> : null}
-        <Text selectable style={styles.summary}>{[
-          `${t(MODES.find((item) => item.value === mode)?.label ?? 'Custom parameters')} · ${t(TARGETS.find((item) => item.value === target)!.label)}`,
-          ...parameters.map((parameter) => `${t(parameter.label)}: ${parameter.percent
-            ? `${Math.round(profile[parameter.key] * 100)}%`
-            : `${Number(profile[parameter.key].toFixed(2))} dp`}`),
-          `${t('Glass tint')}: ${profile.tintOpacity === 0 ? t('Off') : automaticTint ? t('Automatic tint') : profile.tintColor}`,
-          `${t('Depth effect')}: ${t(profile.depthEffect ? 'On' : 'Off')}`,
-          `${t('Color dispersion')}: ${t(profile.chromaticAberration ? 'On' : 'Off')}`,
-        ].join('\n')}</Text>
+        <SettingsPanel style={styles.summaryPanel}>
+          <Text selectable style={styles.summary}>{[
+            `${t(MODES.find((item) => item.value === mode)?.label ?? 'Custom parameters')} · ${t(TARGETS.find((item) => item.value === target)!.label)}`,
+            ...parameters.map((parameter) => `${t(parameter.label)}: ${parameter.percent
+              ? `${Math.round(profile[parameter.key] * 100)}%`
+              : `${Number(profile[parameter.key].toFixed(2))} dp`}`),
+            `${t('Glass tint')}: ${profile.tintOpacity === 0 ? t('Off') : automaticTint ? t('Automatic tint') : profile.tintColor}`,
+            `${t('Depth effect')}: ${t(profile.depthEffect ? 'On' : 'Off')}`,
+            `${t('Color dispersion')}: ${t(profile.chromaticAberration ? 'On' : 'Off')}`,
+          ].join('\n')}</Text>
+        </SettingsPanel>
       </DockScrollView>
       {allowsTint && pickerOpen && !editingDisabled ? <ColorPickerDialog initialColor={profile.tintColor ?? (dark ? '#FFFFFF' : '#000000')} onCancel={() => setPickerOpen(false)} onSave={(color) => { update(target, { tintColor: color }); setPickerOpen(false); }} /> : null}
     </SettingsPage>
@@ -318,45 +327,43 @@ export default function GlassTuningSettings() {
 }
 
 const styles = themed((colors) => ({
-  targets: { flexDirection: 'row', marginHorizontal: 20, padding: 3, borderRadius: 18, backgroundColor: colors.surface, gap: 4 },
+  targets: { flexDirection: 'row', marginHorizontal: spacing.lg, padding: spacing.xs, gap: spacing.xs },
   modes: { marginBottom: 8 },
-  targetButton: { flex: 1, minHeight: 36, borderRadius: 15, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 4 },
+  targetButton: { flex: 1, minHeight: 36, borderRadius: radius.md, justifyContent: 'center', alignItems: 'center', paddingHorizontal: spacing.xs },
   targetActive: { backgroundColor: colors.surfaceHighlight },
-  targetLabel: { fontSize: 12, fontWeight: '600', color: colors.textSecondary },
-  actions: { flexDirection: 'row', marginHorizontal: 20, gap: 10, paddingTop: 5, paddingBottom: 8 },
-  actionButton: { flex: 1, minHeight: 42, borderRadius: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 8 },
+  targetLabel: { fontSize: 12, fontWeight: '600', color: colors.textSecondary, textAlign: 'center' },
+  targetLabelActive: { color: colors.text, fontWeight: '700' },
+  actions: { flexDirection: 'row', marginHorizontal: spacing.lg, gap: spacing.sm, paddingVertical: spacing.xs },
+  actionButton: { flex: 1, minHeight: 44, borderRadius: radius.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: spacing.sm },
   primaryAction: { backgroundColor: colors.accent },
-  primaryActionLabel: { fontSize: 13, fontWeight: '600' },
+  primaryActionLabel: { fontSize: 13, fontWeight: '600', flexShrink: 1 },
   secondaryAction: { backgroundColor: colors.surfaceHighlight },
-  actionLabel: { fontSize: 13, fontWeight: '500', color: colors.text },
+  actionLabel: { fontSize: 13, fontWeight: '500', color: colors.text, flexShrink: 1 },
+  optionLabel: { textAlign: 'center' },
   disabled: { opacity: 0.5 },
   scroll: { flex: 1 },
-  content: { paddingHorizontal: 20, paddingBottom: SCREEN_BOTTOM_PADDING, paddingTop: 4 },
-  introduction: { color: colors.textSecondary, fontSize: 12, lineHeight: 18, marginBottom: 12 },
-  noticeBox: { padding: 12, backgroundColor: colors.surface, borderRadius: 12, marginBottom: 12 },
+  noticeBox: { padding: spacing.lg },
   notice: { color: colors.textSecondary, fontSize: 13, lineHeight: 19, marginBottom: 4 },
-  sectionTitle: { fontSize: 13, fontWeight: '600', color: colors.textSecondary, marginTop: 14, marginBottom: 10 },
-  presets: { flexDirection: 'row', gap: 8 },
-  presetButton: { flex: 1, minHeight: 42, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface, borderRadius: 14, paddingHorizontal: 4 },
-  card: { backgroundColor: colors.surface, borderRadius: 16, overflow: 'hidden' },
-  parameter: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 6, borderBottomColor: colors.surfaceHighlight, borderBottomWidth: 1 },
+  presets: { flexDirection: 'row', gap: spacing.xs, padding: spacing.xs },
+  presetButton: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: radius.md, paddingHorizontal: spacing.xs },
+  parameter: { paddingHorizontal: spacing.lg, paddingTop: spacing.md, paddingBottom: spacing.sm },
   parameterHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 3 },
-  parameterLabel: { color: colors.text, fontSize: 14, fontWeight: '500' },
-  parameterValue: { color: colors.accent, fontSize: 13, fontVariant: ['tabular-nums'] },
+  parameterLabel: { color: colors.text, fontSize: 14, fontWeight: '600', flexShrink: 1 },
+  parameterValue: { color: colors.textSecondary, fontSize: 13, fontVariant: ['tabular-nums'] },
   description: { color: colors.textSecondary, fontSize: 12, lineHeight: 18 },
   slider: { height: 38, marginHorizontal: -4 },
   rangeRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: -4 },
-  rangeLabel: { fontSize: 10, color: colors.textMuted },
-  swatches: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 12 },
-  swatch: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.textMuted },
+  rangeLabel: { fontSize: 11, color: colors.textSecondary },
+  tintOptions: { gap: spacing.sm, padding: spacing.lg },
+  swatches: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  swatch: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.textMuted },
   swatchSelected: { borderWidth: 3, borderColor: colors.accent },
   autoLabel: { fontSize: 10 },
   customSwatch: { backgroundColor: colors.surfaceHighlight },
-  tintValue: { color: colors.textMuted, fontSize: 12, marginVertical: 10 },
-  toggleRow: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 12 },
-  toggleText: { flex: 1, gap: 4 },
+  tintValue: { color: colors.textSecondary, fontSize: 12 },
   management: { flexDirection: 'row', justifyContent: 'space-between', gap: 10, marginTop: 12 },
   smallButton: { paddingVertical: 10, paddingHorizontal: 3 },
   linkLabel: { color: colors.accent, fontSize: 13, fontWeight: '500' },
-  summary: { color: colors.text, fontSize: 12, lineHeight: 18, fontVariant: ['tabular-nums'], backgroundColor: colors.surface, borderRadius: 12, padding: 14, marginTop: 10 },
+  summaryPanel: { padding: spacing.lg },
+  summary: { color: colors.text, fontSize: 12, lineHeight: 18, fontVariant: ['tabular-nums'] },
 }));

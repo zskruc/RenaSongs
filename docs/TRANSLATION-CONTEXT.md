@@ -5,7 +5,7 @@
      `src/i18n/context.jsonc`, and where a string shows up is read off the
      code, so both are fixed at the source and this page follows. -->
 
-Every string the app can show, under the screen it shows up on. 2399 of them.
+Every string the app can show, under the screen it shows up on. 2388 of them.
 The second column is only filled in where the English is ambiguous on its own
 If one tripped you up and the column is empty, that is worth telling us, and
 the answer goes into `src/i18n/context.jsonc` where the next translator of the
@@ -1532,16 +1532,31 @@ you are actually typing into, which is easier than reading it here.
 | String | What it is |
 | --- | --- |
 | `Account & connection` |  |
+| `Background blur` |  |
 | `Change profile` | Go back to the list of saved profiles. The password is kept, so nothing has to be typed again |
+| `Clear recent settings` |  |
+| `Could not load settings search history` |  |
+| `Could not save settings search history` |  |
+| `Downloading · {n}` |  |
 | `Exit local mode` | Leave the profile that plays the phone's own files |
+| `Highlight intensity` |  |
+| `Highlight width` |  |
+| `Home and search layouts` |  |
+| `Lens edge depth` |  |
+| `Listening sessions, groups and chapters` |  |
 | `Local profile` | The on-device profile, with no server account. Its library screen is `Local music` |
-| `Music on your device` | Signing in to nothing at all and playing the phone's own files |
+| `Lyric language fonts` |  |
 | `Network` |  |
 | `Offline · your downloads` | Settings subtitle shown in offline mode |
 | `Offline mode` | The app working with no server: downloads only |
+| `Pinyin library search` |  |
+| `Recent settings` |  |
+| `Refraction strength` |  |
 | `Search settings` |  |
+| `Search settings, English or pinyin` |  |
 | `Server account` |  |
 | `Settings` | The app's settings, and the button that opens them |
+| `Tint opacity` |  |
 
 ## Settings › About
 
@@ -1659,8 +1674,8 @@ you are actually typing into, which is easier than reading it here.
 | --- | --- |
 | `Always previous track` | A value of `Previous button`: never restarts, always goes back a song |
 | `AMLL reference` | One of the values of “Player layout” |
-| `AMLL uses a shared cover transition, full-page lyrics and an artwork mesh background. Your previous player remains available.` | The line under “Lyrics”, explaining it |
 | `Animated cover background` | A setting: an animated cover (GIF, animated WebP) is shown full screen behind the player instead of inside the square |
+| `Applies only to the Resonus layout.` |  |
 | `Arrangement` |  |
 | `Artwork palette in full player` |  |
 | `Background` | Section header over what is drawn behind the player. Its two values are `Plain` and `Blurred cover` |
@@ -1676,7 +1691,6 @@ you are actually typing into, which is easier than reading it here.
 | `Devices` | The audio output devices to cast to |
 | `Disable online search` | A value of `Lyrics source`: only ever use the ones that came with the file |
 | `Elements` | Which player elements to show |
-| `Fill the player with cover art and shade the controls for readability.` |  |
 | `Fit cover art` | Show the whole cover even if it is not square, instead of cropping it to fill |
 | `Floating popup glass` |  |
 | `Full-screen artwork` |  |
@@ -1707,7 +1721,6 @@ you are actually typing into, which is easier than reading it here.
 | `Player appearance` |  |
 | `Player background` | What is drawn behind the player: the blurred artwork, or a flat tint |
 | `Player layout` |  |
-| `Popup presets keep their reference blur. Artwork colors affect only the full player, never the mini player or tabs.` | The line under “Floating popup glass”, explaining it |
 | `Prefer local lyrics` | A value of `Lyrics source`: use the ones that came with the file first |
 | `Prefer online search` | A value of `Lyrics source`: look them up on the internet first |
 | `Previous and next` | One of the values of “Buttons next to play” |
@@ -1738,7 +1751,6 @@ you are actually typing into, which is easier than reading it here.
 | `Show system volume` |  |
 | `Skip buttons` | The seek forward / back buttons setting |
 | `Slightly blur synchronized lyrics other than the current line to emphasize what is playing.` | Help text under that switch. Only the current synchronized lyric line stays sharp |
-| `Sources, fonts, blur and lyric backgrounds.` |  |
 | `Spread across the width` | One of the values of “Arrangement” |
 | `Swap favorite and menu` | Exchange the places of those two buttons in the player, for whichever hand you hold the phone in |
 | `Text only` | One of the values of “Quality badge style” |
@@ -1802,7 +1814,6 @@ you are actually typing into, which is easier than reading it here.
 | `Couldn't complete the action. Check your connection and try again.` |  |
 | `Download manager` |  |
 | `Downloaded` | Badge on something whose files are on the phone |
-| `Downloaded songs stay on your phone after restarting the app. Add unfinished downloads again.` |  |
 | `Downloading` | Section header over the download settings. A heading, not something happening right now |
 | `Downloads added from songs, albums, playlists and artists appear here. These are audio files kept for offline playback.` |  |
 | `Downloads continue with the screen locked or while you use other apps. Track or pause them from the download notification.` |  |
@@ -1818,6 +1829,7 @@ you are actually typing into, which is easier than reading it here.
 | `Start all` |  |
 | `Stops unfinished downloads. Downloaded songs are kept.` | The line under “Cancel all”, explaining it |
 | `Tap Start all to retry this song.` |  |
+| `Unfinished downloads resume after reopening the app. Paused downloads stay paused.` |  |
 | `Unknown title` | Fallback when the file and the server have no title |
 | `Updating download queue…` |  |
 | `Waiting` |  |
@@ -2766,8 +2778,8 @@ you are actually typing into, which is easier than reading it here.
 | --- | --- |
 | `Always previous track` | A value of `Previous button`: never restarts, always goes back a song |
 | `AMLL reference` | One of the values of “Player layout” |
-| `AMLL uses a shared cover transition, full-page lyrics and an artwork mesh background. Your previous player remains available.` | The line under “Lyrics”, explaining it |
 | `Animated cover background` | A setting: an animated cover (GIF, animated WebP) is shown full screen behind the player instead of inside the square |
+| `Applies only to the Resonus layout.` |  |
 | `Artwork palette in full player` |  |
 | `Bottom row` |  |
 | `Buttons` | Which player buttons to show |
@@ -2776,7 +2788,6 @@ you are actually typing into, which is easier than reading it here.
 | `Customize player` |  |
 | `Customize player menu` |  |
 | `Elements` | Which player elements to show |
-| `Fill the player with cover art and shade the controls for readability.` |  |
 | `Fit cover art` | Show the whole cover even if it is not square, instead of cropping it to fill |
 | `Floating popup glass` |  |
 | `Full-screen artwork` |  |
@@ -2798,8 +2809,6 @@ you are actually typing into, which is easier than reading it here.
 | `Player appearance` |  |
 | `Player background` | What is drawn behind the player: the blurred artwork, or a flat tint |
 | `Player layout` |  |
-| `Popup presets keep their reference blur. Artwork colors affect only the full player, never the mini player or tabs.` | The line under “Floating popup glass”, explaining it |
-| `Preview changes to the player, lyrics and queue.` |  |
 | `Previous and next` | One of the values of “Buttons next to play” |
 | `Previous appearance` | One of the values of “Floating popup glass” |
 | `Previous button` | What the previous button does when a song is already playing. Its values are the two lines below it |
@@ -2819,7 +2828,6 @@ you are actually typing into, which is easier than reading it here.
 | `Show rating` |  |
 | `Show system volume` |  |
 | `Skip buttons` | The seek forward / back buttons setting |
-| `Sources, fonts, blur and lyric backgrounds.` |  |
 | `Swap favorite and menu` | Exchange the places of those two buttons in the player, for whichever hand you hold the phone in |
 | `Text only` | One of the values of “Quality badge style” |
 | `Untinted glass` | One of the values of “Floating popup glass” |
@@ -2871,7 +2879,7 @@ you are actually typing into, which is easier than reading it here.
 
 | String | What it is |
 | --- | --- |
-| `{n} missing tracks` | The line under “Restore selected matches in place”, explaining it |
+| `{n} missing tracks` |  |
 | `An interrupted recovery is saved. Resume checks the current playlist before inserting anything again.` |  |
 | `Choose matches, then apply. Current playlist tracks keep their order.` |  |
 | `Discard recovery intent and review again` |  |
@@ -3011,7 +3019,6 @@ you are actually typing into, which is easier than reading it here.
 | `Search Chinese, English, or common pinyin such as boli, geci and yinzhi.` |  |
 | `Search settings` |  |
 | `Search settings, English or pinyin` |  |
-| `Settings` | The app's settings, and the button that opens them |
 | `Tint opacity` |  |
 
 ## Settings › Shuffle
@@ -3167,14 +3174,15 @@ you are actually typing into, which is easier than reading it here.
 | `Appearance` |  |
 | `Background` | Section header over what is drawn behind the player. Its two values are `Plain` and `Blurred cover` |
 | `Choose a color` | Theme accent source: select and keep a manual palette/custom color instead of following the currently playing artwork. |
-| `Colors buttons and selected items from the current cover. Your manual colors are kept as a fallback.` |  |
 | `Create custom color` |  |
 | `Current theme color` | Preview of the effective artwork accent after light/dark readability correction. |
 | `Custom color` |  |
 | `Dark` | The appearance the app has always had, and what it uses unless the other is chosen. |
 | `Dark from` |  |
 | `Edit custom color` |  |
+| `Fallback theme color` |  |
 | `Follow album artwork` | Use the currently playing song's album artwork for app button/selection accent colors. This does not follow the album page being browsed or tint glass backgrounds. |
+| `Follows the current album cover. Covers without a clear color use your saved color.` |  |
 | `Hex code` |  |
 | `Light` | The light appearance, in Settings › Theme |
 | `Light from` |  |
@@ -3184,6 +3192,7 @@ you are actually typing into, which is easier than reading it here.
 | `Scheduled` | One of the values of “Mode” |
 | `System` | Two places: a theme setting (use whichever appearance the phone itself is set to, light or dark), and `System::section`, the heading in Settings › Quality & playback over Keep screen on and the battery warning. Add `System::section` to your file if one word cannot do both |
 | `Theme` | The screen where the appearance and the accent colour are chosen, and the name of the row that opens it |
+| `Used for switches, sliders and selected items.` | The line under “Accent color”, explaining it |
 
 ## Settings › Whats new
 
@@ -3327,14 +3336,11 @@ you are actually typing into, which is easier than reading it here.
 | `Artists` | A heading over a list of them, never a count |
 | `Artwork` |  |
 | `Ascending` | Sort option: the order of a list |
-| `Audio quality, equalizer and playback behavior` |  |
 | `Audio, artwork, catalog and automatic cleanup` |  |
 | `Audiobooks` | Shelf heading: a book read aloud by one narrator, no music |
 | `Audiobooks & chapters` |  |
 | `Back` | Screen reader label for the back arrow. A direction, not a verb |
-| `Back up your personal data, move music and recover changes in one place.` |  |
 | `Backup & transfer` |  |
-| `Backups, imports, transfers and recovery` |  |
 | `Batch scrape metadata` |  |
 | `Blurred cover` | A value of `Background`: the album art, blurred, behind the player |
 | `Cancel` | The button that closes a dialog without doing anything, and the one beside a search box |
@@ -3343,7 +3349,7 @@ you are actually typing into, which is easier than reading it here.
 | `Casual` | The informal handwritten-style system typeface option in Settings › Font |
 | `Check this recording` |  |
 | `Choose a match or skip` |  |
-| `Choose a song first to use lyrics tools.` |  |
+| `Choose a song first to use lyrics tools.` | The line under “Lyric poster”, explaining it |
 | `Clear` | Read out by the screen reader for the small x that empties a search box. A verb |
 | `Clear all` | Throw away the whole list: the history, the queue, or what you searched for |
 | `Close` | Read out by the screen reader for a button that closes what is open. A verb |
@@ -3389,7 +3395,6 @@ you are actually typing into, which is easier than reading it here.
 | `Download & offline rules` |  |
 | `Download episode` |  |
 | `Download new episodes` |  |
-| `Download queues, offline files and cache` |  |
 | `Download removed` | Toast: the file was deleted, the song stays in the library |
 | `Download stopped` | Toast: the download was stopped part way |
 | `Downloaded audio will be removed. Your shows, favorites and listening progress are kept.` |  |
@@ -3420,12 +3425,10 @@ you are actually typing into, which is easier than reading it here.
 | `Interface & library` |  |
 | `Invalid API key` |  |
 | `Invalid server address` |  |
-| `Keep spoken audio, saved positions and listening sessions together.` |  |
 | `Library` | The settings section, and a folder in the car |
 | `Library & metadata` |  |
 | `Library changed. Reopen this page.` |  |
 | `Library sources & search` |  |
-| `Library sources, organization and local metadata` |  |
 | `List` | An option in that menu: one row per item, instead of cards |
 | `Listening` |  |
 | `Listening scenes` |  |
@@ -3438,8 +3441,8 @@ you are actually typing into, which is easier than reading it here.
 | `Lyric sources` |  |
 | `Lyrics` | The words of the song. Also a line of the storage bar, where it is their size on the phone |
 | `Lyrics tools` |  |
+| `Maintenance` |  |
 | `Manage playlists` |  |
-| `Manage where music comes from, organize your collection and enrich its information.` |  |
 | `Mark all as played` |  |
 | `Mark as played` |  |
 | `Mark as unplayed` |  |
@@ -3487,7 +3490,6 @@ you are actually typing into, which is easier than reading it here.
 | `Play the next episode when this one ends.` |  |
 | `Playback speed` |  |
 | `Played` |  |
-| `Player controls, mini player and lyric display` |  |
 | `Playing next` | The toast that says `Play next` worked. Not the same string, and not a heading |
 | `Playlist changed. Reopen it and try again.` |  |
 | `Playlist name` | The name field when making or renaming a playlist |
@@ -3496,10 +3498,10 @@ you are actually typing into, which is easier than reading it here.
 | `Podcast settings` |  |
 | `Podcasts` | One of the values of “Media type” |
 | `Podcasts & long audio` |  |
-| `Podcasts, audiobooks, bookmarks and chapters` |  |
 | `Previous` | Player control: the previous track (accessibility label) |
 | `Quality, concurrency, Wi-Fi and offline behavior` |  |
 | `Queue` | The list of songs waiting to play. Not a playlist |
+| `Quick access` |  |
 | `Radio` | Internet radio stations. Most languages keep the word |
 | `Rate {n} stars` | Read out by the screen reader for each star. `{n}` is which star it is |
 | `Read-only playlist` |  |
@@ -3527,7 +3529,6 @@ you are actually typing into, which is easier than reading it here.
 | `Search` | The search tab, and the action of searching |
 | `Search playlists` |  |
 | `Search this library` |  |
-| `See active tasks, choose download rules and manage space on this device.` |  |
 | `Select all` | Tick every song in the list at once |
 | `Serif` | A typeface with small strokes at the ends of letters, in Settings › Font |
 | `Server default` | Codec option meaning "let the server decide" what to transcode to |
@@ -3553,7 +3554,6 @@ you are actually typing into, which is easier than reading it here.
 | `Start timer` |  |
 | `Stop` | Stop a download that is running. Not stop playback |
 | `Stop download?` | Dialog title: stop a download that is running |
-| `Storage & maintenance` |  |
 | `Storage cleanup` |  |
 | `Subsonic error` |  |
 | `The active profile changed.` |  |
@@ -3561,8 +3561,8 @@ you are actually typing into, which is easier than reading it here.
 | `The latest 3 of each new batch, over Wi-Fi only.` |  |
 | `The server did not return a link` |  |
 | `The server password changed. Save the new password on this device to finish.` |  |
-| `Theme, glass, text and page layouts` |  |
 | `This account signs in with an API key.` |  |
+| `This device` |  |
 | `This playlist cannot be edited.` |  |
 | `This server did not return an account for the API key` |  |
 | `This song can't be cast` | Toast: the speaker or TV will not take this file |
@@ -3574,7 +3574,6 @@ you are actually typing into, which is easier than reading it here.
 | `Unknown artist` | Fallback when the file and the server have no artist |
 | `Unsubscribe` |  |
 | `Untitled` |  |
-| `Version, updates, help and troubleshooting` |  |
 | `View` | Title of the menu that chooses how a collection is drawn, and the label of the button that opens it. A noun: what you are looking at, not the verb |
 | `View cover` | The same as `View image`, for album and playlist artwork |
 | `When the episode ends` |  |

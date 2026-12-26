@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, Text, TextInput, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { getSong, setRating, star, type Song } from '@/api/data';
-import { SettingsPage, SettingRow, settingsStyles } from '@/components/SettingsUI';
+import { SettingRow, SettingsGroup, SettingsListItem, SettingsPage, settingsStyles } from '@/components/SettingsUI';
 import { SheetModal } from '@/components/SheetModal';
 import { useLiquidDockScrollHandler } from '@/hooks/useLiquidDock';
 import { useScreenBottomPadding } from '@/hooks/useScreenBottomPadding';
@@ -13,7 +13,7 @@ import { matchBackupTracks, type BackupMatch } from '@/lib/personalBackupModels'
 import { personalOwner, wholeLibraryReadError } from '@/store/playlistRecovery';
 import { deletePendingSongMark, exportPendingSongMarks, usePendingSongMarks, type PendingSongMark } from '@/store/pendingSongMarks';
 import { queryClient } from '@/lib/query';
-import { colors, themed, useTheme } from '@/theme';
+import { colors, spacing, themed, useTheme } from '@/theme';
 const Rows = Animated.createAnimatedComponent(FlatList<PendingSongMark>);
 export default function PendingMarksScreen() {
   useTheme(); const t = useT(), dock = useLiquidDockScrollHandler(), bottom = useScreenBottomPadding();
@@ -67,28 +67,44 @@ export default function PendingMarksScreen() {
   }
   const selectedChoice = choice ? rows.find((row) => row.key === choice) : undefined;
   return <SettingsPage title={t('Pending favourites and ratings')}><Rows data={owner.current() ? rows : []} keyExtractor={(row) => row.key} onScroll={dock} scrollEventThrottle={16} initialNumToRender={10} windowSize={5}
-    contentContainerStyle={[settingsStyles.content, { paddingBottom: bottom }]} keyboardShouldPersistTaps="handled"
-    ListHeaderComponent={<>
+    contentContainerStyle={[settingsStyles.content, { gap: 0, paddingBottom: bottom }]} keyboardShouldPersistTaps="handled"
+    ListHeaderComponent={<View style={styles.header}>
       <Text style={styles.note}>{t('Unmatched favourites and ratings are kept here even when the song is not in a playlist. Scan a complete library, review the version and confirm before applying. Audio files are never imported.')}</Text>
-      <SettingRow label={t('Find matching songs')} onPress={busy || !owner.current() ? undefined : () => void run(scan)} />
-      {matched.length ? <SettingRow label={t('Apply selected marks')} right={String(matched.length)} onPress={busy || !owner.current() ? undefined : () => void run(apply)} /> : null}
+      <SettingsGroup>
+        <SettingRow label={t('Find matching songs')} onPress={busy || !owner.current() ? undefined : () => void run(scan)} />
+        {matched.length ? <SettingRow label={t('Apply selected marks')} right={String(matched.length)} onPress={busy || !owner.current() ? undefined : () => void run(apply)} /> : null}
+      </SettingsGroup>
       {busy ? <ActivityIndicator color={colors.accent} /> : null}
       {status ? <Text style={styles.note}>{status}</Text> : null}{error ? <Text style={styles.error}>{error}</Text> : null}
       {!owner.current() ? <Text style={styles.error}>{t('Library changed. Reopen this page.')}</Text> : null}
-    </>}
+    </View>}
     ListEmptyComponent={!busy ? <Text style={styles.note}>{t('No pending marks')}</Text> : null}
-    renderItem={({ item }) => <Pressable disabled={busy || !catalog.length} style={styles.row} onPress={() => { setChoice(item.key); setQuery(''); setCandidates([]); picker.current(); }}>
-      <Text style={styles.title}>{item.track.title}</Text><Text style={styles.note}>{item.track.artist} · {item.track.album}</Text>
-      <Text style={styles.note}>{[item.marks.favorite ? t('Favorites') : '', item.marks.rating ? `${t('Rating')}: ${item.marks.rating}` : ''].filter(Boolean).join(' · ')}</Text>
-      <Text style={styles.note}>{matches[item.key]?.selected ? `${matches[item.key].selected!.title} · ${matches[item.key].selected!.artist ?? ''}` : t('Choose a match or skip')}</Text>
-    </Pressable>} />
+    renderItem={({ item, index }) => <SettingsListItem first={index === 0} last={index === rows.length - 1}>
+      <Pressable accessibilityRole="button" disabled={busy || !catalog.length}
+        style={({ pressed }) => [settingsStyles.row, settingsStyles.groupedRow, pressed && settingsStyles.pressedRow]}
+        onPress={() => { setChoice(item.key); setQuery(''); setCandidates([]); picker.current(); }}>
+        <View style={settingsStyles.rowLabelBox}>
+          <Text style={settingsStyles.rowLabel}>{item.track.title}</Text>
+          <Text style={settingsStyles.rowDescription}>{item.track.artist} · {item.track.album}</Text>
+          <Text style={settingsStyles.rowDescription}>{[item.marks.favorite ? t('Favorites') : '', item.marks.rating ? `${t('Rating')}: ${item.marks.rating}` : ''].filter(Boolean).join(' · ')}</Text>
+          <Text style={settingsStyles.rowDescription}>{matches[item.key]?.selected ? `${matches[item.key].selected!.title} · ${matches[item.key].selected!.artist ?? ''}` : t('Choose a match or skip')}</Text>
+        </View>
+      </Pressable>
+    </SettingsListItem>} />
     <SheetModal openRef={picker}>{(close) => <View><Text style={styles.title}>{selectedChoice?.track.title}</Text>
-      <TextInput value={query} onChangeText={setQuery} placeholder={t('Search this library')} placeholderTextColor={colors.textMuted} style={styles.input} />
+      <TextInput value={query} onChangeText={setQuery} placeholder={t('Search this library')} placeholderTextColor={colors.textMuted} style={[settingsStyles.textInput, styles.input]} />
       <SettingRow label={t('Keep pending')} onPress={() => { if (choice && current()) setMatches((before) => ({ ...before, [choice]: { ...before[choice], selected: undefined } })); close(); }} />
       <Text style={styles.note}>{t('Showing up to 50 candidates. Refine the search if needed.')}</Text>
-      {(query.trim() ? candidates : choice ? matches[choice]?.candidates ?? [] : []).map((song) => <SettingRow key={song.id} label={song.title} description={`${song.artist ?? ''} · ${song.album ?? ''} · ${Math.round(song.duration ?? 0)}s`} onPress={() => { if (choice && current()) setMatches((before) => ({ ...before, [choice]: { ...before[choice], selected: song } })); close(); }} />)}
+      <SettingsGroup>
+        {(query.trim() ? candidates : choice ? matches[choice]?.candidates ?? [] : []).map((song) => <SettingRow key={song.id} label={song.title} description={`${song.artist ?? ''} · ${song.album ?? ''} · ${Math.round(song.duration ?? 0)}s`} onPress={() => { if (choice && current()) setMatches((before) => ({ ...before, [choice]: { ...before[choice], selected: song } })); close(); }} />)}
+      </SettingsGroup>
     </View>}</SheetModal>
   </SettingsPage>;
 }
-const styles = themed((c) => ({ note: { color: c.textSecondary, fontSize: 13, lineHeight: 20, paddingVertical: 6 }, error: { color: c.danger, paddingVertical: 10 },
-  row: { paddingVertical: 12, borderBottomWidth: .5, borderBottomColor: c.border }, title: { color: c.text, fontSize: 16, fontWeight: '600' }, input: { color: c.text, minHeight: 48, paddingHorizontal: 12, backgroundColor: c.surfaceHighlight, borderRadius: 14 } }));
+const styles = themed((c) => ({
+  header: { gap: spacing.sm, paddingBottom: spacing.sm },
+  note: { color: c.textSecondary, fontSize: 13, lineHeight: 20, paddingVertical: 6 },
+  error: { color: c.danger, paddingVertical: 10 },
+  title: { color: c.text, fontSize: 16, fontWeight: '600' },
+  input: { minHeight: 48 },
+}));

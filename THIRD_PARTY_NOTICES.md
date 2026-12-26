@@ -77,6 +77,16 @@ use. These MIT portions do not replace the separate licenses for Resonus,
 glass, AMLL controls or other existing components. Scope and validation:
 [preview.14 release notes](./docs/RELEASE-0.8.5.2-preview.14.md).
 
+## Automatic theme color from album artwork
+
+The artwork theme in `src/lib/artworkAccentPalette.ts` and its contrast
+adjustment in `src/theme/index.ts` adapt the hue-selection and readability
+policies from the MIT-licensed Primuse revision
+[`1287334d22c00bbf864f35928ed67f1afd427de8`](https://github.com/chenqi92/primuse/tree/1287334d22c00bbf864f35928ed67f1afd427de8).
+Copyright (c) 2026 Welape. The [Primuse MIT notice](./licenses/PRIMUSE-MIT.txt)
+covers this reference. This adaptation uses TypeScript and RenaSongs' own
+artwork cache, theme settings and playback state.
+
 ## Primuse lyric motion and depth effect
 
 The word-level lyric sweep and bounce in `src/components/KaraokeWords.tsx`,

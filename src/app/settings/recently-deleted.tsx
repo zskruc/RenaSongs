@@ -3,7 +3,7 @@ import { ActivityIndicator, FlatList, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { Dialog } from '@/components/Dialog';
 import { GlassPressable } from '@/components/glass';
-import { SettingsGroup, SettingsPage, settingsStyles } from '@/components/SettingsUI';
+import { SettingsListItem, SettingsPage, settingsStyles } from '@/components/SettingsUI';
 import { useLiquidDockScrollHandler } from '@/hooks/useLiquidDock';
 import { useScreenBottomPadding } from '@/hooks/useScreenBottomPadding';
 import { useT } from '@/i18n';
@@ -53,7 +53,7 @@ function RecentlyDeletedBody() {
         {error ? <GlassPressable style={styles.button} onPress={() => { void load(); }}><Text style={styles.action}>{t('Could not load recently deleted. Tap to retry.')}</Text></GlassPressable> : null}
       </>}
       ListEmptyComponent={!loading && !error ? <Text style={styles.muted}>{t('No recently deleted items')}</Text> : null}
-      renderItem={({ item }) => <SettingsGroup>
+      renderItem={({ item, index }) => <SettingsListItem first={index === 0} last={index === rows.length - 1}>
         <View style={styles.row}>
           <Text style={styles.title}>{item.title}</Text>
           <Text style={styles.muted}>{t(item.kind === 'playlist' ? 'Playlist' : item.kind === 'smart-playlist' ? 'Smart playlist' : 'Scraper configuration')} · {new Date(item.deletedAt).toLocaleString()}</Text>
@@ -63,13 +63,13 @@ function RecentlyDeletedBody() {
             <GlassPressable style={styles.button} disabled={busy} onPress={() => setConfirmation({ id: item.id })}><Text style={styles.danger}>{t('Delete permanently')}</Text></GlassPressable>
           </View>
         </View>
-      </SettingsGroup>} />
+      </SettingsListItem>} />
     <Dialog visible={!!confirmation} title={t(confirmation?.restore ? 'Restore as a new item?' : 'Permanently delete?')} message={t(confirmation?.restore ? 'The existing library is not overwritten. A server playlist will be recreated with a new ID.' : 'This removes the recovery copy only and cannot be undone. Audio files and server music are not changed.')}
       destructive={!confirmation?.restore} confirmLabel={t(confirmation?.restore ? 'Restore' : 'Delete permanently')} onCancel={() => setConfirmation(undefined)} onConfirm={() => { void confirm(); }} />
   </SettingsPage>;
 }
 const styles = themed((theme) => ({
-  row: { padding: spacing.md, gap: spacing.xs }, title: { color: theme.text, fontSize: fontSize.md, fontWeight: '600' },
+  row: { paddingVertical: spacing.md, paddingHorizontal: spacing.lg, gap: spacing.xs }, title: { color: theme.text, fontSize: fontSize.md, fontWeight: '600' },
   muted: { color: theme.textSecondary, fontSize: fontSize.sm }, actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   button: { backgroundColor: theme.surface, borderRadius: radius.pill, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, minHeight: 44, justifyContent: 'center', marginVertical: spacing.sm },
   action: { color: theme.accent, fontWeight: '600' }, danger: { color: theme.danger },

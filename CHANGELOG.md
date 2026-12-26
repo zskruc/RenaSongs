@@ -13,6 +13,27 @@ preserved upstream history.
 Releases before 0.2.1 are only listed on the
 [GitHub releases page](https://github.com/juananzzz/resonus/releases).
 
+## [0.8.14.1-preview.4] - 2026-12-27
+
+Android 测试版 / Android preview · versionCode `224` · ARM64
+
+### Changed
+
+- 设置页统一为轻分组。设置首页支持页内搜索，播放器与歌词精简重复说明，开关和滑条统一跟随主题色。
+- Use compact grouped settings with inline search, clearer player and lyric settings, and one accent color for switches and sliders.
+- 自动主题色从正在播放的专辑封面选取主色，按深浅模式调整对比度。黑白或无封面时使用保存的备用色。
+- Choose the automatic accent from the currently playing album cover and adapt it for light and dark themes. Monochrome or missing artwork uses the saved fallback.
+
+### Fixed
+
+- 合入已评审的 Resonus 0.8.12 和 0.8.14 修复，改善重启后的下载任务恢复、长队列拖动落点保存，以及离线歌单改动重连后同步。
+- Integrate reviewed fixes from Resonus 0.8.12 and 0.8.14 for download recovery after restart, queue drop positions, and syncing offline playlist edits after reconnecting.
+
+### Validation
+
+- 三星覆盖安装并实测本版。红色封面切到蓝色封面时，新歌名首次出现在录屏画面时主题色已更新。切到黑白封面后，主题色回到备用色。2,363 项应用回归测试通过。
+- Installed and tested this build on Samsung. The first captured frame with the new track title already showed the blue accent after switching from red artwork. Monochrome artwork restored the fallback color. All 2,363 app regression tests passed.
+
 ## [0.8.11.1-preview.7] - 2026-12-22
 
 Android 测试版 / Android preview · versionCode `217` · ARM64

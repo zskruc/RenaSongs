@@ -1,0 +1,187 @@
+diff --git a/android/src/main/java/com/reactnativeimagecolors/ImageColorsModule.kt b/android/src/main/java/com/reactnativeimagecolors/ImageColorsModule.kt
+index 302ca1953ce63d9dfe4bed9b3762d3c1b1e525f2..58ae490c454a43fdec4f4bc4d09a2beb895ccd69 100644
+--- a/android/src/main/java/com/reactnativeimagecolors/ImageColorsModule.kt
++++ b/android/src/main/java/com/reactnativeimagecolors/ImageColorsModule.kt
+@@ -4,6 +4,8 @@ import android.graphics.Bitmap
+ import android.graphics.BitmapFactory
+ import android.graphics.Canvas
+ import android.graphics.Color
++import android.graphics.Paint
++import android.graphics.Rect
+ import android.net.Uri
+ import android.util.Base64
+ import android.util.Log
+@@ -33,11 +35,38 @@ class Config : Record {
+ 
+   @Field
+   val pixelSpacing: Int = 5
++
++  @Field
++  val accentSample: Boolean = false
+ }
+ 
+ class ImageColorsModule : Module() {
+   private val service = CoroutineScope(Dispatchers.IO)
+ 
++  private fun sampleAccentPixels(image: Bitmap): String {
++    val size = 40
++    val sample = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
++    val pixels = IntArray(size * size)
++    try {
++      Canvas(sample).drawBitmap(image, null, Rect(0, 0, size, size), Paint(Paint.FILTER_BITMAP_FLAG))
++      // getPixels returns straight-alpha colors in sRGB, even for a wide-gamut image.
++      sample.getPixels(pixels, 0, size, 0, 0, size, size)
++    } finally {
++      sample.recycle()
++    }
++
++    val rgba = ByteArray(pixels.size * 4)
++    for (index in pixels.indices) {
++      val pixel = pixels[index]
++      val offset = index * 4
++      rgba[offset] = Color.red(pixel).toByte()
++      rgba[offset + 1] = Color.green(pixel).toByte()
++      rgba[offset + 2] = Color.blue(pixel).toByte()
++      rgba[offset + 3] = Color.alpha(pixel).toByte()
++    }
++    return Base64.encodeToString(rgba, Base64.NO_WRAP)
++  }
++
+   /**
+    * pixelSpacing tells how many pixels to skip each pixel.
+    * If pixelSpacing > 1: the average color is an estimate, but higher values mean better performance.
+@@ -178,6 +207,9 @@ class ImageColorsModule : Module() {
+ 
+           result["average"] = getHex(calculateAverageColor(image, config.pixelSpacing))
+           result["platform"] = "android"
++          if (config.accentSample) {
++            result["accentPixels"] = sampleAccentPixels(image)
++          }
+ 
+           try {
+             val palette = paletteBuilder.generate()
+diff --git a/build/types.d.ts b/build/types.d.ts
+index f0e4f7f94118551019e4fc89f082b28cac2c1030..6a7a9a2750de895f5bb957d3f9abfb49e87624c2 100644
+--- a/build/types.d.ts
++++ b/build/types.d.ts
+@@ -51,6 +51,11 @@ export interface Config {
+      * @platform mobile
+      */
+     headers: Record<string, string>;
++    /**
++     * @description Android, iOS only - Include a 40 × 40 sRGB sample of the decoded image.
++     * @default false
++     */
++    accentSample?: boolean;
+     /**
+      * Enables in-memory caching of the result - skip downloading the same image next time.
+      */
+@@ -61,5 +66,8 @@ export interface Config {
+      */
+     key: string;
+ }
+-export type ImageColorsResult = AndroidImageColors | IOSImageColors | WebImageColors;
++export type ImageColorsResult = (AndroidImageColors | IOSImageColors | WebImageColors) & {
++    /** Base64-encoded row-major RGBA with 8-bit straight-alpha channels. */
++    accentPixels?: string;
++};
+ //# sourceMappingURL=types.d.ts.map
+diff --git a/ios/ImageColorsModule.swift b/ios/ImageColorsModule.swift
+index 0b54e31f73df36ab005aaf4d8fc4eec117272564..2b7efa504a71a14df57c42f2f0a4a3a0d11e94e9 100644
+--- a/ios/ImageColorsModule.swift
++++ b/ios/ImageColorsModule.swift
+@@ -76,13 +76,45 @@ public class ImageColorsModule: Module {
+ 
+         @Field
+         var quality: String = QUALITY.LOW
++
++        @Field
++        var accentSample: Bool = false
++    }
++
++    private func sampleAccentPixels(_ image: CGImage) -> String? {
++        let size = 40
++        guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
++        let bitmapInfo = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
++        var rgba = [UInt8](repeating: 0, count: size * size * 4)
++        let didDraw = rgba.withUnsafeMutableBytes { bytes in
++            guard let context = CGContext(
++                data: bytes.baseAddress, width: size, height: size, bitsPerComponent: 8,
++                bytesPerRow: size * 4, space: colorSpace, bitmapInfo: bitmapInfo
++            ) else { return false }
++            context.interpolationQuality = .medium
++            context.draw(image, in: CGRect(x: 0, y: 0, width: size, height: size))
++            return true
++        }
++        guard didDraw else { return nil }
++
++        // Core Graphics draws premultiplied RGBA. Match Android's straight-alpha byte layout.
++        for index in stride(from: 0, to: rgba.count, by: 4) {
++            let alpha = Int(rgba[index + 3])
++            guard alpha > 0 && alpha < 255 else { continue }
++            for channel in index..<(index + 3) {
++                rgba[channel] = UInt8(min(255, (Int(rgba[channel]) * 255 + alpha / 2) / alpha))
++            }
++        }
++        return Data(rgba).base64EncodedString()
+     }
+ 
+-    private func resolveColors(image: UIImage, quality qualityOption: String, fallback fallbackColor: String, promise: Promise) {
+-        let quality = getQuality(qualityOption: qualityOption)
++    private func resolveColors(image: UIImage, config: Config, fallback fallbackColor: String, promise: Promise) {
++        let quality = getQuality(qualityOption: config.quality)
++        let accentPixels = config.accentSample ? image.cgImage.flatMap(sampleAccentPixels) : nil
+ 
+         image.getColors(quality: quality) { colors in
+             var resultDict: Dictionary<String, String> = ["platform": "ios"]
++            resultDict["accentPixels"] = accentPixels
+ 
+             if let background = colors?.background {
+                 resultDict["background"] = self.toHexString(color: background)
+@@ -139,7 +171,7 @@ public class ImageColorsModule: Module {
+                     promise.reject(NSError(domain: ImageColorsModule.ERRORS.PARSE_ERR, code: -3))
+                     return
+                 }
+-                self.resolveColors(image: uiImage, quality: config.quality, fallback: fallbackColor, promise: promise)
++                self.resolveColors(image: uiImage, config: config, fallback: fallbackColor, promise: promise)
+                 return
+             }
+ 
+@@ -167,7 +199,7 @@ public class ImageColorsModule: Module {
+                     return
+                 }
+ 
+-                self.resolveColors(image: uiImage, quality: config.quality, fallback: fallbackColor, promise: promise)
++                self.resolveColors(image: uiImage, config: config, fallback: fallbackColor, promise: promise)
+             }.resume()
+         }
+     }
+diff --git a/src/types.ts b/src/types.ts
+index 2a4c10e8715fb1193f9727c5ed85880065f288c0..d9ba51c20d3c8b1954f0a1fcec5dc8e944ad1539 100644
+--- a/src/types.ts
++++ b/src/types.ts
+@@ -54,6 +54,11 @@ export interface Config {
+    * @platform mobile
+    */
+   headers: Record<string, string>
++  /**
++   * @description Android, iOS only - Include a 40 × 40 sRGB sample of the decoded image.
++   * @default false
++   */
++  accentSample?: boolean
+   /**
+    * Enables in-memory caching of the result - skip downloading the same image next time.
+    */
+@@ -65,7 +70,11 @@ export interface Config {
+   key: string
+ }
+ 
+-export type ImageColorsResult =
++export type ImageColorsResult = (
+   | AndroidImageColors
+   | IOSImageColors
+   | WebImageColors
++) & {
++  /** Base64-encoded row-major RGBA with 8-bit straight-alpha channels. */
++  accentPixels?: string
++}

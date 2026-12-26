@@ -4,19 +4,17 @@ export function normalizeAccentSource(value: unknown): AccentSource {
   return value === 'artwork' ? 'artwork' : 'manual';
 }
 
-type Appearance = 'light' | 'dark';
 interface AccentRequest {
   /** Includes profile and song ownership; URLs alone are not an account boundary. */
   identity: string;
   uri?: string;
-  mode: Appearance;
   enabled: boolean;
 }
 
 /** No timer: a warmed cover applies in the same update that selects the track. */
 export function createAppAccentFollower(deps: {
-  cached: (uri: string, mode: Appearance) => string | undefined;
-  read: (uri: string, mode: Appearance) => Promise<string | null>;
+  cached: (uri: string) => string | null | undefined;
+  read: (uri: string) => Promise<string | null>;
   publish: (color: string | null) => void;
 }) {
   let generation = 0;
@@ -34,14 +32,14 @@ export function createAppAccentFollower(deps: {
       if (!request.enabled || !request.uri) {
         suspend(); publish(null); return;
       }
-      const key = JSON.stringify([request.identity, request.uri, request.mode]);
+      const key = JSON.stringify([request.identity, request.uri]);
       if (signature === key) return;
       signature = key;
       const token = ++generation;
-      const cached = deps.cached(request.uri, request.mode);
-      if (cached) { publish(cached); return; }
+      const cached = deps.cached(request.uri);
+      if (cached !== undefined) { publish(cached); return; }
       // Keep the current applied color while the next cover's shared read is pending.
-      void deps.read(request.uri, request.mode).then((color) => {
+      void deps.read(request.uri).then((color) => {
         if (generation !== token) return;
         publish(color);
         if (!color) signature = ''; // Failed artwork remains retryable on a later update.

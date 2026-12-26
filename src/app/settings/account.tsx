@@ -180,8 +180,8 @@ function AccountInput({ label, value, onChange, editable, secure, email }: {
   const t = useT();
   return <View style={styles.field}>
     <Text style={settingsStyles.rowLabel}>{label}</Text>
-    <View style={styles.inputRow}>
-      <GlassTextInput accessibilityLabel={label} style={[settingsStyles.textInput, styles.input]} value={value}
+    <View style={[settingsStyles.groupedInputBox, styles.inputRow]}>
+      <GlassTextInput accessibilityLabel={label} style={[settingsStyles.groupedTextInput, styles.input]} value={value}
         onChangeText={onChange} editable={editable} autoCorrect={false} autoCapitalize="none"
         secureTextEntry={secure && !shown} keyboardType={email ? 'email-address' : 'default'}
         maxLength={secure ? 256 : email ? 254 : 120} />
@@ -195,8 +195,8 @@ function AccountInput({ label, value, onChange, editable, secure, email }: {
 
 const styles = themed((palette) => ({
   field: { gap: spacing.sm, paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
-  inputRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  input: { flex: 1, marginTop: 0 },
-  reveal: { padding: spacing.sm },
+  inputRow: { flexDirection: 'row', alignItems: 'center' },
+  input: { flex: 1, minWidth: 0 },
+  reveal: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' },
   error: { color: palette.danger, padding: spacing.lg },
 }));

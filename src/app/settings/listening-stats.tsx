@@ -79,7 +79,7 @@ export default function ListeningStatsPage() {
         language={language} kind={model.kind} pending={model.initialLoading} refreshing={model.refreshing} error={model.error}
         controls={controls} rankingControls={rankingControls} onRefresh={model.refresh}
         podium={podium.length ? <ListeningPodium items={podium} sort={model.sort} language={language} onOpen={onOpen} /> : null} />
-      {model.report && (model.report.seconds > 0 || model.report.plays > 0) ? <View style={styles.rankingPanel}>
+      {model.report && (model.report.seconds > 0 || model.report.plays > 0) ? <View style={[settingsStyles.groupedPanel, styles.rankingPanel]}>
         {visible.map((item, index) => <ListeningRankRow key={item.key} item={item} position={index + podium.length + 1} language={language}
           sort={model.sort} peak={peak} current={item.kind === 'songs' && playing?.id === item.id} onOpen={onOpen} />)}
         {!ranks.length ? <Text style={styles.note}>{t('No items available for this ranking')}</Text> : null}
@@ -100,7 +100,11 @@ export default function ListeningStatsPage() {
         </SettingsGroup>
         <Text style={styles.note}>{model.startedAt ? t('Recording since {date}. Older listening time is not reconstructed.', { date: new Date(model.startedAt).toLocaleDateString(language) })
           : t('Reports start when music plays in this version. No past listening time is invented.')}</Text>
-        <Pressable accessibilityRole="button" accessibilityState={{ expanded: detailsOpen }} onPress={() => setDetailsOpen(!detailsOpen)} style={styles.notesToggle}><Text style={styles.notesTitle}>{t('How listening is counted')}</Text><Icon name={detailsOpen ? 'chevron-up' : 'chevron-down'} size={16} color={theme.textSecondary} /></Pressable>
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded: detailsOpen }} onPress={() => setDetailsOpen(!detailsOpen)}
+          style={({ pressed }) => [settingsStyles.groupedPanel, settingsStyles.row, settingsStyles.groupedRow, pressed && settingsStyles.pressedRow]}>
+          <Text style={[settingsStyles.rowLabel, styles.notesTitle]}>{t('How listening is counted')}</Text>
+          <Icon name={detailsOpen ? 'chevron-up' : 'chevron-down'} size={18} color={theme.textSecondary} />
+        </Pressable>
         {detailsOpen ? <>
         <Text style={styles.note}>{t('A session counts after 30 seconds, or half of a shorter song.')}</Text>
         <Text style={styles.note}>{t('Seeking does not add a session. Continuous repeats of the same song count as one session.')}</Text>
@@ -113,14 +117,13 @@ export default function ListeningStatsPage() {
 }
 const styles = themed((c) => ({
   content: { gap: 0 },
-  rankingPanel: { backgroundColor: c.surface, borderRadius: 18, overflow: 'hidden', marginTop: 10 },
+  rankingPanel: { marginTop: 10 },
   rankSubtitle: { color: c.textSecondary, fontSize: 14, lineHeight: 21 },
   rankNote: { color: c.textSecondary, fontSize: 12, lineHeight: 19, marginLeft: 4 },
   more: { minHeight: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, borderTopWidth: 0.5, borderTopColor: c.border },
   moreText: { color: c.accent, fontSize: 14, fontWeight: '600' },
   footer: { gap: 8, marginTop: 26 },
   note: { color: c.textSecondary, fontSize: 12, lineHeight: 20, paddingHorizontal: 4 },
-  notesToggle: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 4 },
-  notesTitle: { color: c.textSecondary, fontSize: 13, lineHeight: 20, fontWeight: '500' },
+  notesTitle: { flex: 1 },
   error: { color: c.danger, fontSize: 13, lineHeight: 20, paddingHorizontal: 4 },
 }));

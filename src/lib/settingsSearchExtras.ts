@@ -13,6 +13,7 @@ export const SETTINGS_SEARCH_ALIASES: { terms: string[]; aliases: string[] }[] =
   { terms: ['音质', 'quality', 'bitrate', 'codec'], aliases: ['音质', 'yinzhi', 'yz', '码率', '无损', 'wusun', 'flac', 'aac', 'opus'] },
   { terms: ['下载', 'download'], aliases: ['xiazai', 'xz', '缓存', 'huancun', 'hc', '离线', 'lixian', 'lx'] },
   { terms: ['主题', 'theme', 'appearance', 'accent'], aliases: ['zhuti', 'zt', 'waiguan', 'wg', '颜色', 'yanse', 'ys', '取色', 'quse'] },
+  { terms: ['accent color', '主题色'], aliases: ['强调色', '自动主题色', '封面取色', 'zhutise'] },
   { terms: ['深色', 'dark', 'light', 'schedule'], aliases: ['shense', 'qianse', '夜间', 'yejian', '白天', 'baitian', '深浅模式'] },
   { terms: ['字体', 'font'], aliases: ['ziti', 'zt', '字号', 'zihao', '粗细', 'cuxi'] },
   { terms: ['首页', 'home', 'greeting'], aliases: ['shouye', 'sy', 'wenhou', '问候', '标题', 'biaoti'] },

@@ -10,7 +10,7 @@
 import { DockScrollView } from '@/components/DockScrollView';
 import { Text } from 'react-native';
 
-import { SettingRow, SettingsPage, settingsStyles, SliderRow } from '@/components/SettingsUI';
+import { SettingRow, SettingsGroup, SettingsPage, settingsStyles, SliderRow } from '@/components/SettingsUI';
 import { useT } from '@/i18n';
 import { formatDuration } from '@/lib/format';
 import { SCROBBLE_SECONDS_MAX, useSettings } from '@/store/settings';
@@ -33,6 +33,7 @@ export default function ScrobblingSettings() {
         <Text style={settingsStyles.sectionDescription}>
           {t('How far into a song it counts as played. Whichever of the two comes first.')}
         </Text>
+        <SettingsGroup>
         <SliderRow
           label={t('Part of the song')}
           value={scrobblePercent}
@@ -53,6 +54,7 @@ export default function ScrobblingSettings() {
           fineTune={{ step: 1, doneLabel: t('Done') }}
           onChange={setScrobbleSeconds}
         />
+        </SettingsGroup>
         {/* Both off is a real choice, not a mistake to be corrected, so nothing
             is put back and the line only says what it does. It earns one
             because the play counts on the server stop too, which is further

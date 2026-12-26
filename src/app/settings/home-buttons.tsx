@@ -9,24 +9,20 @@
  */
 import { useLiquidDockScrollHandler } from '@/hooks/useLiquidDock';
 import { GlassSwitch } from '@/components/glass';
-import Icon from '@/components/Icon';
-import { Pressable, Text, View } from 'react-native';
-import ReorderableList, {
-  useReorderableDrag,
-  type ReorderableListReorderEvent,
-} from 'react-native-reorderable-list';
+import type Icon from '@/components/Icon';
+import { SettingsReorderItem, SettingsReorderRow } from '@/components/SettingsReorderItem';
+import { Text } from 'react-native';
+import ReorderableList, { type ReorderableListReorderEvent } from 'react-native-reorderable-list';
 
-import { SETTINGS_ROW_LAYOUT, ScreenHeader, SettingsSafeArea } from '@/components/SettingsUI';
+import { ScreenHeader, SettingsSafeArea } from '@/components/SettingsUI';
 import { useAccent } from '@/hooks/useAccent';
 import { useScreenBottomPadding } from '@/hooks/useScreenBottomPadding';
 import { centredPadding, useScreenSize } from '@/hooks/useScreenSize';
 import { useT } from '@/i18n';
-import { haptic } from '@/lib/haptics';
 import { useSettings, type HomeButton, type HomeButtonKey } from '@/store/settings';
 import {
   colors,
   fontSize,
-  radius,
   spacing,
   SCREEN_BOTTOM_PADDING,
   themed,
@@ -43,7 +39,6 @@ const BUTTONS: Record<HomeButtonKey, { label: string; icon: keyof typeof Icon.gl
 
 function ButtonRow({ button }: { button: HomeButton }) {
   const t = useT();
-  const drag = useReorderableDrag();
   const setHomeButton = useSettings((s) => s.setHomeButton);
   const accent = useAccent();
   const { label, icon } = BUTTONS[button.key];
@@ -51,20 +46,7 @@ function ButtonRow({ button }: { button: HomeButton }) {
   // is there at all is not.
   const fixed = button.key === 'settings';
   return (
-    <View style={styles.row}>
-      <Pressable
-        hitSlop={10}
-        onPressIn={() => {
-          haptic('medium');
-          drag();
-        }}
-        accessibilityRole="button"
-        accessibilityLabel={t('Reorder')}
-      >
-        <Icon name="reorder-two" size={24} color={colors.textSecondary} />
-      </Pressable>
-      <Icon name={icon} size={20} color={colors.textSecondary} />
-      <Text style={styles.label}>{t(label)}</Text>
+    <SettingsReorderRow label={t(label)} icon={icon}>
       {fixed ? (
         <Text style={styles.fixed}>{t('Always shown')}</Text>
       ) : (
@@ -76,7 +58,7 @@ function ButtonRow({ button }: { button: HomeButton }) {
           thumbColor={colors.knob}
         />
       )}
-    </View>
+    </SettingsReorderRow>
   );
 }
 
@@ -97,8 +79,13 @@ export default function HomeButtonsSettings() {
       <ReorderableList
         onScroll={dockScroll}
         data={homeButtons}
+        shouldUpdateActiveItem
         keyExtractor={(item) => item.key}
-        renderItem={({ item }) => <ButtonRow button={item} />}
+        renderItem={({ item, index }) => (
+          <SettingsReorderItem index={index} count={homeButtons.length}>
+            <ButtonRow button={item} />
+          </SettingsReorderItem>
+        )}
         onReorder={({ from, to }: ReorderableListReorderEvent) => {
           const next = homeButtons.slice();
           const [moved] = next.splice(from, 1);
@@ -125,17 +112,6 @@ const styles = themed((colors) => ({
     marginBottom: spacing.sm,
   },
   list: { paddingHorizontal: spacing.lg, paddingBottom: SCREEN_BOTTOM_PADDING },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    ...SETTINGS_ROW_LAYOUT,
-    paddingHorizontal: spacing.lg,
-    marginBottom: spacing.sm,
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-  },
-  label: { flex: 1, flexShrink: 1, color: colors.text, fontSize: fontSize.md, lineHeight: 22, fontWeight: '500' },
   // Where the switch would be, in the voice of something that is not a
   // control: it is an answer to "why can I not turn this one off".
   fixed: { color: colors.textSecondary, fontSize: fontSize.sm, lineHeight: 20, flexShrink: 1, textAlign: 'right' },

@@ -3,8 +3,9 @@ import { useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
 import { CACHED_COVER, COVER, songCoverUrl } from '@/api/data';
-import { cachedCoverTint, prefetchCoverTint, readSharedCoverTint } from '@/hooks/useDominantColor';
+import { cachedArtworkAccent, prefetchCoverTint, readArtworkAccent } from '@/hooks/useDominantColor';
 import { createAppAccentFollower } from '@/lib/appAccent';
+import { subscribeMetadataArtwork } from '@/lib/metadata/artworkRegistry';
 import { canWarmPlaybackArtwork, createPlaybackColorWarmup, playbackColorWarmupIndices } from '@/lib/playbackColorWarmup';
 import { profileScopeId, useAuthStore } from '@/store/auth';
 import { useDownloads } from '@/store/downloads';
@@ -19,7 +20,7 @@ export function PlaybackColorWarmup() {
   // Effect cleanup pauses rather than destroys it, supporting React effect replay.
   const [worker] = useState(() => createPlaybackColorWarmup((item) => prefetchCoverTint(item.uri, item.mode)));
   const [accent] = useState(() => createAppAccentFollower({
-    cached: cachedCoverTint, read: readSharedCoverTint, publish: applyArtworkAccent,
+    cached: cachedArtworkAccent, read: readArtworkAccent, publish: applyArtworkAccent,
   }));
   const replan = useRef<() => void>(() => {});
 
@@ -42,8 +43,8 @@ export function PlaybackColorWarmup() {
       const song = state.queue[state.index];
       const currentUri = song ? songCoverUrl(song, COVER.thumb) : undefined;
       accent.update({
-        identity: JSON.stringify([scope, song?.id]), mode: themeMode(),
-        uri: canWarmPlaybackArtwork(currentUri, auth.offline, CACHED_COVER) ? currentUri : undefined,
+        identity: JSON.stringify([scope, song?.id]),
+        uri: auth.offline && currentUri && /^https?:\/\//i.test(currentUri) ? CACHED_COVER + currentUri : currentUri,
         enabled: preferences.hydrated && preferences.accentSource === 'artwork',
       });
       const indices = playbackColorWarmupIndices(state.queue, state.index, state.repeat,
@@ -74,6 +75,7 @@ export function PlaybackColorWarmup() {
     });
     const downloads = useDownloads.subscribe((state, previous) => { if (state.files !== previous.files) update(); });
     const cache = useSongCache.subscribe((state, previous) => { if (state.entries !== previous.entries) update(); });
+    const artwork = subscribeMetadataArtwork(update);
     const settings = useSettings.subscribe((state, previous) => {
       if (state.accentSource !== previous.accentSource || state.hydrated !== previous.hydrated) update();
     });
@@ -81,7 +83,7 @@ export function PlaybackColorWarmup() {
     update();
     return () => {
       replan.current = () => {};
-      player(); auth(); downloads(); cache(); settings(); appState.remove();
+      player(); auth(); downloads(); cache(); artwork(); settings(); appState.remove();
       worker.update([], false);
       accent.clear();
     };

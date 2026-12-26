@@ -14,6 +14,8 @@
 import { useEffect, useState } from 'react';
 
 import { CACHED_COVER, COVER } from '@/api/data';
+import { cachedCoverPath } from '@/components/Cover';
+import { artworkAccentFromSample } from '@/lib/artworkAccentPalette';
 import { artworkColorCache } from '@/lib/artworkColorCache';
 import { BoundedCache } from '@/lib/boundedCache';
 import { coverBrightness } from '@/lib/coverContrast';
@@ -173,38 +175,69 @@ function paletteUri(uri: string): string {
   return uri.replace(/([?&](?:size|fillWidth|fillHeight)=)\d+/g, `$1${PALETTE_SIZE}`);
 }
 
-/** A failed read must stay retryable instead of caching a plain tint. */
-async function readCoverColor(src: string, mode: ThemeMode, vivid: boolean): Promise<string | null> {
+/** Both the background wash and app accent share the same small image decode. */
+async function loadArtworkPalette(src: string, cacheOnly = false) {
   try {
     const readFallback = theme.surfaceHighlight;
-    const sample = await artworkColorCache.load(src, readFallback, async () => {
+    return await artworkColorCache.load(src, readFallback, async () => {
+      const source = cacheOnly ? await cachedCoverPath(src) : src;
+      if (!source || (cacheOnly && !/^(?:file|content):\/\//i.test(source))) return null;
       const { getColors, cache } = await import('react-native-image-colors');
-      const result = cache.getItem(src) ?? await getColors(src, { fallback: readFallback, cache: false, key: src, quality: 'high' });
+      const options = { fallback: readFallback, cache: false, key: src, quality: 'high', accentSample: true } as const;
+      const result = cache.getItem(src) ?? await getColors(source, options);
       if (!result) return null;
-      // A real Android average accepts neutral art even without swatches.
-      const swatches = Object.entries(result).filter(([key]) => key !== 'platform' && key !== 'quality');
-      if (swatches.length > 0 && swatches.every(([, value]) => value === readFallback)) {
+      const { accentPixels, ...colors } = result as typeof result & { accentPixels?: string };
+      const swatches = Object.entries(colors).filter(([key]) => key !== 'platform' && key !== 'quality');
+      if (!accentPixels && swatches.length > 0 && swatches.every(([, value]) => value === readFallback)) {
         cache.removeItem(src); return null;
       }
-      return result;
+      // Keep only the selected seed. A null seed is a successfully read monochrome cover.
+      if (accentPixels) return { ...colors, artworkAccent: artworkAccentFromSample(accentPixels) };
+      // Web and older native runtimes supply only the approximate raw palette.
+      const candidates = colors.platform === 'ios'
+        ? [colors.background, colors.primary, colors.secondary, colors.detail]
+        : [colors.dominant, colors.vibrant, colors.lightVibrant, colors.darkVibrant, colors.muted];
+      const artworkAccent = candidates.find((hex) => {
+        const rgb = hex && hexToRgb(hex);
+        return !!rgb && hex !== readFallback && saturationOf(hex) >= 0.24 && Math.max(...rgb) > 32;
+      }) ?? null;
+      return { ...colors, artworkAccent };
     });
-    if (!sample) return null;
-    const { colors: res, fallback } = sample;
-    let color: string = fallback;
-    if (res.platform === 'android') {
-      // An absent vibrant swatch is the fallback, even when a black-and-white
-      // cover has a real muted or dominant swatch farther down the palette.
-      const found = [res.vibrant, res.darkVibrant, res.muted, res.dominant, res.average];
-      color = found.find((value) => value && value !== fallback) || fallback;
-    } else if (res.platform === 'ios') {
-      color = pickIosColor(res.background, res.primary, res.secondary, res.detail) || fallback;
-    } else if (res.platform === 'web') {
-      color = res.vibrant || res.darkVibrant || res.dominant || fallback;
-    }
-    return normalize(color, mode, vivid);
   } catch {
     return null;
   }
+}
+
+/** A failed read must stay retryable instead of caching a plain tint. */
+async function readCoverColor(src: string, mode: ThemeMode, vivid: boolean): Promise<string | null> {
+  const sample = await loadArtworkPalette(src);
+  if (!sample) return null;
+  const { colors: res, fallback } = sample;
+  let color: string = fallback;
+  if (res.platform === 'android') {
+    // An absent vibrant swatch is the fallback, even when a monochrome cover has a dominant swatch.
+    const found = [res.vibrant, res.darkVibrant, res.muted, res.dominant, res.average];
+    color = found.find((value) => value && value !== fallback) || fallback;
+  } else if (res.platform === 'ios') {
+    color = pickIosColor(res.background, res.primary, res.secondary, res.detail) || fallback;
+  } else if (res.platform === 'web') {
+    color = res.vibrant || res.darkVibrant || res.dominant || fallback;
+  }
+  return normalize(color, mode, vivid);
+}
+
+function accentPaletteUri(uri: string): string {
+  return paletteUri(uri.startsWith(CACHED_COVER) ? uri.slice(CACHED_COVER.length) : uri);
+}
+
+/** A theme change reuses the original hue, and a cache-only URL never starts a download. */
+export function cachedArtworkAccent(uri: string): string | null | undefined {
+  return artworkColorCache.peek(accentPaletteUri(uri))?.colors.artworkAccent;
+}
+
+export async function readArtworkAccent(uri: string): Promise<string | null> {
+  const sample = await loadArtworkPalette(accentPaletteUri(uri), uri.startsWith(CACHED_COVER));
+  return sample?.colors.artworkAccent ?? null;
 }
 
 /**

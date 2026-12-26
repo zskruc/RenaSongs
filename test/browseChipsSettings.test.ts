@@ -181,6 +181,7 @@ function settingsScreen(name: 'library-chips' | 'explore-sections') {
     'react-native-reorderable-list': { __esModule: true, default: 'ReorderableList', useReorderableDrag: () => () => dragged.push('drag') },
     '@/components/Icon': { __esModule: true, default: 'Icon' },
     '@/components/glass': { GlassSurface: 'GlassSurface', GlassSwitch: 'GlassSwitch' },
+    '@/components/SettingsReorderItem': { SettingsReorderItem: 'SettingsReorderItem', SettingsReorderRow: 'SettingsReorderRow' },
     '@/components/SettingsUI': { SETTINGS_ROW_LAYOUT: { minHeight: 48 }, ScreenHeader: 'ScreenHeader', SettingsSafeArea: 'SettingsSafeArea' },
     '@/hooks/useLiquidDock': { useLiquidDockScrollHandler: () => scroll },
     '@/hooks/useScreenBottomPadding': { useScreenBottomPadding: () => 240 },
@@ -208,7 +209,7 @@ test('the actual library settings applies drag order and switches to this profil
   list.props.onReorder({ from: 0, to: 3 });
   assert.deepEqual(keys(state().libraryChips), [...before.slice(1), before[0]]);
   const fresh = h.render(), last = state().libraryChips.at(-1)!;
-  const row = fresh.props.renderItem({ item: last }), body = row.type(row.props);
+  const row = fresh.props.renderItem({ item: last, index: before.length - 1 }).props.children, body = row.type(row.props);
   find(body, 'GlassSwitch')!.props.onValueChange(false);
   assert.equal(readSaved().libraryChips.at(-1).enabled, false);
   const writes = disk.writes.length;
@@ -221,7 +222,7 @@ test('the actual Explore settings does not let Downloaded stand in for the last 
   const h = settingsScreen('explore-sections');
   const toggle = (key: string, enabled: boolean) => {
     const list = h.render(), item = state().exploreSections.find((section) => section.key === key)!;
-    list.props.renderItem({ item }).props.onToggle(enabled);
+    list.props.renderItem({ item, index: list.props.data.indexOf(item) }).props.children.props.onToggle(enabled);
   };
   toggle('albums', false);
   assert.equal(state().exploreSections.find((item) => item.key === 'albums')!.enabled, true);

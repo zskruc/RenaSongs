@@ -1,11 +1,11 @@
 /** Inspect missing occurrences and restore selected library matches in their original positions. */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, Text, TextInput } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, Text, TextInput, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { getPlaylist, getPlaylistForEditing, insertRecoveredPlaylistTracks, setRating, star } from '@/api/data';
 import type { Song } from '@/api/subsonic';
-import { SettingsPage, SettingRow, settingsStyles } from '@/components/SettingsUI';
+import { SettingRow, SettingsGroup, SettingsListItem, SettingsPage, settingsStyles } from '@/components/SettingsUI';
 import { SheetModal } from '@/components/SheetModal';
 import { useLiquidDockScrollHandler } from '@/hooks/useLiquidDock';
 import { useScreenBottomPadding } from '@/hooks/useScreenBottomPadding';
@@ -16,7 +16,7 @@ import { completeRecoveryInsertion, recoveryInsertionIntent, validateRecoveryIns
 import { exportPlaylistRecovery, personalOwner, readRecoveryPlaylist, saveRecoveryPlaylist, wholeLibraryReadError } from '@/store/playlistRecovery';
 import { deleteRecoveryJournal, readRecoveryJournal, saveRecoveryJournal } from '@/store/playlistRecoveryJournal';
 import { queryClient } from '@/lib/query';
-import { colors, themed, useTheme } from '@/theme';
+import { colors, spacing, themed, useTheme } from '@/theme';
 const Rows = Animated.createAnimatedComponent(FlatList<number>);
 export default function PlaylistRecoveryScreen() {
   useTheme(); const t = useT(), router = useRouter(), { playlistId } = useLocalSearchParams<{ playlistId?: string }>();
@@ -108,40 +108,53 @@ export default function PlaylistRecoveryScreen() {
   const missing = manifest?.entries.filter((e) => !e.songId) ?? [];
   const data = playlistId ? missing.map((_, i) => i) : lists.map((_, i) => i);
   return <SettingsPage title={t('Playlist recovery')}><Rows data={data} keyExtractor={String} onScroll={scroll} scrollEventThrottle={16} initialNumToRender={10} windowSize={5}
-    contentContainerStyle={[settingsStyles.content, { paddingBottom: bottom }]} keyboardShouldPersistTaps="handled"
-    ListHeaderComponent={<>
+    contentContainerStyle={[settingsStyles.content, { gap: 0, paddingBottom: bottom }]} keyboardShouldPersistTaps="handled"
+    ListHeaderComponent={<View style={styles.header}>
       <Text style={styles.note}>{t('Opened playlists keep a local metadata snapshot. After music moves or disappears, scan to find confident matches. Live songs deliberately removed from a playlist are not restored.')}</Text>
-      {manifest ? <><Text style={styles.title}>{manifest.name}</Text><Text style={styles.note}>{t('{n} missing tracks', { n: missing.length })}</Text>
+      {manifest ? <><Text accessibilityRole="header" style={settingsStyles.sectionTitle}>{manifest.name}</Text><Text style={styles.note}>{t('{n} missing tracks', { n: missing.length })}</Text>
         {pendingIntent ? <>
           <Text style={styles.note}>{t('An interrupted recovery is saved. Resume checks the current playlist before inserting anything again.')}</Text>
-          <SettingRow label={t('Resume interrupted recovery')} onPress={busy ? undefined : () => void run(apply)} />
-          <SettingRow label={t('Discard recovery intent and review again')} description={t('Existing music stays in place. No playlist change is undone.')} onPress={busy ? undefined : () => void run(async () => {
-            await deleteRecoveryJournal(`insert:${playlistId}`, owner); if (!current()) return; setPendingIntent(undefined); setMatches([]); await load();
-          })} />
-        </> : <>
+          <SettingsGroup>
+            <SettingRow label={t('Resume interrupted recovery')} onPress={busy ? undefined : () => void run(apply)} />
+            <SettingRow label={t('Discard recovery intent and review again')} description={t('Existing music stays in place. No playlist change is undone.')} onPress={busy ? undefined : () => void run(async () => {
+              await deleteRecoveryJournal(`insert:${playlistId}`, owner); if (!current()) return; setPendingIntent(undefined); setMatches([]); await load();
+            })} />
+          </SettingsGroup>
+        </> : <SettingsGroup>
           <SettingRow label={t('Scan library for missing tracks')} onPress={busy ? undefined : () => void run(scan)} />
           {matches.length ? <SettingRow label={t('Restore selected matches in place')} right={String(matches.filter((m) => m.selected).length)} onPress={busy ? undefined : () => void run(apply)} /> : null}
-        </>}
+        </SettingsGroup>}
       </> : null}
       {busy ? <ActivityIndicator style={{ margin: 12 }} /> : null}
       {message ? <Text style={styles.note}>{message}</Text> : null}{error ? <Text style={styles.error}>{error}</Text> : null}
       {!owner.current() ? <Text style={styles.error}>{t('Library changed. Reopen this page.')}</Text> : null}
-    </>}
-    renderItem={({ item: i }) => playlistId ? <Pressable disabled={busy || !matches.length} style={styles.row} onPress={() => { setChoice(i); setQuery(''); setSearch([]); picker.current(); }}>
-      <Text style={styles.text}>{missing[i].track.title}</Text><Text style={styles.note}>{missing[i].track.artist} · {missing[i].track.album}</Text>
-      <Text style={styles.note}>{matches[i]?.selected ? `${matches[i].selected!.title} · ${matches[i].selected!.artist ?? ''}` : t('Choose a match or skip')}</Text>
-    </Pressable> : <SettingRow label={lists[i].name} description={t('{n} missing tracks', { n: lists[i].entries.filter((e) => !e.songId).length })}
-      onPress={() => router.push({ pathname: '/settings/playlist-recovery', params: { playlistId: lists[i].playlistId } })} />} />
+    </View>}
+    renderItem={({ item: i, index }) => <SettingsListItem first={index === 0} last={index === data.length - 1}>
+      {playlistId ? <Pressable accessibilityRole="button" disabled={busy || !matches.length}
+        style={({ pressed }) => [settingsStyles.row, settingsStyles.groupedRow, pressed && settingsStyles.pressedRow]}
+        onPress={() => { setChoice(i); setQuery(''); setSearch([]); picker.current(); }}>
+        <View style={settingsStyles.rowLabelBox}>
+          <Text style={settingsStyles.rowLabel}>{missing[i].track.title}</Text>
+          <Text style={settingsStyles.rowDescription}>{missing[i].track.artist} · {missing[i].track.album}</Text>
+          <Text style={settingsStyles.rowDescription}>{matches[i]?.selected ? `${matches[i].selected!.title} · ${matches[i].selected!.artist ?? ''}` : t('Choose a match or skip')}</Text>
+        </View>
+      </Pressable> : <SettingRow label={lists[i].name} description={t('{n} missing tracks', { n: lists[i].entries.filter((e) => !e.songId).length })}
+        chevron onPress={() => router.push({ pathname: '/settings/playlist-recovery', params: { playlistId: lists[i].playlistId } })} />}
+    </SettingsListItem>} />
     <SheetModal openRef={picker}>{(close) => <>
-      <Text style={styles.title}>{t('Choose a match or skip')}</Text><TextInput style={styles.input} value={query} onChangeText={setQuery} placeholder={t('Search this library')} placeholderTextColor={colors.textMuted} />
+      <Text style={styles.title}>{t('Choose a match or skip')}</Text>
+      <TextInput style={[settingsStyles.textInput, styles.input]} value={query} onChangeText={setQuery} placeholder={t('Search this library')} placeholderTextColor={colors.textMuted} />
       <SettingRow label={t('Keep as missing track')} onPress={() => { if (choice !== null) setMatches((r) => r.map((m, i) => i === choice ? { ...m, selected: undefined } : m)); close(); }} />
       <Text style={styles.note}>{t('Showing up to 50 candidates. Refine the search if needed.')}</Text>
-      {(query.trim() ? search : choice !== null ? matches[choice]?.candidates ?? [] : []).map((song) => <SettingRow key={song.id} label={song.title} description={`${song.artist ?? ''} · ${song.album ?? ''} · ${Math.round(song.duration ?? 0)}s`}
-        onPress={() => { if (choice !== null && current()) setMatches((r) => r.map((m, i) => i === choice ? { ...m, selected: song } : m)); close(); }} />)}
+      <SettingsGroup>
+        {(query.trim() ? search : choice !== null ? matches[choice]?.candidates ?? [] : []).map((song) => <SettingRow key={song.id} label={song.title} description={`${song.artist ?? ''} · ${song.album ?? ''} · ${Math.round(song.duration ?? 0)}s`}
+          onPress={() => { if (choice !== null && current()) setMatches((r) => r.map((m, i) => i === choice ? { ...m, selected: song } : m)); close(); }} />)}
+      </SettingsGroup>
     </>}</SheetModal>
   </SettingsPage>;
 }
 const styles = themed((c) => ({
-  note: { color: c.textSecondary, fontSize: 13, lineHeight: 20, paddingVertical: 6 }, title: { color: c.text, fontSize: 18, fontWeight: '600', paddingVertical: 12 }, text: { color: c.text, fontSize: 15 },
-  error: { color: c.danger, paddingVertical: 10 }, row: { paddingVertical: 10, borderBottomWidth: .5, borderBottomColor: c.border }, input: { color: c.text, minHeight: 48, backgroundColor: c.surfaceHighlight, borderRadius: 12, paddingHorizontal: 12, marginVertical: 10 },
+  header: { gap: spacing.sm, paddingBottom: spacing.sm },
+  note: { color: c.textSecondary, fontSize: 13, lineHeight: 20, paddingVertical: 6 }, title: { color: c.text, fontSize: 18, fontWeight: '600', paddingVertical: 12 },
+  error: { color: c.danger, paddingVertical: 10 }, input: { minHeight: 48, marginVertical: 10 },
 }));

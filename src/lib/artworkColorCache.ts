@@ -3,7 +3,8 @@ import type { ImageColorsResult } from 'react-native-image-colors';
 import { BoundedCache } from './boundedCache';
 
 export const ARTWORK_COLOR_CACHE_LIMIT = 256;
-type Sample = Readonly<{ colors: ImageColorsResult; fallback: string }>;
+export type ArtworkColors = ImageColorsResult & { artworkAccent?: string | null };
+type Sample = Readonly<{ colors: ArtworkColors; fallback: string }>;
 
 /** Share small raw palettes across appearances without the dependency's unlimited dictionary. */
 export function createArtworkColorCache(capacity = ARTWORK_COLOR_CACHE_LIMIT) {
@@ -11,7 +12,7 @@ export function createArtworkColorCache(capacity = ARTWORK_COLOR_CACHE_LIMIT) {
   const pending = new Map<string, Promise<Sample | null>>();
   return {
     peek: (source: string) => completed.get(source),
-    load(source: string, fallback: string, read: () => Promise<ImageColorsResult | null>): Promise<Sample | null> {
+    load(source: string, fallback: string, read: () => Promise<ArtworkColors | null>): Promise<Sample | null> {
       const cached = completed.get(source);
       if (cached) return Promise.resolve(cached);
       const previous = pending.get(source);

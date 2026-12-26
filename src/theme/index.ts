@@ -539,6 +539,37 @@ function readableOn(hex: string, bg: string, ratio = 4.5): string {
   return out;
 }
 
+/** Keep the cover's hue when correcting contrast. Blend toward white only
+ * after the brightest version of the hue has been reached. */
+function readableArtworkOn(hex: string, bg: string): string {
+  const rgb = channels(hex);
+  if (!rgb || contrast(hex, bg) >= 4.5) return hex;
+  const dark = luminance(bg) < 0.2;
+  const scale = 255 / Math.max(1, ...rgb);
+  const scaled: [number, number, number] = dark ? [rgb[0] * scale, rgb[1] * scale, rgb[2] * scale] : [0, 0, 0];
+  const preservesHue = contrast(toHex(...scaled), bg) >= 4.5;
+  const from = preservesHue ? rgb : scaled;
+  const toward = preservesHue ? scaled : [255, 255, 255];
+  let low = 0;
+  let high = 1;
+  let result = preservesHue ? toHex(...scaled) : '#ffffff';
+  for (let step = 0; step < 12; step++) {
+    const middle = (low + high) / 2;
+    const candidate = toHex(
+      from[0] + (toward[0] - from[0]) * middle,
+      from[1] + (toward[1] - from[1]) * middle,
+      from[2] + (toward[2] - from[2]) * middle,
+    );
+    if (contrast(candidate, bg) >= 4.5) {
+      result = candidate;
+      high = middle;
+    } else {
+      low = middle;
+    }
+  }
+  return result;
+}
+
 /**
  * The live palette. Rewritten in place by `rebuild` so that anything holding
  * a reference to it — including code outside React — always reads the current
@@ -596,13 +627,14 @@ function rebuild(): void {
     : pureBlack
       ? BLACK
       : { ...DARK, ...BACKGROUND_TINTS[tint].dark };
-  const picked = accentSource === 'artwork' && artworkAccent
-    ? artworkAccent : light ? lightAccent : darkAccent;
+  const fromArtwork = accentSource === 'artwork' ? artworkAccent : null;
+  const picked = fromArtwork ?? (light ? lightAccent : darkAccent);
   // On white the accent has to be dark enough to read as text; on near-black
   // a palette colour is already fine as picked, and a dark custom one is
   // lifted. `onAccent` follows from that: black on the vivid accent, white on
   // the darkened one.
-  const accent = readableOn(picked, light ? LIGHT.background : base.background);
+  const accent = fromArtwork ? readableArtworkOn(picked, base.surfaceHighlight)
+    : readableOn(picked, light ? LIGHT.background : base.background);
   Object.assign(colors, base, {
     accent,
     accentPressed: darken(accent),
@@ -632,6 +664,11 @@ export function applyArtworkAccent(seed: string | null): void {
   if (next === artworkAccent) return;
   artworkAccent = next;
   if (accentSource === 'artwork') rebuild();
+}
+
+/** Used by the theme preview to disclose when the saved color is in use. */
+export function hasArtworkAccent(): boolean {
+  return artworkAccent !== null;
 }
 
 /** True black instead of dark grey, whenever the appearance is dark. */

@@ -26,8 +26,8 @@ export default function PlayerSettings() {
     <SettingsPage title={t('Player & lyrics')}>
       <DockScrollView contentContainerStyle={settingsStyles.content}>
         <SettingsGroup>
-          <SettingRow label={t('Customize player')} description={t('Preview changes to the player, lyrics and queue.')}
-            chevron onPress={() => router.push('/settings/customize-player')} />
+          <SettingRow label={t('Customize player')} chevron onPress={() => router.push('/settings/customize-player')} />
+          <SettingRow label={t('Lyrics')} chevron onPress={() => router.push('/settings/lyrics')} />
         </SettingsGroup>
         <PlayerPreferenceSections />
       </DockScrollView>

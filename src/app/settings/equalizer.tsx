@@ -114,8 +114,7 @@ export default function EqualizerSettings() {
           ) : null}
         </SettingsGroup>
 
-        <Text style={settingsStyles.sectionTitle}>{t('Bands')}</Text>
-        <SettingsGroup>
+        <SettingsGroup title={t('Bands')}>
           {bands.map((band) => (
             <SliderRow
               key={band.index}
@@ -133,17 +132,16 @@ export default function EqualizerSettings() {
               }}
             />
           ))}
+          <SettingRow
+            icon="arrow-undo-outline"
+            label={t('Reset bands')}
+            disabled={!enabled}
+            onPress={() => {
+              setPreset(-1);
+              reset();
+            }}
+          />
         </SettingsGroup>
-
-        <SettingRow
-          icon="arrow-undo-outline"
-          label={t('Reset bands')}
-          disabled={!enabled}
-          onPress={() => {
-            setPreset(-1);
-            reset();
-          }}
-        />
       </DockScrollView>
     </SettingsPage>
   );

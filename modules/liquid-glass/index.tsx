@@ -325,6 +325,8 @@ export function LiquidGlassView({
 
 
 export type LiquidGlassToggleProps = ViewProps & {
+  /** Null keeps the catalog's green checked track. */
+  activeTrackTintColor?: ColorValue | null;
   value: boolean;
   disabled?: boolean;
   dark?: boolean;
@@ -332,7 +334,7 @@ export type LiquidGlassToggleProps = ViewProps & {
 };
 
 export type LiquidGlassSliderProps = ViewProps & {
-  /** Explicit player-only override. Null retains the catalog's blue active track. */
+  /** Null keeps the catalog's blue active track. */
   activeTrackTintColor?: ColorValue | null;
   value?: number;
   minimumValue?: number;
@@ -346,8 +348,11 @@ export type LiquidGlassSliderProps = ViewProps & {
   onSlidingCancel?: (event: NativeSyntheticEvent<{ value: number }>) => void;
 };
 
+type NativeToggleProps = Omit<LiquidGlassToggleProps, 'activeTrackTintColor'> & {
+  activeTrackTintColor?: number | null;
+};
 const NativeToggle = nativeModule
-  ? requireNativeView<LiquidGlassToggleProps>('ResonusLiquidGlass', 'LiquidGlassToggle')
+  ? requireNativeView<NativeToggleProps>('ResonusLiquidGlass', 'LiquidGlassToggle')
   : null;
 type NativeSliderProps = Omit<LiquidGlassSliderProps, 'activeTrackTintColor'> & {
   activeTrackTintColor?: number | null;
@@ -357,8 +362,11 @@ const NativeSlider = nativeModule
   : null;
 
 /** Interactive catalog control. Use a dedicated noncollapsible RN parent. */
-export function LiquidGlassToggle(props: LiquidGlassToggleProps) {
-  return NativeToggle && isLiquidGlassAvailable ? <NativeToggle {...props} /> : <View {...props} />;
+export function LiquidGlassToggle({ activeTrackTintColor = null, ...props }: LiquidGlassToggleProps) {
+  const activeColor = activeTrackTintColor == null ? null : processColor(activeTrackTintColor);
+  return NativeToggle && isLiquidGlassAvailable
+    ? <NativeToggle {...props} activeTrackTintColor={typeof activeColor === 'number' ? activeColor : null} />
+    : <View {...props} />;
 }
 
 /** All drag animation stays on the native UI thread; JS receives only values. */

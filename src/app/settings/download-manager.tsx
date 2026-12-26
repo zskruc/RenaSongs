@@ -5,7 +5,7 @@ import { ActivityIndicator, Platform, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useShallow } from 'zustand/react/shallow';
 
-import { SettingRow, SettingsGroup, SettingsPage, settingsStyles } from '@/components/SettingsUI';
+import { SettingRow, SettingsGroup, SettingsListItem, SettingsPage, settingsStyles } from '@/components/SettingsUI';
 import { useLiquidDockScrollHandler } from '@/hooks/useLiquidDock';
 import { useScreenBottomPadding } from '@/hooks/useScreenBottomPadding';
 import { useT } from '@/i18n';
@@ -109,7 +109,11 @@ export default function DownloadManager() {
       if (alive.current) setBusy(false);
     });
   }
-  const renderItem = useCallback(({ item }: { item: DownloadQueueItem }) => <DownloadRow item={item} />, []);
+  const lastIndex = task.queue.length - 1;
+  const renderItem = useCallback(({ item, index }: { item: DownloadQueueItem; index: number }) =>
+    <SettingsListItem first={index === 0} last={index === lastIndex}>
+      <DownloadRow item={item} />
+    </SettingsListItem>, [lastIndex]);
   const remaining = summary.active + summary.waiting + summary.paused;
   const canResume = !!owner && !offline && (remaining > 0 || summary.failed > 0)
     && (task.queuePaused || summary.paused > 0 || summary.failed > 0 || summary.active === 0);
@@ -127,7 +131,7 @@ export default function DownloadManager() {
       maintainVisibleContentPosition={NO_SCROLL_ANCHOR}
       onScroll={scrollHandler}
       scrollEventThrottle={16}
-      contentContainerStyle={[settingsStyles.content, { paddingBottom: bottomPadding }]}
+      contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingTop: spacing.sm, paddingBottom: bottomPadding }}
       ListHeaderComponent={<View>
         <Text style={[settingsStyles.sectionDescription, { marginTop: 0 }]}>
           {t('Downloads added from songs, albums, playlists and artists appear here. These are audio files kept for offline playback.')}
@@ -135,8 +139,7 @@ export default function DownloadManager() {
         {Platform.OS === 'android' ? <Text style={settingsStyles.sectionDescription}>
           {t('Downloads continue with the screen locked or while you use other apps. Track or pause them from the download notification.')}
         </Text> : null}
-        <Text style={settingsStyles.sectionTitle}>{t('Overall progress')}</Text>
-        <SettingsGroup>
+        <SettingsGroup title={t('Overall progress')}>
           <View style={styles.summaryCard}>
             <View style={styles.rowHeading}>
               <Text style={styles.heading}>{completedText}</Text>
@@ -174,7 +177,7 @@ export default function DownloadManager() {
             : t("Couldn't complete the action. Check your connection and try again.")}
         </Text> : null}
         <Text style={settingsStyles.sectionDescription}>
-          {t('Downloaded songs stay on your phone after restarting the app. Add unfinished downloads again.')}
+          {t('Unfinished downloads resume after reopening the app. Paused downloads stay paused.')}
         </Text>
         <Text style={settingsStyles.sectionDescription}>
           {t('Overall progress is based on songs. When a file size is unknown, only the received data is shown.')}
@@ -198,8 +201,7 @@ const styles = themed((colors) => ({
   secondary: { color: colors.textSecondary, fontSize: fontSize.xs },
   status: { color: colors.textSecondary, fontSize: fontSize.xs, flexShrink: 0 },
   metrics: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.lg, rowGap: spacing.xs },
-  row: { paddingVertical: spacing.md, paddingHorizontal: spacing.xs, gap: spacing.sm,
-    borderBottomWidth: 0.5, borderBottomColor: colors.border },
+  row: { paddingVertical: spacing.md, paddingHorizontal: spacing.lg, gap: spacing.sm },
   progressLine: { flexDirection: 'row', justifyContent: 'space-between', flexWrap: 'wrap', gap: spacing.sm },
   track: { height: 4, backgroundColor: colors.surfaceHighlight, borderRadius: radius.pill, overflow: 'hidden' },
   fill: { height: '100%', backgroundColor: colors.accent, borderRadius: radius.pill },

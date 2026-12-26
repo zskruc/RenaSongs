@@ -8,16 +8,14 @@ import { useLiquidDockScrollHandler } from '@/hooks/useLiquidDock';
 import { GlassPressable } from '@/components/glass';
 import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { COVER, markUnplayableOffline, songCoverUrl } from '@/api/data';
-import { BackChevron } from '@/components/BackChevron';
 import { Cover } from '@/components/Cover';
 import { Dialog } from '@/components/Dialog';
 import { EmptyState } from '@/components/EmptyState';
 import Icon from '@/components/Icon';
+import { SettingsListItem, SettingsPage, settingsStyles } from '@/components/SettingsUI';
 import { useScreenBottomPadding } from '@/hooks/useScreenBottomPadding';
-import { useListPadding } from '@/hooks/useScreenSize';
 import { songsLabel, useT } from '@/i18n';
 import { formatBytes } from '@/lib/format';
 import { listPerf } from '@/lib/listPerf';
@@ -26,7 +24,7 @@ import { currentSong, usePlayerStore } from '@/store/player';
 import { useSettings } from '@/store/settings';
 import { cacheBytes, useSongCache } from '@/store/songCache';
 import { useToast } from '@/store/toast';
-import { colors, fontSize, spacing, themed, tracking, useTheme } from '@/theme';
+import { colors, fontSize, spacing, themed, useTheme } from '@/theme';
 
 function shortDate(at: number, lang: string): string {
   const d = new Date(at);
@@ -51,7 +49,6 @@ export default function CachedSongsScreen() {
   const limitGb = useSettings((s) => s.songCacheLimitGb);
   const showListArtwork = useSettings((s) => s.showListArtwork);
   const bottomPad = useScreenBottomPadding();
-  const listPad = useListPadding(spacing.lg);
   const entries = useSongCache((s) => s.entries);
   const playing = usePlayerStore(currentSong);
   const playQueue = usePlayerStore((s) => s.playQueue);
@@ -78,22 +75,16 @@ export default function CachedSongsScreen() {
   const used = cacheBytes(entries);
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
-      <View style={styles.bar}>
-        <BackChevron size={28} label={t('Close')} />
-        <Text style={styles.barTitle}>{t('Cached songs')}</Text>
-        {list.length > 0 ? (
-          <GlassPressable
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityLabel={t('Clear song cache')}
-            onPress={() => setConfirmClear(true)}
-          >
-            <Icon name="trash-outline" size={22} color={colors.textSecondary} />
-          </GlassPressable>
-        ) : null}
-      </View>
-
+    <SettingsPage title={t('Cached songs')} headerAction={list.length > 0 ? (
+      <GlassPressable
+        style={styles.headerAction}
+        accessibilityRole="button"
+        accessibilityLabel={t('Clear song cache')}
+        onPress={() => setConfirmClear(true)}
+      >
+        <Icon name="trash-outline" size={22} color={colors.textSecondary} />
+      </GlassPressable>
+    ) : undefined}>
       {rows && list.length === 0 ? (
         <View style={styles.center}>
           <EmptyState
@@ -109,7 +100,7 @@ export default function CachedSongsScreen() {
           {...listPerf}
           data={list}
           keyExtractor={(item) => item.id}
-          contentContainerStyle={{ paddingBottom: bottomPad, paddingHorizontal: listPad }}
+          contentContainerStyle={{ paddingBottom: bottomPad, paddingHorizontal: spacing.lg }}
           ListHeaderComponent={
             <Text style={styles.summary}>
               {t('{used} of {limit}', { used: formatBytes(used), limit: `${limitGb} GB` })} ·{' '}
@@ -119,40 +110,42 @@ export default function CachedSongsScreen() {
           renderItem={({ item, index }) => {
             const current = playing?.id === item.id;
             return (
-              <Pressable
-                style={({ pressed }) => [styles.row, pressed && { opacity: 0.6 }]}
-                onPress={() => void playQueue(songs, index, t('Cached songs'))}
-              >
-                {showListArtwork ? (
-                  <Cover uri={songCoverUrl(item.song, COVER.thumb)} size={48} />
-                ) : null}
-                <View style={styles.info}>
-                  <Text
-                    style={[styles.title, current && { color: colors.accent }]}
-                    numberOfLines={1}
-                  >
-                    {item.song.title}
-                  </Text>
-                  {item.song.artist ? (
-                    <Text style={styles.sub} numberOfLines={1}>
-                      {item.song.artist}
-                    </Text>
-                  ) : null}
-                  <Text style={styles.meta} numberOfLines={1}>
-                    {formatBytes(item.bytes)} ·{' '}
-                    {t('Played {date}', { date: shortDate(item.playedAt, lang) })} ·{' '}
-                    {t('Cached {date}', { date: shortDate(item.cachedAt, lang) })}
-                  </Text>
-                </View>
-                <GlassPressable
-                  hitSlop={10}
-                  accessibilityRole="button"
-                  accessibilityLabel={t('Remove from cache')}
-                  onPress={() => void useSongCache.getState().remove([item.id])}
+              <SettingsListItem first={index === 0} last={index === list.length - 1}>
+                <Pressable
+                  style={({ pressed }) => [settingsStyles.row, settingsStyles.groupedRow, styles.row, pressed && settingsStyles.pressedRow]}
+                  onPress={() => void playQueue(songs, index, t('Cached songs'))}
                 >
-                  <Icon name="close" size={20} color={colors.textSecondary} />
-                </GlassPressable>
-              </Pressable>
+                  {showListArtwork ? (
+                    <Cover uri={songCoverUrl(item.song, COVER.thumb)} size={48} />
+                  ) : null}
+                  <View style={styles.info}>
+                    <Text
+                      style={[styles.title, current && { color: colors.accent }]}
+                      numberOfLines={1}
+                    >
+                      {item.song.title}
+                    </Text>
+                    {item.song.artist ? (
+                      <Text style={styles.sub} numberOfLines={1}>
+                        {item.song.artist}
+                      </Text>
+                    ) : null}
+                    <Text style={styles.meta} numberOfLines={1}>
+                      {formatBytes(item.bytes)} ·{' '}
+                      {t('Played {date}', { date: shortDate(item.playedAt, lang) })} ·{' '}
+                      {t('Cached {date}', { date: shortDate(item.cachedAt, lang) })}
+                    </Text>
+                  </View>
+                  <GlassPressable
+                    hitSlop={10}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('Remove from cache')}
+                    onPress={() => void useSongCache.getState().remove([item.id])}
+                  >
+                    <Icon name="close" size={20} color={colors.textSecondary} />
+                  </GlassPressable>
+                </Pressable>
+              </SettingsListItem>
             );
           }}
         />
@@ -171,34 +164,15 @@ export default function CachedSongsScreen() {
           toast(t('Song cache cleared'));
         }}
       />
-    </SafeAreaView>
+    </SettingsPage>
   );
 }
 
 const styles = themed((colors) => ({
-  safe: { flex: 1, backgroundColor: colors.background },
-  bar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-  },
-  barTitle: {
-    flex: 1,
-    color: colors.text,
-    fontSize: fontSize.lg,
-    letterSpacing: tracking.heading,
-    fontWeight: '500',
-  },
   center: { flex: 1, justifyContent: 'center' },
+  headerAction: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   summary: { color: colors.textSecondary, fontSize: fontSize.sm, marginBottom: spacing.md },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    paddingVertical: spacing.sm,
-  },
+  row: { paddingVertical: spacing.sm },
   info: { flex: 1, minWidth: 0 },
   title: { color: colors.text, fontSize: fontSize.md, fontWeight: '500' },
   sub: { color: colors.textSecondary, fontSize: fontSize.sm, marginTop: 2 },

@@ -14,7 +14,7 @@ function deferred<T>() {
   return { promise, resolve };
 }
 const flush = async () => { await Promise.resolve(); await Promise.resolve(); };
-const request = (identity: string, uri = identity, mode: 'dark' | 'light' = 'dark') => ({ identity, uri, mode, enabled: true });
+const request = (identity: string, uri = identity) => ({ identity, uri, enabled: true });
 
 test('a warmed artwork accent applies synchronously without an additional read or repeated publication', () => {
   let reads = 0;
@@ -63,6 +63,19 @@ test('failed or missing artwork falls back and can retry; invalid seeds never pa
   for (const invalid of ['automatic', 'Manual', undefined, true, {}, ['artwork']]) assert.equal(normalizeAccentSource(invalid), 'manual');
 });
 
+test('a cached monochrome cover applies the fallback without repeating artwork reads', () => {
+  const colors: (string | null)[] = [];
+  const follower = createAppAccentFollower({
+    cached: (uri) => uri === 'color' ? '#a13aff' : null,
+    read: async () => { throw new Error('The monochrome result is already cached'); },
+    publish: (color) => colors.push(color),
+  });
+  follower.update(request('color'));
+  follower.update(request('monochrome'));
+  follower.update(request('another track', 'monochrome'));
+  assert.deepEqual(colors, ['#a13aff', null]);
+});
+
 function compiled(file: string) {
   return ts.transpileModule(readFileSync(new URL(file, import.meta.url), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
@@ -94,6 +107,7 @@ test('real global theme keeps manual accents separate, adapts artwork contrast i
       theme.applyThemePreference(mode);
       const before = { ...theme.colors };
       assert.ok(paletteContrast(theme.colors.accent, theme.colors.background) >= 4.5, `${seed} ${mode}`);
+      assert.ok(paletteContrast(theme.colors.accent, theme.colors.surfaceHighlight) >= 4.5, `highlight: ${seed} ${mode}`);
       assert.ok(paletteContrast(theme.colors.accent, theme.colors.onAccent) >= 4.5, `onAccent: ${seed} ${mode}`);
       theme.applyArtworkAccent('#5678ad');
       for (const key of Object.keys(before).filter((key) => !['accent', 'accentPressed', 'accentVivid'].includes(key))) {
@@ -106,6 +120,7 @@ test('real global theme keeps manual accents separate, adapts artwork contrast i
   theme.applyThemePreference('dark'); assert.equal(theme.colors.accent, manualDark);
   theme.applyThemePreference('light'); assert.equal(theme.colors.accent, manualLight);
   theme.applyAccents('#1DB954', '#1DB954', 'artwork', true);
+  assert.equal(theme.hasArtworkAccent(), false);
   assert.equal(theme.colors.accentVivid, '#1DB954', 'factory/profile handoff clears the previous session-only artwork seed');
 });
 
@@ -126,6 +141,8 @@ test('real warmup adapter applies current cached colors and blocks the old queue
   const colors: (string | null)[] = [];
   const cleanups: (() => void)[] = [];
   let appStateChanged = () => {};
+  let metadataChanged = () => {};
+  let replacementArt: string | undefined;
   let painted: string | null = null;
   const state: any = { currentState: 'active', addEventListener: (_name: string, callback: () => void) => {
     appStateChanged = callback; return { remove() {} };
@@ -134,10 +151,18 @@ test('real warmup adapter applies current cached colors and blocks the old queue
     react: { useRef: (value: unknown) => ({ current: value }), useState: (init: () => unknown) => [init()],
       useEffect: (work: () => (() => void) | void) => { const close = work(); if (close) cleanups.push(close); } },
     'react-native': { AppState: state },
-    '@/api/data': { CACHED_COVER: 'cached:', COVER: { thumb: 120 }, songCoverUrl: (song: any) => song.uri },
-    '@/hooks/useDominantColor': { cachedCoverTint: (uri: string) => uri === 'red' ? '#ff0000' : '#0000ff',
-      readSharedCoverTint: async () => '#ffffff', prefetchCoverTint: async () => {} },
+    '@/api/data': { CACHED_COVER: 'cached:', COVER: { thumb: 120 }, songCoverUrl: (song: any) => replacementArt ?? song.uri },
+    '@/hooks/useDominantColor': {
+      cachedArtworkAccent: (uri: string) => uri === 'red' ? '#ff0000' : uri === 'gold' ? '#ffaa00' : '#0000ff',
+      readArtworkAccent: async () => '#ffffff', prefetchCoverTint: async () => {},
+    },
     '@/lib/appAccent': { createAppAccentFollower },
+    '@/lib/metadata/artworkRegistry': {
+      subscribeMetadataArtwork: (callback: () => void) => {
+        metadataChanged = callback;
+        return () => { metadataChanged = () => {}; };
+      },
+    },
     '@/lib/playbackColorWarmup': { createPlaybackColorWarmup, canWarmPlaybackArtwork, playbackColorWarmupIndices },
     '@/store/auth': { useAuthStore: auth, profileScopeId: () => scope }, '@/store/player': { usePlayerStore: player },
     '@/store/settings': { useSettings: settings }, '@/store/downloads': { useDownloads: downloads },
@@ -146,10 +171,18 @@ test('real warmup adapter applies current cached colors and blocks the old queue
   };
   const exports: Record<string, any> = {};
   runInNewContext(compiled('../src/components/PlaybackColorWarmup.tsx'), { exports,
-    require(name: string) { const customization = defaultCustomizationBoundary(name); if (customization) return customization; assert.ok(name in dependencies, name); return dependencies[name]; } });
+    require(name: string) {
+      if (Object.hasOwn(dependencies, name)) return dependencies[name];
+      const customization = defaultCustomizationBoundary(name);
+      assert.ok(customization, name);
+      return customization;
+    } });
   exports.PlaybackColorWarmup();
   assert.deepEqual(colors, ['#ff0000']);
-  player.set({ index: 1 }); assert.deepEqual(colors, ['#ff0000', '#0000ff']);
+  replacementArt = 'gold'; metadataChanged();
+  assert.equal(colors.at(-1), '#ffaa00', 'editing the artwork updates the color without changing the queue');
+  replacementArt = undefined; metadataChanged();
+  player.set({ index: 1 }); assert.deepEqual(colors, ['#ff0000', '#ffaa00', '#ff0000', '#0000ff']);
   state.currentState = 'background'; appStateChanged();
   settings.set({ accentSource: 'manual' });
   assert.equal(painted, null, 'manual/factory reset must also invalidate the follower while backgrounded');

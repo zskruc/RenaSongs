@@ -17,6 +17,7 @@ import { ACCENT_OPTIONS, useSettings } from '@/store/settings';
 import {
   BACKGROUND_TINTS,
   fontSize,
+  hasArtworkAccent,
   radius,
   spacing,
   themed,
@@ -189,14 +190,12 @@ export default function ThemeSettings() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const accent = mode === 'light' ? accentColorLight : accentColor;
   const colors = useTheme();
+  const artworkColorActive = accentSource === 'artwork' && hasArtworkAccent();
 
   return (
     <SettingsPage title={t('Theme')}>
       <DockScrollView contentContainerStyle={settingsStyles.content}>
-        {/* "Mode" and not "Appearance": Appearance is the screen this one hangs
-            off, and two headings with the same word one level apart read as a
-            mistake. */}
-        <SettingsGroup title={t('Mode')}>
+        <SettingsGroup title={t('Appearance')}>
         <SelectList<ThemePreference>
           label={t('Mode')}
           value={themeMode}
@@ -256,9 +255,10 @@ export default function ThemeSettings() {
             keeps its own colour, so switching mode brings back the one chosen
             there rather than repainting it with the other's. Nothing has to say
             so on screen — the ticked swatch is already the answer. */}
-        <SettingsGroup title={t('Accent color')}>
+        <SettingsGroup>
         <SelectList<AccentSource>
           label={t('Accent color')}
+          description={t('Used for switches, sliders and selected items.')}
           value={accentSource}
           onChange={setAccentSource}
           options={[
@@ -279,10 +279,10 @@ export default function ThemeSettings() {
         </View> : <View style={styles.paletteBody}>
           <View style={styles.accentPreview}>
             <View style={[styles.previewDot, { backgroundColor: colors.accent }]} />
-            <Text style={styles.previewLabel}>{t('Current theme color')}</Text>
+            <Text style={styles.previewLabel}>{artworkColorActive ? t('Current theme color') : t('Fallback theme color')}</Text>
           </View>
           <Text style={styles.autoDescription}>
-            {t('Colors buttons and selected items from the current cover. Your manual colors are kept as a fallback.')}
+            {t('Follows the current album cover. Covers without a clear color use your saved color.')}
           </Text>
         </View>}
         </SettingsGroup>
@@ -304,7 +304,7 @@ export default function ThemeSettings() {
 
 const styles = themed((colors) => ({
   paletteBody: { padding: spacing.lg },
-  subLabel: { color: colors.textMuted, fontSize: fontSize.xs, marginBottom: spacing.sm },
+  subLabel: { color: colors.textSecondary, fontSize: fontSize.xs, marginBottom: spacing.sm },
   secondSubLabel: { marginTop: spacing.lg },
   accentPreview: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   previewDot: { width: 24, height: 24, borderRadius: 12 },

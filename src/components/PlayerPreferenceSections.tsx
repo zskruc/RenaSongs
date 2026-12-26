@@ -116,19 +116,14 @@ export function PlayerPreferenceSections({ section = 'all' }: { section?: 'all' 
 
   return (
     <>
-      {section === 'all' && (
-        <SettingsGroup title={t('Lyrics')}>
-          <SettingRow label={t('Lyrics')} description={t('Sources, fonts, blur and lyric backgrounds.')}
-            chevron onPress={() => router.push('/settings/lyrics')} />
-        </SettingsGroup>
-      )}
       {section !== 'queue' && (
-        <SettingsGroup title={t('Player appearance')} description={t('AMLL uses a shared cover transition, full-page lyrics and an artwork mesh background. Your previous player remains available.')}>
+        <SettingsGroup title={t('Player appearance')}>
           <SelectList<PlayerPresentation> label={t('Player layout')}
             options={[{ value: 'amll', label: t('AMLL reference') }, { value: 'resonus', label: t('Resonus layout') }]}
             value={playerPresentation} onChange={setPlayerPresentation} />
           <SelectList<ScreenBackground>
             label={t('Player background')}
+            description={playerPresentation === 'amll' ? t('Applies only to the Resonus layout.') : undefined}
             options={[
               { value: 'none', label: t('Plain') },
               { value: 'color', label: t('Cover color') },
@@ -137,8 +132,7 @@ export function PlayerPreferenceSections({ section = 'all' }: { section?: 'all' 
             value={playerBackground} onChange={setPlayerBackground}
           />
           <SwitchList options={[
-            { label: t('Full-screen artwork'), description: t('Fill the player with cover art and shade the controls for readability.'),
-              value: fullScreenArtwork, onChange: setFullScreenArtwork },
+            { label: t('Full-screen artwork'), value: fullScreenArtwork, onChange: setFullScreenArtwork },
             { label: t('Artwork palette in full player'), value: playerArtworkPalette, onChange: setPlayerArtworkPalette },
             ...(Platform.OS === 'android' ? [{ label: t('Live audio spectrum'),
               description: t('Show frequency bars on the cover while the player is visible.'),
@@ -146,7 +140,6 @@ export function PlayerPreferenceSections({ section = 'all' }: { section?: 'all' 
           ]} />
           <SelectList<PlayerGlassRecipe>
             label={t('Floating popup glass')}
-            description={t('Popup presets keep their reference blur. Artwork colors affect only the full player, never the mini player or tabs.')}
             options={[
               { value: 'dock', label: t('Same as bottom bar') },
               { value: 'menu', label: t('Same as More menu') },
@@ -160,20 +153,10 @@ export function PlayerPreferenceSections({ section = 'all' }: { section?: 'all' 
       )}
       {section !== 'queue' && (
         <SettingsGroup title={t('Mini player')}>
-          <SwitchList
-            options={[
-              // Android draws the blur from Android 12 on (see `BarBlur`).
-              ...(canBlurBars
-                ? [
-                    {
-                      label: t('Mini player blur'),
-                      value: blurMiniPlayer,
-                      onChange: setBlurMiniPlayer,
-                    },
-                  ]
-                : []),
-            ]}
-          />
+          {/* Android draws the blur from Android 12 on (see `BarBlur`). */}
+          {canBlurBars ? <SwitchList options={[
+            { label: t('Mini player blur'), value: blurMiniPlayer, onChange: setBlurMiniPlayer },
+          ]} /> : null}
           <SelectList<MiniPlayerButtons>
             label={t('Buttons next to play')}
             options={[
@@ -275,7 +258,7 @@ export function PlayerPreferenceSections({ section = 'all' }: { section?: 'all' 
       )}
 
       {section !== 'player' && (
-        <SettingsGroup title={t('Queue')}>
+        <SettingsGroup title={section === 'all' ? t('Queue') : undefined}>
         <SwitchList
           options={[
             {

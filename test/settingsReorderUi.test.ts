@@ -32,14 +32,16 @@ function harness(name: keyof typeof screens, local = false) {
   const dockHandler = { workletEventHandler: { eventNames: ['onScroll'] } };
   const dependencies: Record<string, any> = {
     'react/jsx-runtime': JSX,
-    'react-native': { View: 'View', Pressable: 'Pressable', Text: 'Text' },
+    'react-native': { View: 'View', Pressable: 'Pressable', Text: 'Text', StyleSheet: { create: (styles: unknown) => styles } },
     'react-native-reorderable-list': { __esModule: true, default: (props: any) => React.createElement('ReorderList', props,
-      props.data.map((item: any) => React.createElement(React.Fragment, { key: item.key }, props.renderItem({ item }))), props.ListFooterComponent),
-      useReorderableDrag: () => () => drags.push('drag') },
+      props.data.map((item: any, index: number) => React.createElement(React.Fragment, { key: item.key }, props.renderItem({ item, index }))), props.ListFooterComponent),
+      useIsActive: () => false, useReorderableDrag: () => () => drags.push('drag') },
     '@/components/Icon': { __esModule: true, default: 'Icon' },
     '@/components/glass': { GlassSwitch: 'GlassSwitch', GlassPressable: 'GlassButton', GlassSurface() { throw new Error('Ordinary reorder panels should not allocate a glass renderer'); } },
-    '@/components/SettingsUI': { SETTINGS_ROW_LAYOUT: { minHeight: 60, paddingVertical: 8 }, ScreenHeader: 'Header', SettingsSafeArea: 'Safe',
-      SwitchList: 'SwitchList', SettingsGroup: 'Group', SelectList: 'Select', SliderRow: 'Slider' },
+    '@/components/SettingsUI': { ScreenHeader: 'Header', SettingsSafeArea: 'Safe',
+      SwitchList: 'SwitchList', SettingsGroup: 'Group', SelectList: 'Select', SliderRow: 'Slider',
+      settingsStyles: { groupedPanel: { borderRadius: 12, overflow: 'hidden' }, groupedDivider: { height: 0.5 },
+        row: { flexDirection: 'row', minHeight: 60 }, groupedRow: { minHeight: 52 } } },
     '@/hooks/useLiquidDock': { useLiquidDockScrollHandler: () => dockHandler },
     '@/hooks/useScreenBottomPadding': { useScreenBottomPadding: () => 180 },
     '@/hooks/useScreenSize': { useScreenSize: () => ({ width: 400 }), centredPadding: () => 16 },
@@ -63,9 +65,11 @@ function harness(name: keyof typeof screens, local = false) {
     }).outputText, { exports, require(id: string) { assert.ok(Object.hasOwn(dependencies, id), `${name}: ${id}`); return dependencies[id]; } });
     return exports;
   }
+  const reorderUi = load('components/SettingsReorderItem');
+  dependencies['@/components/SettingsReorderItem'] = reorderUi;
   if (name === 'player-buttons') dependencies['@/components/PlayerButtonsEditor'] = load('components/PlayerButtonsEditor');
   const exports = load(`app/settings/${name}`);
-  return { Screen: exports.default, writes, drags, info, preferenceWrites, dockHandler };
+  return { Screen: exports.default, writes, drags, info, preferenceWrites, dockHandler, reorderUi };
 }
 
 test('all seven custom arrangement pages keep their actual reorder, toggle and native scroll contracts after visual normalization', async () => {
@@ -76,6 +80,14 @@ test('all seven custom arrangement pages keep their actual reorder, toggle and n
       assert.equal(h.writes.length, 0, `${name} must not change preferences on mount`);
       const list = root.root.findByType('ReorderList' as any);
       assert.equal(list.props.onScroll, h.dockHandler);
+      assert.equal(list.props.shouldUpdateActiveItem, true);
+      const cells = list.findAllByType(h.reorderUi.SettingsReorderItem);
+      const firstCell = Object.assign({}, ...cells[0].findAllByType('View' as any)[0].props.style);
+      const lastCell = Object.assign({}, ...cells.at(-1)!.findAllByType('View' as any)[0].props.style);
+      assert.equal(firstCell.borderRadius, 12);
+      assert.equal(firstCell.borderBottomLeftRadius, 0);
+      assert.equal(lastCell.borderTopLeftRadius, 0);
+      assert.equal(lastCell.overflow, 'visible', `${name} must not clip the draggable cell`);
       await act(async () => list.props.onReorder({ from: 0, to: 1 }));
       assert.deepEqual(h.writes[0].map((item: any) => item.key), [h.info.keys[1], h.info.keys[0], ...h.info.keys.slice(2)]);
       const handle = root.root.findAllByType('Pressable' as any).find((node) => node.props.accessibilityLabel === 'Reorder')!;

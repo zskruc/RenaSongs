@@ -73,6 +73,18 @@ describe('player clip binding and explicit input admission', () => {
     assert.equal(h.api.LiquidGlassSlider({ value: .5 }).type, h.bindings.get('LiquidGlassSlider'));
   });
 
+  it('converts interactive glass color overrides to native values and retains null for catalog defaults', () => {
+    const h = load();
+    for (const control of [h.api.LiquidGlassToggle, h.api.LiquidGlassSlider]) {
+      assert.equal(control({ activeTrackTintColor: '#123456' }).props.activeTrackTintColor, 0xff123456);
+      assert.equal(control({ activeTrackTintColor: 'transparent' }).props.activeTrackTintColor, 0);
+      assert.equal(control({ activeTrackTintColor: null }).props.activeTrackTintColor, null);
+      assert.equal(control({}).props.activeTrackTintColor, null);
+    }
+    const fallback = load({ glassSupported: false });
+    assert.equal('activeTrackTintColor' in fallback.api.LiquidGlassToggle({ activeTrackTintColor: '#123456' }).props, false);
+  });
+
   it('uses the explicitly named decorative host and unique event while preserving the raw HostFunction', () => {
     const h = load();
     const child = { testID: 'background-only' };

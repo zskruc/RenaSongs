@@ -7,7 +7,7 @@ import * as JSX from 'react/jsx-runtime';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { create as createStore } from 'zustand';
 import ts from 'typescript';
-import { SETTINGS_CATEGORY_PAGES, SETTINGS_HOME_GROUPS } from '../src/lib/settingsNavigation';
+import { SETTINGS_CATEGORY_PAGES, SETTINGS_HOME_GROUPS, SETTINGS_MAINTENANCE_GROUP } from '../src/lib/settingsNavigation';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const ui = Object.fromEntries(['SettingRow', 'SettingsGroup', 'SettingsIntro', 'SettingsPage', 'SelectList', 'SwitchList', 'Field', 'SettingsSafeArea', 'ScreenHeader'].map((name) => [name, name]));
@@ -36,6 +36,10 @@ function harness(route: string) {
     logout: () => accountCalls.push(['logout']), goOffline: async (local: boolean) => { accountCalls.push(['offline', local]); },
     goOnline: async () => { accountCalls.push(['online']); },
   }));
+  const downloads = createStore<{ hydrated: boolean; queue: { status: string }[] }>(() => ({
+    hydrated: true,
+    queue: ['queued', 'downloading', 'paused', 'downloading'].map((status) => ({ status })),
+  }));
   const context = { params: {} as Record<string, string>, picked: null as Record<string, unknown> | null, pickFails: false, exportOk: true };
   const dependencies: Record<string, unknown> = {
     react: React, 'react/jsx-runtime': JSX, 'react-native': { Text: 'Text', View: 'View', Pressable: 'Pressable' },
@@ -43,19 +47,21 @@ function harness(route: string) {
       useLocalSearchParams: () => context.params, Redirect: 'Redirect' },
     '@/hooks/useScrollTopOnReselect': { useScrollTopOnReselect() {} },
     '@/components/DockScrollView': { DockScrollView: 'DockScrollView' },
+    '@/components/SettingsDirectorySearch': { __esModule: true, default: ({ renderDirectory }: { renderDirectory: (recent: null) => React.ReactNode }) => renderDirectory(null) },
     '@/components/Dialog': { Dialog: 'Dialog' },
     '@/components/Icon': { __esModule: true, default: 'Icon' },
     '@/components/BarBlur': { canBlurBars: true },
     '@/components/SettingsUI': { ...ui, settingsStyles: style },
     '@/hooks/useLocalProfile': { useLocalProfile: () => auth.getState().offline && !auth.getState().auth },
-    '@/i18n': { useT: () => (key: string) => key },
+    '@/i18n': { useT: () => (key: string, variables?: Record<string, string | number>) =>
+      Object.entries(variables ?? {}).reduce((label, [name, value]) => label.replace(`{${name}}`, String(value)), key) },
     '@/lib/haptics': { haptic: (kind: string) => buzz.push(kind) },
     '@/lib/settingsFile': { shareSettingsFile: async () => { exports.push('export'); return context.exportOk; },
       pickSettingsFile: async () => { if (context.pickFails) throw new Error('Unreadable'); return context.picked; } },
-    '@/lib/settingsNavigation': { SETTINGS_CATEGORY_PAGES, SETTINGS_HOME_GROUPS },
+    '@/lib/settingsNavigation': { SETTINGS_CATEGORY_PAGES, SETTINGS_HOME_GROUPS, SETTINGS_MAINTENANCE_GROUP },
     '@/store/settings': { useSettings: settings, LANGUAGE_NAMES: { 'zh-CN': '简体中文' }, APP_FONT_LABELS: { system: 'System font' } },
     '@/store/auth': { useAuthStore: auth },
-    '@/store/downloads': { useDownloads: (selector: (state: unknown) => unknown) => selector({ hydrated: true }), anyDownloads: () => true },
+    '@/store/downloads': { useDownloads: downloads, anyDownloads: () => true },
     '@/store/toast': { useToast: (selector: (state: unknown) => unknown) => selector({ show: (message: string) => toasts.push(message) }) },
     '@/theme': { fontSize: {}, radius: {}, useTheme: () => ({}), themed: (fn: (palette: unknown) => unknown) => fn({}) },
   };
@@ -64,7 +70,7 @@ function harness(route: string) {
   const component = route === 'category' ? category.SettingsCategoryPage : load(`app/settings/${route}`, dependencies).default;
   let renderer!: ReactTestRenderer;
   const rows = (type: string, label?: string) => renderer.root.findAll((node) => node.type === type as any && (label === undefined || node.props.label === label));
-  return { changes, pushes, auth, settings, context, imports, exports, toasts, buzz, accountCalls, rows,
+  return { changes, pushes, auth, downloads, settings, context, imports, exports, toasts, buzz, accountCalls, rows,
     toggles: () => rows('SwitchList').flatMap((node) => node.props.options), reset: () => reset,
     mount: async (props?: object) => { await act(async () => { renderer = create(React.createElement(component, props)); }); },
     refresh: async (props?: object) => { await act(async () => { renderer.update(React.createElement(component, props)); }); },
@@ -73,12 +79,13 @@ function harness(route: string) {
 }
 
 test('every new category destination exists and the grouped directory reaches all reorganized detail hubs', () => {
-  const all = [...SETTINGS_HOME_GROUPS.flatMap((group) => group.rows),
+  const home = [...SETTINGS_HOME_GROUPS, SETTINGS_MAINTENANCE_GROUP].flatMap((group) => group.rows);
+  const all = [...home,
     ...Object.values(SETTINGS_CATEGORY_PAGES).flatMap((page) => page.groups.flatMap((group) => group.rows))];
   for (const item of all) {
     assert.ok(existsSync(new URL(`../src/app${item.route}.tsx`, import.meta.url)) || existsSync(new URL(`../src/app${item.route}/index.tsx`, import.meta.url)), item.route);
   }
-  assert.equal(new Set(SETTINGS_HOME_GROUPS.flatMap((group) => group.rows).map((row) => row.route)).size, 8);
+  assert.equal(new Set(home.map((row) => row.route)).size, 9);
 });
 
 test('category navigation keeps server-offline management visible and disabled, and local profiles keep only applicable destinations', async () => {
@@ -182,12 +189,29 @@ test('the settings home preserves the current account and original offline/profi
   const h = harness('index');
   try {
     await h.mount(); assert.equal(h.accountCalls.length, 0); assert.equal(h.changes.length, 0);
+    const summary = () => h.rows('SettingRow', 'Account & connection')[0];
+    assert.equal(summary().props.right, 'Music Lover');
+    assert.equal(summary().props.expanded, false);
+    assert.equal(h.rows('SettingRow', 'Server account').length, 0);
+    assert.equal(h.rows('SettingRow', 'Download manager')[0].props.right, 'Downloading · 2');
+    await act(async () => { h.rows('SettingRow', 'Download manager')[0].props.onPress(); });
+    assert.equal(h.pushes.at(-1), '/settings/download-manager');
+    await act(async () => { h.downloads.setState({ queue: [{ status: 'completed' }] }); });
+    assert.equal(h.rows('SettingRow', 'Download manager')[0].props.right, undefined);
+    await act(async () => { summary().props.onPress(); });
+    assert.equal(summary().props.expanded, true);
+    await act(async () => { h.rows('SettingRow', 'Server account')[0].props.onPress(); });
+    assert.equal(h.pushes.at(-1), '/settings/account');
+    await act(async () => { h.rows('SettingRow', 'Network')[0].props.onPress(); });
+    assert.equal(h.pushes.at(-1), '/settings/network');
     await act(async () => { h.toggles().find((row) => row.label === 'Offline mode').onChange(true); });
     assert.deepEqual(h.accountCalls, [['offline', false]]); assert.equal(h.pushes.at(-1), '/(tabs)');
     await act(async () => { h.rows('SettingRow', 'Change profile')[0].props.onPress(); });
     assert.deepEqual(h.accountCalls.at(-1), ['logout']);
     await act(async () => { h.auth.setState({ offline: true, auth: null }); });
+    assert.equal(summary().props.right, 'Local profile');
     assert.equal(h.rows('SettingRow', 'Network').length, 0); assert.equal(h.toggles().length, 0);
+    assert.equal(h.rows('SettingRow', 'Download manager').length, 0);
     await act(async () => { h.rows('SettingRow', 'Exit local mode')[0].props.onPress(); });
     assert.deepEqual(h.accountCalls.at(-1), ['logout']);
   } finally { await h.close(); }

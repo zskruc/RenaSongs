@@ -8,6 +8,7 @@ import type { ImageColorsResult } from 'react-native-image-colors';
 import ts from 'typescript';
 
 import { createArtworkColorCache } from '../src/lib/artworkColorCache';
+import { artworkAccentFromSample } from '../src/lib/artworkAccentPalette';
 import { BoundedCache } from '../src/lib/boundedCache';
 import * as coverContrast from '../src/lib/coverContrast';
 
@@ -77,13 +78,16 @@ function tintHarness() {
   let reader: (source: string, fallback: string) => Promise<ImageColorsResult> = async () => raw();
   const calls: { source: string; cache: boolean }[] = [];
   const nativeCache = new Map<string, ImageColorsResult>();
+  const disk = new Map<string, string>();
   const colors = { surfaceHighlight: '#333333' };
   const api = compile('../src/hooks/useDominantColor.ts', {
     '@/api/data': { CACHED_COVER: 'cached-cover:', COVER: { thumb: 100 } },
+    '@/components/Cover': { cachedCoverPath: async (source: string) => disk.get(source) },
     '@/theme': { colors, useThemeMode: () => mode },
     '@/lib/boundedCache': { BoundedCache },
     '@/lib/coverContrast': coverContrast,
     '@/lib/artworkColorCache': { artworkColorCache: createArtworkColorCache() },
+    '@/lib/artworkAccentPalette': { artworkAccentFromSample },
     'react-native-image-colors': {
       cache: { getItem: (key: string) => nativeCache.get(key), removeItem: (key: string) => nativeCache.delete(key) },
       getColors: async (source: string, options: { cache: boolean; fallback: string }) => {
@@ -94,11 +98,42 @@ function tintHarness() {
       },
     },
   });
-  return { api, calls, nativeCache,
+  return { api, calls, nativeCache, disk,
     mode: (value: typeof mode) => { mode = value; colors.surfaceHighlight = value === 'dark' ? '#333333' : '#eeeeee'; },
     read: (work: typeof reader) => { reader = work; },
   };
 }
+
+function solidSample(r: number, g: number, b: number) {
+  return Buffer.from(Array.from({ length: 40 * 40 }, () => [r, g, b, 255]).flat()).toString('base64');
+}
+
+test('the app accent uses sampled pixels while background tints reuse the same single decode', async () => {
+  const h = tintHarness(), uri = 'https://art.test/bright?size=600';
+  h.read(async () => ({ ...raw('#28456a'), accentPixels: solidSample(255, 0, 0) }));
+  const [accent, wash] = await Promise.all([h.api.readArtworkAccent(uri), h.api.readSharedCoverTint(uri, 'light')]);
+  assert.equal(accent, '#ff0000');
+  assert.notEqual(wash, accent);
+  assert.equal(h.api.cachedArtworkAccent(uri), accent);
+  await h.api.readSharedCoverTint(uri, 'dark');
+  assert.equal(h.calls.length, 1);
+});
+
+test('offline accents use only a local cached image and remember monochrome results', async () => {
+  const h = tintHarness(), uri = 'https://art.test/offline?size=100';
+  const offline = 'cached-cover:' + uri;
+  assert.equal(await h.api.readArtworkAccent(offline), null);
+  h.disk.set(uri, 'https://other.test/invalid-file');
+  assert.equal(await h.api.readArtworkAccent(offline), null);
+  assert.equal(h.calls.length, 0);
+  h.disk.set(uri, 'file:///cached-art.png');
+  h.read(async () => ({ ...raw(), accentPixels: solidSample(200, 200, 200) }));
+  assert.equal(await h.api.readArtworkAccent(offline), null);
+  assert.equal(h.api.cachedArtworkAccent(offline), null);
+  assert.deepEqual(h.calls.map((call) => call.source), ['file:///cached-art.png']);
+  await h.api.readArtworkAccent(uri);
+  assert.equal(h.calls.length, 1);
+});
 
 test('the existing small palette supplies contrast without extra reads or changing its normalized tint', async () => {
   const h = tintHarness(), uri = 'https://art.test/bright?size=600';

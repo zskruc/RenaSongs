@@ -163,6 +163,7 @@ abstract class LiquidGlassInteractiveControl(context: Context, appContext: AppCo
 }
 
 class LiquidGlassToggleView(context: Context, appContext: AppContext) : LiquidGlassInteractiveControl(context, appContext) {
+  internal var activeTrackTintColor by mutableStateOf<Int?>(null)
   private val controlled = CatalogControlledToggle()
   private var selectedState by mutableStateOf(false)
   internal var value: Boolean
@@ -182,6 +183,7 @@ class LiquidGlassToggleView(context: Context, appContext: AppContext) : LiquidGl
       selected = { value },
       onSelect = ::select,
       backdrop = controlBackdrop(backdrop),
+      activeTrackTintColor = activeTrackTintColor?.let { Color(it) },
       dark = dark,
       enabled = !controlDisabled,
       onInteraction = ::samplingInteraction,
@@ -257,12 +259,13 @@ private fun CatalogLiquidToggle(
   selected: () -> Boolean,
   onSelect: (Boolean) -> Unit,
   backdrop: Backdrop,
+  activeTrackTintColor: Color?,
   dark: Boolean,
   enabled: Boolean,
   onInteraction: (Boolean) -> Unit,
   modifier: Modifier = Modifier
 ) {
-  val accentColor = if (!dark) Color(0xFF34C759) else Color(0xFF30D158)
+  val accentColor = activeTrackTintColor ?: if (!dark) Color(0xFF34C759) else Color(0xFF30D158)
   val trackColor = if (!dark) Color(0xFF787878).copy(0.2f) else Color(0xFF787880).copy(0.36f)
   val density = LocalDensity.current
   val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr

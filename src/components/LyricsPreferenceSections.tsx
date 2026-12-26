@@ -27,7 +27,7 @@ export function LyricsPreferenceSections({ tools = true }: { tools?: boolean }) 
   const setLyricsSource = useSettings((s) => s.setLyricsSource);
   return (
     <>
-      <SettingsGroup title={t('Lyrics source')}>
+      <SettingsGroup>
         <SelectList<LyricsSource>
           label={t('Lyrics source')}
           description={t(
@@ -117,7 +117,7 @@ export function LyricsPreferenceSections({ tools = true }: { tools?: boolean }) 
           onChange={setLyricsCardBackground}
         />
       </SettingsGroup>
-      {tools && <SettingsGroup title={t('Lyrics tools')}>
+      {tools && <SettingsGroup>
         <SettingRow label={t('Lyric sources')} chevron onPress={() => router.push('/settings/lyric-sources')} />
         <SettingRow label={t('Lyrics tools')} description={t('Timing, translation and lyric editing for the selected song.')}
           chevron onPress={() => router.push('/settings/lyrics-tools')} />

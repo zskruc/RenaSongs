@@ -4,13 +4,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { DockScrollView } from '@/components/DockScrollView';
 import { LyricFontText } from '@/components/LyricsTypography';
-import { SelectList, SettingRow, SettingsPage, settingsStyles } from '@/components/SettingsUI';
+import { SelectList, SettingRow, SettingsGroup, SettingsIntro, SettingsPage, SettingsPanel, settingsStyles } from '@/components/SettingsUI';
 import { useT } from '@/i18n';
 import { captureCustomizationOwner, customizationRevision, customizationScope, readLocalCustomization, subscribeCustomizations, writeLocalCustomization } from '@/lib/localCustomizations';
 import { LYRIC_SCRIPTS, type LocalLyricFonts, type LyricFont, type LyricScript } from '@/lib/localCustomizationModels';
 import { useAuthStore } from '@/store/auth';
 import { useSettings } from '@/store/settings';
-import { colors, fontSize, spacing, useTheme } from '@/theme';
+import { colors, spacing, useTheme } from '@/theme';
 
 const LABEL: Record<LyricScript, string> = { chinese: 'Chinese lyric font', latin: 'Latin lyric font', japanese: 'Japanese lyric font', korean: 'Korean lyric font' };
 const OPTIONS: { value: LyricFont; label: string }[] = [
@@ -33,13 +33,19 @@ export default function LyricFontsSettings() {
     catch { if (current()) setError(true); } finally { if (current()) setBusy(false); }
   };
   return <SettingsPage title={t('Lyric fonts')}><DockScrollView contentContainerStyle={settingsStyles.content}>
-    <Text style={{ color: colors.textSecondary, lineHeight: 22 }}>{t('Choose a font for each script. Mixed lines use the whole sentence to distinguish Japanese kanji. Size and weight follow existing lyric settings.')}</Text>
-    <Text style={{ color: colors.text, fontSize: 28, marginVertical: spacing.lg }}><LyricFontText text="歌词 Music 日本語 한글" /></Text>
-    {LYRIC_SCRIPTS.map((language) => <SelectList<LyricFont> key={language} label={t(LABEL[language])} disabled={busy || !settings.isSuccess}
-      value={settings.data?.fonts[language] ?? 'inherit'} onChange={(value) => { void save(language, value); }} options={OPTIONS.filter((option) => option.value !== 'custom' || custom).map((option) => ({ ...option, label: t(option.label) }))} />)}
-    <SettingRow label={t('Import app font')} chevron onPress={() => router.push('/settings/font')} />
-    <SettingRow label={t('Restore default lyric fonts')} onPress={busy ? undefined : () => { void save(); }} />
+    <SettingsIntro description={t('Choose a font for each script. Mixed lines use the whole sentence to distinguish Japanese kanji. Size and weight follow existing lyric settings.')} />
+    <SettingsPanel style={{ padding: spacing.lg }}>
+      <Text style={{ color: colors.text, fontSize: 28, textAlign: 'center' }}><LyricFontText text="歌词 Music 日本語 한글" /></Text>
+    </SettingsPanel>
+    <SettingsGroup>
+      {LYRIC_SCRIPTS.map((language) => <SelectList<LyricFont> key={language} label={t(LABEL[language])} disabled={busy || !settings.isSuccess}
+        value={settings.data?.fonts[language] ?? 'inherit'} onChange={(value) => { void save(language, value); }} options={OPTIONS.filter((option) => option.value !== 'custom' || custom).map((option) => ({ ...option, label: t(option.label) }))} />)}
+    </SettingsGroup>
+    <SettingsGroup>
+      <SettingRow label={t('Import app font')} chevron onPress={() => router.push('/settings/font')} />
+      <SettingRow label={t('Restore default lyric fonts')} onPress={busy ? undefined : () => { void save(); }} />
+    </SettingsGroup>
     {error || settings.isError ? <SettingRow label={t('Retry')} description={t('Could not save lyric fonts. Previous choices were kept.')} onPress={() => { void settings.refetch(); }} /> : null}
-    <Text style={{ color: colors.textSecondary, fontSize: fontSize.sm }}>{t('Apple system fonts are not included. Missing imported fonts fall back to the app font.')}</Text>
+    <Text style={settingsStyles.sectionDescription}>{t('Apple system fonts are not included. Missing imported fonts fall back to the app font.')}</Text>
   </DockScrollView></SettingsPage>;
 }

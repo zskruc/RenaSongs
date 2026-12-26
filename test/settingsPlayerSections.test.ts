@@ -81,6 +81,8 @@ test('moved lyric controls preserve saved values and update the same settings wi
   try {
     await h.mount();
     assert.deepEqual(h.updates, [], 'opening the reorganized page must never apply defaults');
+    const groupTitles = h.rows('SettingsGroup').map((group) => group.props.title);
+    assert.ok(!groupTitles.includes('Lyrics source') && !groupTitles.includes('Lyrics tools'));
     assert.equal(h.rows('SelectList', 'Lyrics source')[0].props.value, 'local');
     assert.equal(h.rows('SliderRow', 'Lyrics size')[0].props.value, 24);
     assert.equal(h.rows('SelectList', 'Lyrics weight')[0].props.value, '500');
@@ -103,6 +105,9 @@ test('player groups keep appearance and gesture controls, navigate to lyrics, an
   try {
     await h.mount();
     assert.deepEqual(h.updates, []);
+    const [shortcuts] = h.rows('SettingsGroup');
+    assert.deepEqual(shortcuts.findAllByType('SettingRow' as any).map((row) => row.props.label), ['Customize player', 'Lyrics']);
+    assert.equal(h.rows('SelectList', 'Player background')[0].props.description, 'Applies only to the Resonus layout.');
     assert.equal(h.rows('SelectList', 'On cover tap')[0].props.value, 'none');
     assert.equal(h.rows('SelectList', 'On cover double tap')[0].props.value, 'screen');
     assert.equal(h.rows('SelectList', 'Lyrics source').length, 0, 'lyrics editing has one dedicated destination');
@@ -117,6 +122,8 @@ test('player groups keep appearance and gesture controls, navigate to lyrics, an
     });
     assert.deepEqual(h.pushes, ['/settings/customize-player', '/settings/lyrics']);
     assert.deepEqual(h.updates, [['playerBackground', 'color']]);
+    await act(async () => { h.settings.setState({ playerPresentation: 'resonus' }); });
+    assert.equal(h.rows('SelectList', 'Player background')[0].props.description, undefined);
     h.context.local = true;
     await act(async () => { h.auth.setState({ auth: null }); });
     assert.ok(!h.toggles().some((row) => row.label === 'Show artist card' || row.label === 'Show rating'));

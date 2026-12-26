@@ -1,23 +1,19 @@
 import { useLiquidDockScrollHandler } from '@/hooks/useLiquidDock';
 import { GlassSwitch } from '@/components/glass';
-import Icon from '@/components/Icon';
-import { Pressable, Text, View } from 'react-native';
-import ReorderableList, {
-  useReorderableDrag,
-  type ReorderableListReorderEvent,
-} from 'react-native-reorderable-list';
+import type Icon from '@/components/Icon';
+import { SettingsReorderItem, SettingsReorderRow } from '@/components/SettingsReorderItem';
+import { Text, View } from 'react-native';
+import ReorderableList, { type ReorderableListReorderEvent } from 'react-native-reorderable-list';
 
-import { SETTINGS_ROW_LAYOUT, SelectList } from '@/components/SettingsUI';
+import { SelectList } from '@/components/SettingsUI';
 import { useAccent } from '@/hooks/useAccent';
 import { useScreenBottomPadding } from '@/hooks/useScreenBottomPadding';
 import { centredPadding, useScreenSize } from '@/hooks/useScreenSize';
 import { useT } from '@/i18n';
-import { haptic } from '@/lib/haptics';
 import { useSettings, type PlayerButton, type PlayerButtonKey } from '@/store/settings';
 import {
   colors,
   fontSize,
-  radius,
   spacing,
   SCREEN_BOTTOM_PADDING,
   themed,
@@ -35,35 +31,19 @@ const BUTTONS: Record<PlayerButtonKey, { label: string; icon: keyof typeof Icon.
 
 function ButtonRow({ button }: { button: PlayerButton }) {
   const t = useT();
-  const drag = useReorderableDrag();
   const setPlayerButton = useSettings((s) => s.setPlayerButton);
   const accent = useAccent();
   const { label, icon } = BUTTONS[button.key];
   return (
-    <View style={styles.row}>
-      <Pressable
-        hitSlop={10}
-        onPressIn={() => {
-          haptic('medium');
-          drag();
-        }}
-        accessibilityRole="button"
-        accessibilityLabel={t('Reorder')}
-      >
-        <Icon name="reorder-two" size={24} color={colors.textSecondary} />
-      </Pressable>
-      <Icon name={icon} size={22} color={colors.textSecondary} />
-      <View style={styles.text}>
-        <Text style={styles.label}>{t(label)}</Text>
-      </View>
+    <SettingsReorderRow label={t(label)} icon={icon}>
       <GlassSwitch
-          accessibilityLabel={t(label)}
+        accessibilityLabel={t(label)}
         value={button.enabled}
         onValueChange={(v) => setPlayerButton(button.key, v)}
         trackColor={{ false: colors.control, true: accent }}
         thumbColor={colors.knob}
       />
-    </View>
+    </SettingsReorderRow>
   );
 }
 
@@ -96,8 +76,13 @@ export function PlayerButtonsEditor() {
       <ReorderableList
         onScroll={dockScroll}
         data={playerButtons}
+        shouldUpdateActiveItem
         keyExtractor={(item) => item.key}
-        renderItem={({ item }) => <ButtonRow button={item} />}
+        renderItem={({ item, index }) => (
+          <SettingsReorderItem index={index} count={playerButtons.length}>
+            <ButtonRow button={item} />
+          </SettingsReorderItem>
+        )}
         onReorder={({ from, to }: ReorderableListReorderEvent) => {
           const next = playerButtons.slice();
           const [moved] = next.splice(from, 1);
@@ -123,16 +108,4 @@ const styles = themed((colors) => ({
     marginBottom: spacing.sm,
   },
   list: { paddingHorizontal: spacing.lg, paddingBottom: SCREEN_BOTTOM_PADDING },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    ...SETTINGS_ROW_LAYOUT,
-    paddingHorizontal: spacing.lg,
-    marginBottom: spacing.sm,
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-  },
-  text: { flex: 1 },
-  label: { color: colors.text, fontSize: fontSize.md, lineHeight: 22, fontWeight: '500' },
 }));

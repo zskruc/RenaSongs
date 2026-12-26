@@ -112,6 +112,45 @@ test('disabled destinations remain readable and inaccessible actions remain disa
   } finally { await act(async () => root?.unmount()); }
 });
 
+test('the settings screen uses one compact panel with right-aligned values and room for switches', async () => {
+  const { UI, palette } = harness();
+  let root!: ReactTestRenderer;
+  try {
+    await act(async () => {
+      root = create(React.createElement(UI.SettingsPage, { title: 'Playback' },
+        React.createElement(UI.SettingsGroup, null,
+          React.createElement(UI.SettingRow, { label: 'Quality', description: 'Choose how music is streamed.', right: 'Original', onPress() {} }),
+          React.createElement(UI.SwitchList, { options: [{ label: 'Normalize', value: true, onChange() {} }] }),
+        )));
+    });
+    const views = root.root.findAllByType('View' as any);
+    const panels = views.filter((view) => flatten(view.props.style).backgroundColor === palette.surface);
+    assert.equal(panels.length, 1);
+    assert.equal(flatten(panels[0].props.style).borderRadius, 12);
+    assert.equal(views.filter((view) => flatten(view.props.style).height === 0.5).length, 1);
+    const rows = root.root.findAllByType('Pressable' as any);
+    for (const row of rows) {
+      const style = flatten(row.props.style({ pressed: false }));
+      assert.equal(style.minHeight, GLASS_SWITCH_SIZE.touchHeight + 8);
+      assert.equal(style.paddingHorizontal, 16);
+      assert.equal(style.height, undefined);
+    }
+    assert.equal(rows[0].props.accessibilityValue.text, 'Original');
+    const text = (content: string) => root.root.findAllByType('Text' as any).find((node) => node.props.children === content);
+    const title = flatten(text('Quality')?.props.style);
+    const description = flatten(text('Choose how music is streamed.')?.props.style);
+    const value = flatten(text('Original')?.props.style);
+    assert.equal(title.color, palette.text);
+    assert.equal(title.fontWeight, '600');
+    assert.ok(title.fontSize > description.fontSize);
+    assert.equal(description.color, palette.textSecondary);
+    assert.equal(text('Choose how music is streamed.')?.props.numberOfLines, undefined);
+    assert.equal(value.fontSize, description.fontSize);
+    assert.equal(value.textAlign, 'right');
+    assert.equal(root.root.findByType('GlassSwitch' as any).props.value, true);
+  } finally { await act(async () => root?.unmount()); }
+});
+
 test('theme changes update panel and label together without changing glass controls or their saved values', async () => {
   const h = harness(), { UI } = h; let root!: ReactTestRenderer;
   try {

@@ -124,7 +124,7 @@ function harness() {
   const text = (label: string) => find(tree, (node) => node.type === 'Text' && node.props.children === label)!;
   const action = () => find(tree, (node) => node.type === glass.GlassPressable)!;
   render();
-  return { render, theme, tuning, nativeGlass, timers, backdrop, material, text, action, settings, tree: () => tree,
+  return { render, theme, tuning, glass, nativeGlass, timers, backdrop, material, text, action, settings, tree: () => tree,
     profile: tuningModule.resolveGlassProfile, nativeCalls,
     flushMotion() { for (const { prepare, react } of reactions) { const state = prepare(); assert.equal(state, null); react(state); } },
     subscriptions: () => themeSubscriptions,
@@ -132,6 +132,37 @@ function harness() {
     actionHost: () => glass.GlassPressable(action().props, null) as Element,
   };
 }
+
+describe('glass control color selection', () => {
+  it('updates a bare switch with the current theme and respects explicit checked colors', () => {
+    const h = harness();
+    try {
+      const first = h.glass.GlassSwitch({ value: true }).props.children.props.activeTrackTintColor;
+      h.theme.applyAccents('#DB46AC', '#DB46AC');
+      const updated = h.glass.GlassSwitch({ value: true }).props.children.props.activeTrackTintColor;
+      assert.notEqual(first, updated);
+      assert.equal(updated, h.theme.colors.accent);
+      assert.equal(h.glass.GlassSwitch({ trackColor: { true: '#FE843A' } }).props.children.props.activeTrackTintColor, '#FE843A');
+      assert.equal(h.glass.GlassSwitch({ trackColor: { true: null } }).props.children.props.activeTrackTintColor, null);
+      h.nativeGlass.isLiquidGlassAvailable = false;
+      assert.equal(h.glass.GlassSwitch({}).props.children.props.trackColor.true, updated);
+    } finally { h.unmount(); }
+  });
+
+  it('uses a settings slider track color unless the caller explicitly chooses an artwork color or catalog default', () => {
+    const h = harness();
+    try {
+      const normal = { minimumTrackTintColor: '#DB46AC' };
+      assert.equal(h.glass.GlassSlider(normal).props.children.props.activeTrackTintColor, '#DB46AC');
+      const artwork = { ...normal, activeTrackTintColor: '#FE843A' };
+      assert.equal(h.glass.GlassSlider(artwork).props.children.props.activeTrackTintColor, '#FE843A');
+      assert.equal(h.glass.GlassSlider({ ...normal, activeTrackTintColor: null }).props.children.props.activeTrackTintColor, null);
+      h.nativeGlass.isLiquidGlassAvailable = false;
+      assert.equal(h.glass.GlassSlider(normal).props.minimumTrackTintColor, '#DB46AC');
+      assert.equal(h.glass.GlassSlider(artwork).props.minimumTrackTintColor, '#FE843A');
+    } finally { h.unmount(); }
+  });
+});
 
 describe('shared queue notification with MiniPlayer glass', () => {
   it('uses the current MiniPlayer material without a wash or dock motion and updates themed ink in place', () => {

@@ -10,7 +10,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { createPlaylist, createPlaylistFromSongs, getPlaylist } from '@/api/data';
 import type { Song } from '@/api/subsonic';
-import { SettingsPage, SettingRow, settingsStyles } from '@/components/SettingsUI';
+import { SettingRow, SettingsGroup, SettingsListItem, SettingsPage, settingsStyles } from '@/components/SettingsUI';
 import { SheetModal } from '@/components/SheetModal';
 import { useT } from '@/i18n';
 import { readMusicCatalog, type MusicCatalog } from '@/lib/musicToolsCatalog';
@@ -153,42 +153,55 @@ export default function PlaylistExchangeScreen() {
     {changed ? <Text style={styles.notice}>{t('Library changed. Reopen this page.')}</Text> : <MatchList
       data={matches} keyExtractor={(_, index) => String(index)} initialNumToRender={12} maxToRenderPerBatch={10} windowSize={5}
       onScroll={dockScroll} scrollEventThrottle={16}
-      keyboardShouldPersistTaps="handled" contentContainerStyle={[settingsStyles.content, { paddingBottom: bottom }]}
-      ListHeaderComponent={<>
+      keyboardShouldPersistTaps="handled" contentContainerStyle={[settingsStyles.content, { gap: 0, paddingBottom: bottom }]}
+      ListHeaderComponent={<View style={styles.header}>
         <Text style={styles.notice}>{t('Import matches music in this library; it never downloads links or replaces an existing playlist.')}</Text>
-        {playlistId ? <>
+        {playlistId ? <SettingsGroup>
           <SettingRow label={t('Export JSON playlist')} description={t('Portable song metadata without account credentials.')} onPress={busy ? undefined : () => void exportFile('json')} />
           <SettingRow label={t('Export M3U8 playlist')} description={t('Relative music paths, without authenticated stream links.')} onPress={busy ? undefined : () => void exportFile('m3u8')} />
-        </> : null}
+        </SettingsGroup> : null}
         <SettingRow label={t('Choose playlist file')} description={t('M3U, M3U8 or Resonus JSON; up to 10,000 tracks.')} onPress={busy ? undefined : () => void chooseFile()} />
         {busy ? <View style={styles.status}><ActivityIndicator /><Text style={styles.text}>{t('Working…')} {progress || ''}</Text></View> : null}
         {message ? <Text style={styles.error}>{message}</Text> : null}
         {matches.length ? <>
-          <TextInput accessibilityLabel={t('Playlist name')} value={name} onChangeText={setName} editable={!busy} style={styles.input} placeholder={t('Playlist name')} placeholderTextColor={styles.muted.color} />
+          <TextInput accessibilityLabel={t('Playlist name')} value={name} onChangeText={setName} editable={!busy} style={[settingsStyles.textInput, styles.input]} placeholder={t('Playlist name')} placeholderTextColor={styles.muted.color} />
           <Text style={styles.notice}>{t('{matched} matched, {unmatched} need review', { matched, unmatched: matches.length - matched })}</Text>
-          <SettingRow label={t('Import with missing-track placeholders')} right={String(matched)} onPress={!busy && matches.length ? () => void importNew() : undefined} />
-          {matched < matches.length ? <SettingRow label={t('Save unmatched tracks')} onPress={busy ? undefined : () => void share(unmatchedReport(matches), 'json', 'application/json').catch(() => setMessage(t("Couldn't complete the action")))} /> : null}
+          <SettingsGroup>
+            <SettingRow label={t('Import with missing-track placeholders')} right={String(matched)} onPress={!busy && matches.length ? () => void importNew() : undefined} />
+            {matched < matches.length ? <SettingRow label={t('Save unmatched tracks')} onPress={busy ? undefined : () => void share(unmatchedReport(matches), 'json', 'application/json').catch(() => setMessage(t("Couldn't complete the action")))} /> : null}
+          </SettingsGroup>
         </> : null}
-      </>}
-      renderItem={({ item, index }) => <Pressable disabled={busy} style={styles.row} onPress={() => { setChoice(index); setQuery(''); picker.current(); }}>
-        <View style={{ flex: 1 }}><Text style={styles.text}>{index + 1}. {item.track.title}</Text><Text style={styles.muted}>{item.track.artist}</Text>
-          <Text style={item.selected ? styles.matched : styles.muted}>{item.selected ? `${item.selected.title} · ${item.selected.artist ?? ''}` : t('Choose a match or skip')}</Text></View>
-      </Pressable>} />}
+      </View>}
+      renderItem={({ item, index }) => <SettingsListItem first={index === 0} last={index === matches.length - 1}>
+        <Pressable accessibilityRole="button" disabled={busy}
+          style={({ pressed }) => [settingsStyles.row, settingsStyles.groupedRow, pressed && settingsStyles.pressedRow]}
+          onPress={() => { setChoice(index); setQuery(''); picker.current(); }}>
+          <View style={settingsStyles.rowLabelBox}>
+            <Text style={settingsStyles.rowLabel}>{index + 1}. {item.track.title}</Text>
+            <Text style={settingsStyles.rowDescription}>{item.track.artist}</Text>
+            <Text style={[settingsStyles.rowDescription, item.selected && styles.matched]}>
+              {item.selected ? `${item.selected.title} · ${item.selected.artist ?? ''}` : t('Choose a match or skip')}
+            </Text>
+          </View>
+        </Pressable>
+      </SettingsListItem>} />}
     <SheetModal openRef={picker}>{(close) => <>
       <Text style={styles.text}>{t('Choose a match or skip')}</Text>
-      <TextInput style={styles.input} value={query} onChangeText={setQuery} placeholder={t('Search this library')} placeholderTextColor={styles.muted.color} />
+      <TextInput style={[settingsStyles.textInput, styles.input]} value={query} onChangeText={setQuery} placeholder={t('Search this library')} placeholderTextColor={styles.muted.color} />
       <Text style={styles.notice}>{t('Showing up to 50 candidates. Refine the search if needed.')}</Text>
       <SettingRow label={t('Skip this track')} onPress={() => { if (choice !== null && valid()) setMatches((rows) => rows.map((row, index) => index === choice ? { ...row, selected: undefined } : row)); close(); }} />
-      {candidates.map((song) => <SettingRow key={song.id} label={song.title} description={`${song.artist ?? ''} · ${song.album ?? ''} · ${Math.round(song.duration ?? 0)}s`}
-        onPress={() => { if (choice !== null && valid()) setMatches((rows) => rows.map((row, index) => index === choice ? { ...row, selected: song } : row)); close(); }} />)}
+      <SettingsGroup>
+        {candidates.map((song) => <SettingRow key={song.id} label={song.title} description={`${song.artist ?? ''} · ${song.album ?? ''} · ${Math.round(song.duration ?? 0)}s`}
+          onPress={() => { if (choice !== null && valid()) setMatches((rows) => rows.map((row, index) => index === choice ? { ...row, selected: song } : row)); close(); }} />)}
+      </SettingsGroup>
     </>}</SheetModal>
   </SettingsPage>;
 }
 const styles = themed((c) => ({
+  header: { gap: spacing.sm, paddingBottom: spacing.sm },
   notice: { color: c.textSecondary, fontSize: fontSize.sm, lineHeight: 21, paddingVertical: 12 },
-  text: { color: c.text, fontSize: fontSize.sm, lineHeight: 22 }, muted: { color: c.textMuted, fontSize: fontSize.xs, lineHeight: 19 },
-  matched: { color: c.accent, fontSize: fontSize.xs, lineHeight: 19 }, error: { color: c.danger, paddingVertical: 12 },
-  input: { minHeight: 48, color: c.text, backgroundColor: c.surfaceHighlight, borderRadius: 12, paddingHorizontal: 12, marginVertical: 8 },
-  row: { minHeight: 64, paddingVertical: 10, borderBottomWidth: .5, borderBottomColor: c.border },
+  text: { color: c.text, fontSize: fontSize.sm, lineHeight: 22 }, muted: { color: c.textMuted },
+  matched: { color: c.accent }, error: { color: c.danger, paddingVertical: 12 },
+  input: { minHeight: 48, marginVertical: 8 },
   status: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: 14 },
 }));
