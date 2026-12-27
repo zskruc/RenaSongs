@@ -18,7 +18,7 @@ RenaSongs（原名 Resonus Glass）基于 [juananzzz/resonus](https://github.com
 
 此前发布的安装包仍可能显示旧名称 Resonus Glass；RenaSongs 名称与图标随新版安装包生效，历史附件文件名保留不变。
 
-新功能测试请下载 **[0.8.14.1-preview.4 预发布](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.14.1-preview.4)**，Android 更新编号 `224`。本版简化设置分组，并已在三星验证切歌取色与黑白封面回退。预发布版从 GitHub 手动下载安装。
+新功能测试请下载 **[0.8.15.1-preview.2 预发布](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.15.1-preview.2)**，Android 更新编号 `226`。在三星上验证了断网冷启动后恢复网络，从原暂停位置继续播放并保留队列顺序。预发布版从 GitHub 手动下载安装。
 
 Android 13 及以上支持原生折射和定向高光；Android 12 使用 GPU 模糊；更早版本使用界面回退效果。实际效果与流畅度取决于设备和系统状态。
 
@@ -65,7 +65,7 @@ App 内 **设置 → 关于** 的 GitHub、更新内容和检查更新均指向�
 
 | 渠道 | 版本 | Android 更新编号 | 获取方式 |
 | --- | --- | --- | --- |
-| 当前预发布 | `0.8.14.1-preview.4` | `224` | [预发布 APK](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.14.1-preview.4) · [改动与验证](./CHANGELOG.md#08141-preview4---2026-12-27) |
+| 当前预发布 | `0.8.15.1-preview.2` | `226` | [预发布 APK](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.15.1-preview.2) · [改动与验证](./CHANGELOG.md#08151-preview2---2026-12-27) |
 | 先前预发布 | `0.8.11.1-preview.2` | `212` | [预发布 APK](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.11.1-preview.2) |
 | 先前预发布 | `0.8.10.1-preview.3` | `208` | [预发布 APK](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.10.1-preview.3) · [改动与验证](./CHANGELOG.md#08101-preview3---2026-12-10) |
 | 先前预发布 | `0.8.8.1-preview.24` | `203` | [预发布 APK](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.8.1-preview.24) · [改动与验证](./CHANGELOG.md#0881-preview24---2026-11-19) |
@@ -183,7 +183,7 @@ bash scripts/build-glass-preview.sh
 
 | 内容 | 链接 |
 | --- | --- |
-| 本次预发布 | [224 版改动与验证](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.14.1-preview.4) |
+| 本次预发布 | [226 版改动与验证](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.15.1-preview.2) |
 | 版本变化与 APK | [更新日志](./CHANGELOG.md) · [Releases](https://github.com/zskruc/RenaSongs/releases) |
 | 功能与验证范围 | [Glass 说明](./docs/LIQUID-GLASS-PREVIEW.md) |
 | 歌单双布局与七项音乐工具 | [入口、用法、边界与后续建议（中英）](./docs/PLAYLIST-MUSIC-TOOLS-PREVIEW-3.md) |

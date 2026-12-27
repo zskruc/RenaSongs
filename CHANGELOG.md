@@ -20,6 +20,11 @@ Android 测试版 / Android preview · versionCode `226` · ARM64
 - 修复断网冷启动后点播放无声的问题。恢复连接后重新加载当前歌曲，从原暂停位置继续，并保留队列顺序。
 - Retry a failed Android audio source when Play is pressed after an offline cold start. Resume the selected track at its saved position and keep the queue order.
 
+### Validation
+
+- 三星断网冷启动后恢复网络，单次点按从 49.501 秒续播，121 首队列顺序保留。设备媒体音量为零，验收核对了音频流请求、Android 音轨启动和播放进度。2,383 项回归测试通过。
+- On Samsung, one Play tap after reconnecting resumed at 49.501 seconds in the same process, with all 121 tracks in order. With device media volume at zero, validation used the stream request, Android AudioTrack state, and playback progress. All 2,383 regression tests passed.
+
 ## [0.8.15.1-preview.1] - 2026-12-27
 
 Android 测试版 / Android preview · versionCode `225` · ARM64
