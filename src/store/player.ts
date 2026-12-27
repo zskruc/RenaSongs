@@ -5159,8 +5159,39 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       if (queue[index]) void loadIndex(index, true);
       return;
     }
+    const song = currentSong(state);
+    if (Platform.OS === 'android' && !state.isPlaying && song) {
+      // Media3 goes idle after a preparation error. Calling play() on that
+      // item does not prepare it again, even after the connection is back.
+      let idle = false;
+      try {
+        const status = p.currentStatus;
+        idle = status.playbackState === 'idle' && !status.isLoaded && !status.isBuffering;
+      } catch {
+        // A player handle can be replaced while the native status is read.
+      }
+      if (idle) {
+        const owner = queueRequestOwner();
+        // Loading another offline-playable occurrence would apply this
+        // track's resume position to the wrong song.
+        if (owner.offline && !playableOffline(song)) {
+          useToast.getState().show(tg('Nothing here is downloaded'));
+          return;
+        }
+        const intent = listeningIntent;
+        const loading = { ...owner, load: owner.load + 1 };
+        const current = () => listeningIntent === intent && activePlayer() === p && !remoteKind()
+          && (ownsQueueRequest(owner) || ownsQueueRequest(loading));
+        void loadIndex(state.index, true, undefined, {
+          seconds: state.positionSec,
+          requestOffset: needsOffsetSeek(song),
+          current,
+        });
+        return;
+      }
+    }
     // Effective volume of the current track (user × ReplayGain).
-    const vol = effectiveVolume(currentSong(get()));
+    const vol = effectiveVolume(song);
     const ramp = pauseRampDuration();
     // An instant toggle still supersedes a pending pause callback from an
     // earlier preference value. Only the current intent may settle playback.

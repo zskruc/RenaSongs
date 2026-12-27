@@ -13,6 +13,13 @@ preserved upstream history.
 Releases before 0.2.1 are only listed on the
 [GitHub releases page](https://github.com/juananzzz/resonus/releases).
 
+## [0.8.15.1-preview.2] - 2026-12-27
+
+Android 测试版 / Android preview · versionCode `226` · ARM64
+
+- 修复断网冷启动后点播放无声的问题。恢复连接后重新加载当前歌曲，从原暂停位置继续，并保留队列顺序。
+- Retry a failed Android audio source when Play is pressed after an offline cold start. Resume the selected track at its saved position and keep the queue order.
+
 ## [0.8.15.1-preview.1] - 2026-12-27
 
 Android 测试版 / Android preview · versionCode `225` · ARM64

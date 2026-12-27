@@ -10,7 +10,7 @@ const source = readFileSync(new URL('../src/store/player.ts', import.meta.url), 
 const ast = ts.createSourceFile('player.ts', source, ts.ScriptTarget.Latest, true);
 const functions = new Set(['safeKey', 'serverQueueKey', 'queueStorageKey', 'queueRequestOwner', 'ownsQueueRequest', 'savedSpeed', 'isRepeatMode',
   'queueSnapshotMatches', 'commitQueuePayload', 'savePositionCheckpoint', 'saveQueueLocal', 'clearQueueLocal',
-  'isOpenListTrack', 'currentSong', 'reloadCurrent']);
+  'isOpenListTrack', 'currentSong', 'reloadCurrent', 'replaceSource']);
 const variables = new Set(['queueDirty', 'queueContentVersion', 'queueSaveContext', 'queueWriteTails', 'lastPositionCheckpointAt',
   'localSavedAt', 'loadToken', 'resumeSeekGeneration', 'speedIntentGeneration', 'listeningIntent', 'chapterStoppedLoad',
   'queueNeedsSource', 'finishedSourceGeneration', 'activeSourceGeneration',
@@ -32,6 +32,7 @@ const executable = ts.transpileModule(`${declarations}\nexports.save=saveQueueLo
 exports.restore=${restore};exports.toggle=${toggle};exports.remove=${remove};exports.observe=(st,prev)=>{${dirty}};
 exports.current=()=>queueSaveContext?.current();exports.savedAt=()=>localSavedAt;
 exports.cancel=()=>{loadToken++;};exports.seekIntent=()=>{resumeSeekGeneration++;};
+exports.installSource=()=>replaceSource(activePlayer(), 'test://restored-song');
 exports.flush=async()=>{await Promise.allSettled([...queueWriteTails.values()]);};`, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
 }).outputText;
@@ -47,6 +48,12 @@ function harness() {
   const app = { currentState: 'background' }, disk = new Map<string, string>();
   const writes: any[] = [], checkpoints: any[] = [], positions = new Map<string, any>(), loads: string[] = [], seeks: number[] = [];
   const loadAutoplay: boolean[] = [], output: string[] = [];
+  const loadStarts: ({ seconds: number; requestOffset: boolean; current?: () => boolean } | undefined)[] = [];
+  const native = {
+    currentStatus: { isLoaded: true, isBuffering: false, playbackState: 'ready', error: null, currentTime: 0 },
+    replace() {},
+    pause: () => output.push('pause'), play: () => output.push('play'),
+  };
   const api: any = {}, noop = () => {}, profileScopeId = () => auth.getState().auth.serverUrl;
   const authModule = { useAuthStore: auth, profileScopeId };
   function load(path: string, imports: Record<string, any>) {
@@ -58,7 +65,8 @@ function harness() {
   }
   const owner = load('src/lib/lyricOwner.ts', { '@/store/auth': authModule });
   const identity = load('src/lib/playbackCheckpoint.ts', { 'expo-crypto': {}, 'expo-file-system/legacy': { documentDirectory: 'file:///test/' }, './lyricOwner': owner });
-  const host: any = { exports: api, Date: { now: () => now }, AppState: app, usePlayerStore: state, useAuthStore: auth,
+  const host: any = { exports: api, Date: { now: () => now }, AppState: app, Platform: { OS: 'android' },
+    usePlayerStore: state, useAuthStore: auth,
     removeFrom, resumableAt, songOver, playableOffline: () => true,
     nextIndex: () => nextPlayable(state.getState().queue, state.getState().index, state.getState().repeat),
     get: state.getState, set: state.setState, profileScopeId, primaryUrl: (value: any) => value.serverUrl,
@@ -84,18 +92,20 @@ function harness() {
     clearPlaybackCheckpoint: async (profile: string, key: string) => { positions.delete(profile + key); },
     attachAppState: noop, queueOrigin: '', resetWarmed: noop,
     cancelPlaybackRecovery: noop, endBootQuiet: noop, remoteKind: () => null, isManualOffline: () => false,
-    activePlayer: () => ({ pause: () => output.push('pause'), play: () => output.push('play') }),
-    scheduleSync: noop,
-    loadIndex: async (index: number, autoplay: boolean) => {
+    activePlayer: () => native, queuedNext: null, preparingNext: null,
+    effectiveVolume: () => 1, pauseRampDuration: () => 0, pauseFadeTimer: null, streamOffsetSec: 0, checkSilentResume: noop,
+    needsOffsetSeek: () => false, scheduleSync: noop,
+    loadIndex: async (index: number, autoplay: boolean, _recovery: unknown, start?: typeof loadStarts[number]) => {
       api.cancel();
       loads.push(state.getState().queue[index].id);
       loadAutoplay.push(autoplay);
+      loadStarts.push(start);
       return true;
     },
     seekActive: (position: number) => seeks.push(position),
   };
   runInNewContext(executable, host); state.subscribe(api.observe);
-  return { api, state, auth, a, b, app, disk, writes, checkpoints, positions, loads, loadAutoplay, seeks, output,
+  return { api, state, auth, a, b, app, disk, writes, checkpoints, positions, loads, loadAutoplay, loadStarts, seeks, output, native,
     advance(ms: number) { now += ms; }, hold(promise: Promise<unknown>) { hold = promise; },
     fail(value: boolean) { fail = value; }, checkpointRead(value: Promise<any>) { checkpointRead = value; },
     async flush() { await api.flush(); await tick(); },
@@ -180,6 +190,52 @@ test('an OpenList queue cold-restores the checkpoint without loading a source un
   assert.deepEqual(h.loads, [queue[0].id]);
   assert.deepEqual(h.loadAutoplay, [true]);
   assert.deepEqual(h.seeks, [74]);
+});
+
+test('Play after a failed cold restore reloads the same queue item at its saved position', async () => {
+  const h = harness();
+  const queue = ['before', 'selected', 'after', 'last'].map((id) => ({ id, duration: 100 }));
+  const positionSec = 48.502;
+  h.state.setState({ queue, index: 1, positionSec });
+  h.api.save(true); await h.flush();
+  h.state.setState({ queue: [], index: 0, positionSec: 0 });
+
+  assert.equal(await h.api.restore(), true);
+  assert.equal(h.state.getState().isPlaying, false);
+  // The bridge accepted the paused source before Media3 reported its failure.
+  // Its synchronous status exposes idle/unloaded even after the connection returns.
+  h.api.installSource();
+  h.native.currentStatus.isLoaded = false;
+  h.native.currentStatus.playbackState = 'idle';
+  const attempts = h.loads.length;
+  h.api.toggle(); await tick();
+
+  assert.deepEqual(h.output, []);
+  assert.deepEqual(h.loads.slice(attempts), ['selected']);
+  assert.equal(h.loadAutoplay.at(-1), true);
+  const start = h.loadStarts.at(-1);
+  assert.equal(start?.seconds, positionSec);
+  assert.equal(start?.requestOffset, false);
+  assert.equal(h.state.getState().positionSec, positionSec);
+  assert.equal(h.state.getState().index, 1);
+  assert.deepEqual(Array.from(h.state.getState().queue, ({ id }: { id: string }) => id), queue.map(({ id }) => id));
+  assert.equal(start?.current?.(), true);
+  h.api.seekIntent();
+  assert.equal(start?.current?.(), false);
+});
+
+test('a ready or buffering Android source keeps normal native resume', async () => {
+  for (const isBuffering of [false, true]) {
+    const h = harness();
+    h.state.setState({ isPlaying: false, positionSec: 48, durationSec: 100 });
+    h.api.installSource();
+    h.native.currentStatus.isLoaded = !isBuffering;
+    h.native.currentStatus.isBuffering = isBuffering;
+    h.native.currentStatus.playbackState = isBuffering ? 'buffering' : 'ready';
+    h.api.toggle(); await tick();
+    assert.deepEqual(h.output, ['play']);
+    assert.deepEqual(h.loads, []);
+  }
 });
 
 test('queued full writes serialize, account ABA revokes ownership, and old completions cannot create a checkpoint', async () => {
