@@ -85,6 +85,24 @@ test('legacy podcast databases migrate subscriptions atomically and isolate favo
   assert.deepEqual([...await Db.addedIds('a')], ['show']);
 });
 
+test('a large feed crosses episode insert batches and rolls back atomically after a partial insert', async () => {
+  const { Db } = databaseHarness(true);
+  const episodes = Array.from({ length: 251 }, (_, i) => ({
+    id: `show/${i}`, channelId: 'show', title: `Episode ${i}`, publishedAt: i + 1,
+  }));
+  await Db.listAllEpisodes('a', 'show');
+  let checkpoints = 0;
+  // The guard allows the delete and the first chunk, then retires before the second.
+  const task = Db.replaceEpisodes('a', 'show', episodes, () => ++checkpoints <= 2);
+  await assert.rejects(task, /scope changed/i);
+  assert.equal((await Db.listAllEpisodes('a', 'show'))[0].id, 'show/old');
+  await Db.replaceEpisodes('a', 'show', episodes);
+  const rows = await Db.listAllEpisodes('a', 'show');
+  assert.equal(rows.length, 251);
+  assert.equal(rows[0].id, 'show/250');
+  assert.equal(rows.at(-1).id, 'show/0');
+});
+
 test('feed refresh retains downloaded episodes missing from a trimmed feed and rolls back a cancelled replacement', async () => {
   const { Db, files } = databaseHarness();
   const old = { id: 'show/old', channelId: 'show', title: 'Keep my offline episode', url: 'https://audio.test/old.mp3' };

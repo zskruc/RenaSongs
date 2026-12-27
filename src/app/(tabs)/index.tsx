@@ -25,7 +25,7 @@ import {
   getRandomArtists,
   getPlaylists,
   getRandomSongs,
-  getSongList,
+  getPlayedSongs,
   type Album,
   type Artist,
   type Playlist,
@@ -506,7 +506,7 @@ function MostPlayedSongsSection({ title }: { title: string }) {
   const currentId = usePlayerStore((s) => s.queue[s.index]?.id);
   const { data: sourceData, isLoading } = useQuery({
     queryKey: ['browseSongs', 'frequent', count],
-    queryFn: () => getSongList('frequent', count),
+    queryFn: () => getPlayedSongs('frequent', count),
     enabled: canFetch,
   });
   const data = useShelfItems(sourceData);

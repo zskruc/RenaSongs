@@ -12,7 +12,6 @@ import { create } from 'zustand';
 import {
   changeServerPassword,
   makeAuth,
-  normalizeUrl,
   ping,
   reachable,
   SubsonicRequestError,
@@ -24,6 +23,7 @@ import { bump, timed } from '@/lib/perfLog';
 import { clearLocalCatalog, folderSetKey } from '@/lib/localLibrary';
 import { deleteProfileData } from '@/lib/profileData';
 import { setOfflineMode } from '@/api/netGate';
+import { resolveServerUrl } from '@/api/serverAddress';
 import { clearProfileCache, queryClient } from '@/lib/query';
 import { deleteItem, getItem, setItem, setItemStrict } from '@/lib/storage';
 import { settleUndo } from './toast';
@@ -286,7 +286,7 @@ interface AuthState {
    */
   goOffline: (auto: boolean) => Promise<void>;
   /** Goes back online on the same account (instant, no re-login). */
-  goOnline: () => Promise<void>;
+  goOnline: (url?: string) => Promise<void>;
   setOfflineSource: (source: OfflineSource | null) => Promise<void>;
   /** Changes which folders the local profile reads, keeping everything else it
    *  has. Not `setOfflineSource`: that one is for choosing a source from
@@ -360,7 +360,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   login: async (serverUrl, username, password, serverType, plainAuth, withApiKey) => {
     const intent = ++sessionIntent;
-    const base = await makeAuth(serverUrl, username, password, serverType, plainAuth, withApiKey);
+    const address = await resolveServerUrl(serverUrl);
+    if (intent !== sessionIntent) return;
+    const base = await makeAuth(address, username, password, serverType, plainAuth, withApiKey);
     const auth: ServerProfile = {
       ...base,
       // Born with its URL as the only candidate; more are added from Settings › Network.
@@ -513,7 +515,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   addServerUrl: async (url) => {
     const current = get().auth;
     if (!current) return 'unreachable';
-    const norm = normalizeUrl(url);
+    const norm = await resolveServerUrl(url);
+    if (get().auth !== current) return 'unreachable';
     const urls = current.urls ?? [current.serverUrl];
     if (urls.includes(norm)) return 'duplicate';
     // Must respond with current credentials: this confirms it's the same
@@ -530,7 +533,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   editServerUrl: async (url, next) => {
     const current = get().auth;
     if (!current) return 'unreachable';
-    const norm = normalizeUrl(next);
+    const norm = await resolveServerUrl(next);
+    if (get().auth !== current) return 'unreachable';
     const urls = current.urls ?? [current.serverUrl];
     if (!urls.includes(url)) return 'unreachable';
     if (norm === url) return 'ok';
@@ -647,12 +651,14 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (changed) void queryClient.invalidateQueries();
   },
 
-  goOnline: async () => {
+  goOnline: async (url) => {
     bump('offline · came back');
-    // Instant return to the same account (auth intact). Playback is not
-    // touched; views recalculate against the server when cache is cleared.
+    // Keep the profile, and route the outbox through the address that answered.
     const current = get().auth;
     if (!get().offline || !current) return;
+    const automatic = get().autoOffline;
+    const moved = !!url && url !== current.serverUrl && !!current.urls?.includes(url);
+    const active = moved ? { ...current, serverUrl: url } : current;
     await settleUndo();
     // See goOffline: selective invalidation instead of `clear()`, to avoid
     // discarding all cache and refetching everything at once on reconnect.
@@ -661,21 +667,30 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // for is precisely to make them. Coming back online is already decided by
     // the time we are here, so nothing is lost by saying so first.
     const changed = await writeSession(async () => {
-      if (get().auth !== current || !get().offline) return false;
+      if (get().auth !== current || !get().offline || get().autoOffline !== automatic) return false;
+      if (url && !automatic) return false;
+      const profiles = moved ? get().profiles.map((p) =>
+        p._type === 'server' && sameAccount(current, p) ? { ...p, serverUrl: url } : p) : get().profiles;
+      if (moved) {
+        await setItemStrict(ACTIVE_KEY, JSON.stringify(active));
+        await setItemStrict(PROFILES_KEY, JSON.stringify(profiles));
+      }
       await deleteItem(OFFLINE_KEY);
       await deleteItem(OFFLINE_AUTO_KEY);
-      set({ offline: false, autoOffline: false });
+      set({ auth: active, profiles, offline: false, autoOffline: false });
       return true;
     });
-    if (!changed) return;
+    if (!changed || get().auth !== active || get().offline) return;
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    if (moved) require('./player').usePlayerStore.getState().reloadCurrent();
     // Best-effort; failed items are kept for the next reconnection.
     try {
       // eslint-disable-next-line @typescript-eslint/no-require-imports
-      await require('@/api/data').flushOfflineQueue(current);
+      await require('@/api/data').flushOfflineQueue(active);
     } catch {
       // Does not block the online transition.
     }
-    void queryClient.invalidateQueries();
+    if (get().auth === active && !get().offline) void queryClient.invalidateQueries();
   },
 
   setOfflineSource: (source) => writeSession(async () => {

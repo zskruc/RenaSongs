@@ -713,6 +713,14 @@ export async function albumHasDownloads(albumId: string): Promise<boolean> {
   return Db.albumHasSongs(dir, albumId);
 }
 
+/** Return the downloaded variant with its original source metadata. */
+export async function downloadedSong(id: string): Promise<Song | undefined> {
+  const dir = activeServerDir();
+  if (!dir) return;
+  const song = (await Db.songsByIds(dir, [id])).get(id);
+  return activeServerDir() === dir ? song : undefined;
+}
+
 /** Drops the in-memory view of the catalog, without asking anyone to re-read. */
 function resetCatalogCache() {
   catalogEpoch++;
@@ -1269,6 +1277,19 @@ export function anyDownloads(s: { files: Record<string, string> }): boolean {
   return false;
 }
 
+/** Recalculate only when the files change, not on every transfer progress tick. */
+export function fromFiles<T>(derive: (files: Record<string, string>) => T) {
+  let last: Record<string, string> | undefined;
+  let value: T;
+  return ({ files }: { files: Record<string, string> }): T => {
+    if (last !== files) {
+      value = derive(files);
+      last = files;
+    }
+    return value;
+  };
+}
+
 /** true only if the active connection is mobile data (for "Wi-Fi only" mode). */
 async function onMobileData(): Promise<boolean> {
   try {
@@ -1281,6 +1302,7 @@ async function onMobileData(): Promise<boolean> {
 
 export const useDownloads = create<DownloadsState>((set, get) => {
   const groupRuns = new Map<string, { token: object; keys: string[]; cancel: () => void }>();
+  const albumsInProgress = new Map<object, { dir: string; ids: Set<string> }>();
   const restoredOwners = new WeakSet<SubsonicAuth>();
   const restoring = new WeakMap<SubsonicAuth, Promise<void>>();
   let jobsEpoch = 0;
@@ -1514,6 +1536,8 @@ export const useDownloads = create<DownloadsState>((set, get) => {
     }
     if (!current() || !allowed()) return;
     const albumById = new Map(albums.map((album) => [album.id, album]));
+    const preparingAlbumIds = new Set<string>();
+    albumsInProgress.set(group.token, { dir, ids: preparingAlbumIds });
     const albumWork = new Map<string, Promise<void>>(), artistWork = new Map<string, Promise<void>>();
     const trackArt = new Map<string, string>();
     const ensureAlbum = async (song: Song, context: DownloadContext) => {
@@ -1529,6 +1553,7 @@ export const useDownloads = create<DownloadsState>((set, get) => {
           return ensureAlbum(song, context);
         }
       }
+      preparingAlbumIds.add(album.id);
       const work = (async () => {
         context.check();
         const [old] = await Db.albumsByIds(dir, [album.id]);
@@ -1753,6 +1778,7 @@ export const useDownloads = create<DownloadsState>((set, get) => {
       // starts under an unprotected Android owner; existing tasks stay paused.
     } finally {
       preflights.delete(preflight);
+      albumsInProgress.delete(group.token);
       if (!admitted) restoredOwners.delete(intent);
       if (groupRuns.get(groupId) === group) groupRuns.delete(groupId);
       queue.sync();
@@ -1947,7 +1973,11 @@ export const useDownloads = create<DownloadsState>((set, get) => {
         if (auth !== useAuthStore.getState().auth || epoch !== removalEpoch) throw new Error('Download owner changed');
         // The rows go first and tell us what they pointed at, so the files
         // are deleted knowing the catalog no longer claims to have them.
-        const gone = await Db.removeFromCatalog(active, songIds);
+        const preparingAlbums = new Set<string>();
+        for (const { dir, ids } of albumsInProgress.values()) {
+          if (dir === active) for (const id of ids) preparingAlbums.add(id);
+        }
+        const gone = await Db.removeFromCatalog(active, songIds, preparingAlbums);
         for (const s of gone.songs) {
           removedEntries.add(s.id);
           if (!s.localUri) continue;

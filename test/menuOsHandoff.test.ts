@@ -71,7 +71,7 @@ for (const name of ['askDownload', 'askExport'] as const) {
     visit(source); assert.ok(declaration);
     const requests = new MenuRequestScope(), registry = new MenuItemRegistry(), owner = {};
     let attempts = 0, notices = 0, prompts = 0, other = 0, work: Promise<void> | undefined;
-    const context: Record<string, any> = { exports: {}, item: {}, files: { song: 'uri' },
+    const context: Record<string, any> = { exports: {}, item: {}, useDownloads: { getState: () => ({ files: { song: 'uri' } }) },
       isOpenSession: () => true, beginRequest: () => requests.begin(), ownsConfirmation: (ticket: number) => requests.owns(ticket),
       fetchSongs: async () => { if (++attempts === 1) throw new Error('offline'); return [{ id: 'song' }]; },
       setPending: () => prompts++, setPendingExport: () => prompts++, totalBytes: () => 1,

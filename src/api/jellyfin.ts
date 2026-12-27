@@ -89,6 +89,7 @@ const ITEM_COUNTS = 'ItemCounts';
 interface JfItem {
   Id: string;
   Type?: string;
+  ChannelType?: 'TV' | 'Radio';
   Name?: string;
   Overview?: string;
   Album?: string;
@@ -114,6 +115,8 @@ interface JfItem {
   /** Normalization gain in dB (server LUFS analysis, 10.9+). */
   NormalizationGain?: number;
   MediaSources?: {
+    Path?: string;
+    TranscodingUrl?: string;
     Container?: string;
     Bitrate?: number;
     MediaStreams?: { Type?: string; BitDepth?: number; SampleRate?: number }[];
@@ -898,12 +901,12 @@ export async function getPlaylist(
 export async function addToPlaylist(
   auth: SubsonicAuth,
   playlistId: string,
-  songId: string,
+  songIds: string[],
 ): Promise<void> {
   await request(
     auth,
     `/Playlists/${playlistId}/Items`,
-    { Ids: songId, UserId: auth.jfUserId },
+    { Ids: songIds.join(','), UserId: auth.jfUserId },
     { method: 'POST' },
   );
 }
@@ -1165,9 +1168,49 @@ export async function getPlayQueue(_auth: SubsonicAuth): Promise<SavedQueue | nu
   return null;
 }
 
-/** Jellyfin has no internet radio stations. */
-export async function getRadioStations(_auth: SubsonicAuth): Promise<RadioStation[]> {
-  return [];
+/** Internet radio on Jellyfin comes from the M3U tuners configured under Live TV. */
+export async function getRadioStations(auth: SubsonicAuth): Promise<RadioStation[]> {
+  try {
+    const response = await request<JfItems>(auth, '/LiveTv/Channels', {
+      userId: auth.jfUserId,
+      type: 'Radio',
+      fields: 'MediaSources',
+      enableImages: true,
+      limit: 10_000,
+    });
+    return (response?.Items ?? []).filter((channel) => channel.Id && channel.ChannelType !== 'TV').map((channel) => ({
+      id: channel.Id,
+      name: channel.Name ?? '',
+      streamUrl: directRadioStream(channel.MediaSources) ?? '',
+      coverArt: channel.ImageTags?.Primary ? channel.Id : undefined,
+    }));
+  } catch (error) {
+    if (error instanceof SubsonicRequestError && [403, 404, 501].includes(error.code ?? 0) && !error.network) return [];
+    throw error;
+  }
+}
+
+function directRadioStream(sources: JfItem['MediaSources']): string | undefined {
+  return sources?.find(({ Path }) => Path && /^https?:\/\//i.test(Path))?.Path;
+}
+
+/** Open a tuner only when the listener actually plays the station. */
+export async function resolveRadioStream(auth: SubsonicAuth, channelId: string): Promise<string | null> {
+  const response = await request<Pick<JfItem, 'MediaSources'>>(
+    auth,
+    `/Items/${encodeURIComponent(channelId)}/PlaybackInfo`,
+    { UserId: auth.jfUserId, AutoOpenLiveStream: true, IsPlayback: true },
+    { method: 'POST', body: {} },
+  );
+  const direct = directRadioStream(response?.MediaSources);
+  if (direct) return direct;
+  const relative = response?.MediaSources?.find((entry) => entry.TranscodingUrl)?.TranscodingUrl;
+  if (!relative?.startsWith('/') || relative.startsWith('//')) return null;
+  const url = new URL(auth.serverUrl.replace(/\/+$/, '') + relative);
+  if (auth.jfToken && ![...url.searchParams.keys()].some((key) => /^api_?key$/i.test(key))) {
+    url.searchParams.set('ApiKey', auth.jfToken);
+  }
+  return url.toString();
 }
 
 /** Jellyfin does not support managing radio stations. */

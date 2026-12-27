@@ -15,14 +15,15 @@ export function useBrowseSort<T extends string>(
   offered: readonly T[],
   fallback: T,
   fromRoute?: T,
-): [T, (next: T) => void] {
+): [T, (next: T) => void, boolean] {
   const stored = useSortPrefs((s) => s.prefs[key]?.field) as string | undefined;
   const setPref = useSortPrefs((s) => s.setPref);
   const [picked, setPicked] = useState<{ key: string; sort: T } | undefined>(
     fromRoute ? { key, sort: fromRoute } : undefined,
   );
   const saved = offered.find((s) => s === stored);
-  const sort = picked?.key === key && offered.includes(picked.sort) ? picked.sort : saved ?? fallback;
+  const chosen = picked?.key === key && offered.includes(picked.sort) ? picked.sort : saved;
+  const sort = chosen ?? fallback;
 
   function set(next: T) {
     setPicked({ key, sort: next });
@@ -31,8 +32,10 @@ export function useBrowseSort<T extends string>(
       key,
       { field: next as unknown as SortField, dir: 'asc' },
       { field: fallback as unknown as SortField, dir: 'asc' },
+      // Browsing albums may fall back to newest until a sort is explicitly chosen.
+      true,
     );
   }
 
-  return [sort, set];
+  return [sort, set, chosen === undefined];
 }

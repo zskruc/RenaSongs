@@ -20,12 +20,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { musicIndexIdentity, searchMusicIndex } from '@/lib/musicDiscoveryIndex';
 import { captureLyricOwner } from '@/lib/lyricOwner';
+import { normQ } from '@/lib/librarySort';
 import { isManualOffline } from '@/api/netGate';
 import { useLibraries } from '@/store/libraries';
 import { resolvedSearchFilter } from '@/lib/discoveryPreferences';
 import { useDiscoveryPreferences } from '@/store/discoveryPreferences';
 import { COVER, coverArtUrl, getPlaylists, search } from '@/api/data';
-import type { Album } from '@/api/subsonic';
+import type { Album, RadioStation } from '@/api/subsonic';
+import { resolveStationPlayback } from '@/lib/radioStationPlayback';
 import { getRadioStations } from '@/api/backend';
 import { AlbumCard } from '@/components/AlbumCard';
 import { Cover } from '@/components/Cover';
@@ -104,6 +106,7 @@ export default function SearchScreen() {
   const auth = useAuthStore((s) => s.auth);
   const profile = profileScopeId();
   const t = useT();
+  const toast = useToast((state) => state.show);
   const presentation = useDiscoveryPreferences();
   const compact = presentation.data.search.density === 'compact';
   const lang = useSettings((s) => s.language);
@@ -113,8 +116,8 @@ export default function SearchScreen() {
   const filter = resolvedSearchFilter(presentation.data.search, requestedFilter);
   const debouncedQuery = useDebounce(query.trim(), 350);
   const canSend = filter === 'lyrics' ? query.trim().length > 1 : musicQueryReady(query);
-  const canSendDebounced = musicQueryReady(debouncedQuery);
-  const lyricSearch = useCachedLyricSearch(debouncedQuery);
+  const canSendDebounced = canSend && musicQueryReady(debouncedQuery);
+  const lyricSearch = useCachedLyricSearch(canSend ? debouncedQuery : '');
   const lyricMatches = query.trim() === debouncedQuery ? lyricSearch.data ?? [] : [];
   const playing = usePlayerStore(currentSong);
   const showListArtwork = useSettings((s) => s.showListArtwork);
@@ -223,7 +226,7 @@ export default function SearchScreen() {
     return { songs: merge(serverData?.songs, cached?.songs), albums: [...albums.values()], artists: merge(serverData?.artists, cached?.artists) };
   }, [serverData, indexed.data, queryMatches]);
   const isFetching = canSend && (!queryMatches || (filter === 'lyrics' ? lyricSearch.isFetching : queryFetching));
-  const isError = queryMatches && (filter === 'lyrics' ? lyricSearch.isError : queryError && !(indexed.data?.songs.length || indexed.data?.artists.length || indexed.data?.albums.length));
+  const isError = canSend && queryMatches && (filter === 'lyrics' ? lyricSearch.isError && !lyricSearch.data : queryError && !data);
 
   const openMediaMenu = useMediaMenu((s) => s.open);
   // search3 returns songs, albums and artists; match playlists against both
@@ -240,23 +243,42 @@ export default function SearchScreen() {
     playlists, songs: data?.songs, query: debouncedQuery, listVersion, profile, offline, hidden,
     enabled: canSearch && !loadingOrganization && playlistSection && queryMatches && canSendDebounced,
   });
-  // Stations, filtered the same way and for the same reason. Server only:
-  // Jellyfin doesn't manage them and offline there's nothing to stream.
-  /** Whether this account has stations at all, which is also whether the chip
-   *  for them is worth drawing. */
-  const canReadServerStations = !!auth && !offline && auth.serverType !== 'jellyfin';
-  const canSearchStations = canReadServerStations || presentation.data.stations.length > 0;
-  const { data: stations } = useQuery({
-    queryKey: ['radioStations'],
-    queryFn: () => getRadioStations(auth!),
-    enabled: canReadServerStations && filter !== 'lyrics' && canSendDebounced,
+  const canReadServerStations = !!auth && !offline;
+  const stationSection = filter === 'radio' || filter === 'all'
+    && presentation.data.search.sections.some((row) => row.key === 'radio' && row.enabled);
+  const stationSearch = useQuery({
+    queryKey: ['radioStations', profile],
+    queryFn: ({ signal }) => {
+      const owns = captureLyricOwner(profile);
+      return readCurrentSearch(profile, () => owns() && !signal.aborted && useAuthStore.getState().auth === auth,
+        () => getRadioStations(auth!));
+    },
+    enabled: canReadServerStations && stationSection && canSendDebounced,
   });
-  const stationMatches =
-    queryMatches && canSendDebounced
-      ? [...presentation.data.stations, ...(stations ?? [])].filter((r) =>
-          r.name.toLowerCase().includes(debouncedQuery.toLowerCase()),
-        )
-      : [];
+  const canSearchStations = canReadServerStations || !!stationSearch.data?.length || presentation.data.stations.length > 0;
+  const stationQuery = normQ(debouncedQuery);
+  const stationMatches = queryMatches && canSendDebounced
+    ? [...(stationSearch.data ?? []), ...presentation.data.stations].filter((station) => normQ(station.name).includes(stationQuery))
+    : [];
+
+  const stationTap = useRef(0);
+  async function playStation(station: RadioStation & { imageUrl?: string }) {
+    if (!latestSongs.current.owns() || isManualOffline() || !navigation.isFocused()) return;
+    if (offline && !station.streamUrl) return;
+    const owner = captureLyricOwner(profile);
+    const tap = ++stationTap.current;
+    const { queue, index } = usePlayerStore.getState();
+    const current = () => owner() && navigation.isFocused() && stationTap.current === tap
+      && usePlayerStore.getState().queue === queue && usePlayerStore.getState().index === index;
+    try {
+      const song = await resolveStationPlayback(station, auth);
+      if (!current()) return;
+      if (!song) throw new Error('Radio stream unavailable');
+      await playQueue([{ ...song, artist: t('Radio') }], 0, station.name, '/radio');
+    } catch {
+      if (current()) toast(t("Couldn't complete the action"));
+    }
+  }
 
   /**
    * Which kind of result the screen is showing, and `all` to start with.
@@ -290,12 +312,19 @@ export default function SearchScreen() {
   const compactColumns = Math.min(8, normalGrid.columns + 1);
   const grid = compact ? { columns: compactColumns, cardWidth: Math.max(1, Math.floor((width - pagePad * 2 - spacing.md * (compactColumns - 1)) / compactColumns)) } : normalGrid;
   const gridItems = useMemo(() => gridKind ? searchGridItems(gridKind, data) : [], [gridKind, data]);
-  const feedback = isFetching ? (
+  const stationFetching = filter === 'radio' && canSend && queryMatches && stationSearch.isFetching;
+  const stationError = filter === 'radio' && canSend && queryMatches && stationSearch.isError && !stationSearch.data;
+  const feedback = (filter !== 'radio' && isFetching) || stationFetching || (filter === 'radio' && canSend && !queryMatches) ? (
     <ActivityIndicator style={{ marginTop: spacing.xl }} color={colors.accent} />
-  ) : isError ? (
+  ) : (filter === 'radio' ? stationError : isError) && shownCount === 0 ? (
     <Message text={t(filter === 'lyrics' ? 'Could not search cached lyrics. Try again.' : "Couldn't reach the server. Check your connection.")}
-      onRetry={() => { if (filter === 'lyrics') void lyricSearch.refetch(); else void refetch(); }} />
-  ) : (data || filter === 'lyrics') && shownCount === 0 && !lyricSearch.indexing && !checkRemaining && !checkingPlaylists && canSend ? (
+      onRetry={() => {
+        if (filter === 'lyrics') void lyricSearch.refetch();
+        else if (filter === 'radio') void stationSearch.refetch();
+        else void refetch();
+      }} />
+  ) : (data || filter === 'lyrics' || filter === 'radio' || filter === 'playlists') && shownCount === 0 &&
+    !lyricSearch.indexing && !checkRemaining && !checkingPlaylists && canSend ? (
     <EmptyState icon="search-outline" title={t('No results')}
       subtitle={t('No results for “{q}”', { q: debouncedQuery })} />
   ) : null;
@@ -467,23 +496,7 @@ export default function SearchScreen() {
               <Pressable
                 key={r.id}
                 style={styles.recentRow}
-                onPress={() => {
-                  if (!latestSongs.current.owns() || isManualOffline()) return;
-                  playQueue(
-                    [
-                      {
-                        id: r.id,
-                        title: r.name,
-                        url: r.streamUrl,
-                        artist: t('Radio'),
-                        coverArt: 'coverArt' in r ? r.coverArt : 'imageUrl' in r ? r.imageUrl : undefined,
-                      },
-                    ],
-                    0,
-                    r.name,
-                    '/radio',
-                  );
-                }}
+                onPress={() => { void playStation(r); }}
               >
                 <Cover
                   uri={'coverArt' in r ? coverArtUrl(r.coverArt, COVER.thumb) : 'imageUrl' in r ? r.imageUrl : undefined}

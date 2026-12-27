@@ -191,7 +191,11 @@ async function candidatesFor(auth: SubsonicAuth): Promise<string[]> {
  */
 export async function repairIfMigrated(auth: SubsonicAuth): Promise<Verdict> {
   const key = markKey(auth);
-  const active = () => !clearing.has(key) && useAuthStore.getState().auth === auth && !useAuthStore.getState().offline;
+  const active = () => {
+    const { auth: now, offline } = useAuthStore.getState();
+    return !offline && !clearing.has(key) && now !== null &&
+      now.username === auth.username && primaryUrl(now) === primaryUrl(auth);
+  };
   const catalogReady = () => active() && Object.keys(useDownloads.getState().active).length === 0;
   if (!active()) return 'inconclusive';
   const already = running.get(key);
@@ -214,7 +218,8 @@ export async function repairIfMigrated(auth: SubsonicAuth): Promise<Verdict> {
     const { verdict } = await probeMigration(candidates, async (id) => {
       try {
         if (!active()) return undefined;
-        return (await getSongByExactId(auth, id)) !== null;
+        const current = useAuthStore.getState().auth!;
+        return (await getSongByExactId(current, id)) !== null;
       } catch {
         // Could not ask. Not a "no": see the probe's own note on why that
         // distinction is the whole safety of this.

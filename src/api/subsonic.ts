@@ -1016,15 +1016,15 @@ export async function getPlaylist(
   return { playlist, songs: entry ?? [] };
 }
 
-/** Adds a song to an existing playlist. */
+/** Appends one batch to an existing playlist, in the given order. */
 export async function addToPlaylist(
   auth: SubsonicAuth,
   playlistId: string,
-  songId: string,
+  songIds: string[],
 ): Promise<void> {
   await request(auth, 'updatePlaylist.view', {
     playlistId,
-    songIdToAdd: songId,
+    songIdToAdd: songIds,
   });
 }
 

@@ -13,6 +13,19 @@ preserved upstream history.
 Releases before 0.2.1 are only listed on the
 [GitHub releases page](https://github.com/juananzzz/resonus/releases).
 
+## [0.8.15.1-preview.1] - 2026-12-27
+
+Android 测试版 / Android preview · versionCode `225` · ARM64
+
+- 适配 Resonus 0.8.15 及后续稳定性提交。改进局域网登录、连接恢复、账号切换和播放队列还原。
+- Adapt Resonus 0.8.15 and subsequent fixes for LAN sign-in, reconnecting, profile changes and queue restoration.
+- 歌单批量添加按每批 40 首提交。搜索时保留已选歌曲，已加载列表可在刷新或下一页请求失败时继续使用。
+- Add tracks to playlists in batches of forty. Keep selections across search and retain loaded lists when refreshes or later pages fail.
+- 下载过程中保留正在写入的专辑资料。本地曲库可识别文件标签变更，导出已转码的 MP3、AAC、Opus 下载时补回标签和封面。
+- Keep album metadata while downloads are in progress, detect tag edits in local folders, and restore tags and artwork when exporting converted MP3, AAC and Opus downloads.
+- 减少长播客目录写入的开销，并接入 Jellyfin 电台列表与播放。
+- Reduce database work for long podcast feeds and add Jellyfin tuner station listing and playback.
+
 ## [0.8.14.1-preview.4] - 2026-12-27
 
 Android 测试版 / Android preview · versionCode `224` · ARM64

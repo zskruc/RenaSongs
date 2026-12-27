@@ -29,6 +29,7 @@ import { exportManyToFolder, totalBytes } from '@/lib/exportSong';
 import { applyStarChange, resyncFavorites } from '@/lib/favoritesCache';
 import { formatBytes } from '@/lib/format';
 import { pickFolder } from '@/lib/localLibrary';
+import { pooled } from '@/lib/pooled';
 import { captureCustomizationOwner } from '@/lib/localCustomizations';
 import { clearSelectedMetadataSongs, createSelectedMetadataSongs } from '@/store/metadataBulkSelection';
 import { anyDownloads, useDownloads } from '@/store/downloads';
@@ -73,13 +74,17 @@ export function useSelectionMenu(
       toast(t('Nothing to change'));
       return;
     }
+    const owns = metadataOwner;
     try {
-      for (const s of which) {
-        if (add) await star(s.id, 'song');
-        else await unstar(s.id, 'song');
-        // The cached list is patched, not thrown away: see `favoritesCache`.
-        applyStarChange('song', s.id, add, s);
-      }
+      const done = await pooled(which, local ? 1 : 5, (song) => {
+        if (!owns()) return Promise.reject(new Error('Favorites profile changed'));
+        return add ? star(song.id, 'song') : unstar(song.id, 'song');
+      });
+      if (!owns()) return;
+      const failed = done.find((result) => result.status === 'rejected');
+      if (failed) throw failed.reason;
+      // The cached list is patched, not thrown away: see `favoritesCache`.
+      for (const song of which) applyStarChange('song', song.id, add, song);
       const n = which.length;
       toast(
         add
@@ -91,6 +96,7 @@ export function useSelectionMenu(
             : t('{n} removed from favorites', { n }),
       );
     } catch {
+      if (!owns()) return;
       resyncFavorites();
       toast(t("Couldn't complete the action"));
     }

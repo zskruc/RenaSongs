@@ -58,7 +58,7 @@ import { sameTracklist } from '@/lib/playlistMembership';
 import { useSharePicker } from '@/store/sharePicker';
 import { profileScopeId, useAuthStore } from '@/store/auth';
 import { useAutoDownloads } from '@/store/autoDownloads';
-import { groupDownloadState, useDownloads } from '@/store/downloads';
+import { fromFiles, groupDownloadState, useDownloads } from '@/store/downloads';
 import { usePins } from '@/store/pins';
 import { isDislikedSong, usePlaybackAdaptations } from '@/store/playbackAdaptations';
 import { currentSong, usePlayerStore } from '@/store/player';
@@ -390,14 +390,17 @@ export default function PlaylistScreen() {
     return () => { alive = false; };
   }, [id, recoveryRevision, auth, offline]);
 
-  const songIds = (data?.songs ?? []).map((s) => s.id);
+  const playlistSongs = data?.songs;
+  const songIds = useMemo(() => playlistSongs?.map((song) => song.id) ?? [], [playlistSongs]);
   // Exact, unlike the album menu's guess: the songs are right here, so the
   // option only shows when some of them are actually on the device. Only
   // whether there are any, though: the map itself is replaced with every song
   // that finishes downloading, and subscribing to it re-rendered the screen on
   // each one (#50). Which ones they are is settled when the delete is
   // confirmed, where it is asked once.
-  const hasDownloads = useDownloads((s) => songIds.some((sid) => !!s.files[sid]));
+  const hasDownloads = useDownloads(
+    useMemo(() => fromFiles((files) => songIds.some((songId) => Boolean(files[songId]))), [songIds]),
+  );
   const downloadMsg = useDownloadMessage(data?.songs ?? []);
   const download = useDownloads(
     useShallow((s) => groupDownloadState(s, `playlist:${id}`, songIds)),
@@ -487,7 +490,9 @@ export default function PlaylistScreen() {
       failed: t("Couldn't complete the action"),
       commit: async () => {
         await deletePlaylist(id);
-        if (current()) usePins.getState().unpin(`playlist:${id}`);
+        if (!current()) return;
+        usePins.getState().unpin(`playlist:${id}`);
+        useAutoDownloads.getState().forget(id);
       },
       refresh: () => { void queryClient.invalidateQueries({ queryKey: ['playlists'] }); },
       undo: () => {

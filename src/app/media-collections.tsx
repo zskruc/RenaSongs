@@ -30,7 +30,7 @@ function MediaCollectionsContent() {
   const [renaming, setRenaming] = useState<string>();
   const ids = selection.profile === prefs.profile ? selection.ids : [];
   const shows = useQuery({ queryKey: ['podcastChannels', prefs.profile], queryFn: async () => { const owns = captureLyricOwner(prefs.profile); const values = await listAddedChannels(); if (!owns()) throw new Error('Profile changed'); return values; } });
-  const radios = useQuery({ queryKey: ['radioStations', prefs.profile], enabled: !!auth && !offline && auth.serverType !== 'jellyfin', queryFn: async () => { const owns = captureLyricOwner(prefs.profile); const values = await getRadioStations(auth!); if (!owns()) throw new Error('Profile changed'); return values; } });
+  const radios = useQuery({ queryKey: ['radioStations', prefs.profile], enabled: !!auth && !offline, queryFn: async () => { const owns = captureLyricOwner(prefs.profile); const values = await getRadioStations(auth!); if (!owns()) throw new Error('Profile changed'); return values; } });
   const rows = useMemo(() => (kind === 'radio' ? [...prefs.data.stations, ...(radios.data ?? [])].map((row) => ({ id: `radio:${row.id}`, name: row.name })) : (shows.data ?? []).map((row) => ({ id: `podcast:${row.id}`, name: row.title })))
     .filter((row) => row.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())), [kind, prefs.data.stations, radios.data, shows.data, query]);
   const act = (folder: string | null | undefined, tag?: string, remove = false) => {

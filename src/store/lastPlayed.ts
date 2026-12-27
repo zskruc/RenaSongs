@@ -74,7 +74,23 @@ interface LastPlayedState {
 
 const scope = profileScopeGuard();
 
+/** Playback can begin while the profile's prior recents are still being read. */
+const earlyByProfile = new Map<string, Saved>();
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let unsaved: { key: string; saved: Saved } | null = null;
+let saving = Promise.resolve();
+
+function flushSave(): Promise<void> {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = null;
+  const pending = unsaved;
+  unsaved = null;
+  if (pending) {
+    saving = saving.then(() => setItem(pending.key, JSON.stringify(pending.saved))).catch(() => {});
+  }
+  return saving;
+}
+
 function scheduleSave(times: Record<string, number>, names: Record<string, string>) {
   // The key is resolved NOW and not when the timer fires: a profile switch
   // within the second of debounce would otherwise write these recents under the
@@ -82,10 +98,17 @@ function scheduleSave(times: Record<string, number>, names: Record<string, strin
   // in memory is not this key's, nothing is written (see `profileScopeGuard`).
   const key = storageKey();
   if (!scope.owns(key)) return;
+  if (unsaved && unsaved.key !== key) void flushSave();
   if (saveTimer) clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    void setItem(key, JSON.stringify({ times, names } satisfies Saved));
-  }, 1000);
+  unsaved = { key, saved: { times, names } };
+  saveTimer = setTimeout(() => void flushSave(), 1000);
+}
+
+function recentSnapshot(times: Record<string, number>, names: Record<string, string>): Saved {
+  const entries = Object.entries(times);
+  if (entries.length <= MAX) return { times, names };
+  const kept = Object.fromEntries(entries.sort((a, b) => b[1] - a[1]).slice(0, MAX));
+  return { times: kept, names: Object.fromEntries(Object.entries(names).filter(([key]) => key in kept)) };
 }
 
 export const useLastPlayed = create<LastPlayedState>((set, get) => ({
@@ -93,22 +116,23 @@ export const useLastPlayed = create<LastPlayedState>((set, get) => ({
   names: {},
 
   touch: (href, name) => {
-    let entries = Object.entries({ ...get().times, [href]: Date.now() });
-    // Bounded: if it grows too large, drop the oldest ones.
-    if (entries.length > MAX) {
-      entries = entries.sort((a, b) => b[1] - a[1]).slice(0, MAX);
-    }
-    const times = Object.fromEntries(entries);
-    // The names follow the times: one dropped there is one nobody can draw.
-    const kept = { ...get().names, ...(name ? { [href]: name } : {}) };
-    const names = Object.fromEntries(
-      Object.entries(kept).filter(([key]) => key in times),
+    const key = storageKey();
+    const ownsRecents = scope.owns(key);
+    const prior = ownsRecents ? get() : earlyByProfile.get(key);
+    const snapshot = recentSnapshot(
+      { ...prior?.times, [href]: Date.now() },
+      { ...prior?.names, ...(name ? { [href]: name } : {}) },
     );
-    set({ times, names });
-    scheduleSave(times, names);
+    if (!ownsRecents) {
+      earlyByProfile.set(key, snapshot);
+      return;
+    }
+    set(snapshot);
+    scheduleSave(snapshot.times, snapshot.names);
   },
 
   forgetMissing: (kind, ids) => {
+    if (!scope.owns(storageKey())) return;
     const alive = new Set(ids);
     const prefix = `/${kind}/`;
     const dead = Object.keys(get().times).filter(
@@ -129,24 +153,34 @@ export const useLastPlayed = create<LastPlayedState>((set, get) => ({
     // Re-runs on a profile switch, and has to RESET when the new profile has no
     // recents: what is in memory belongs to the one being left.
     const key = storageKey();
+    if (scope.owns(key)) {
+      scope.start();
+      return;
+    }
     const token = scope.start();
     try {
+      await flushSave();
       const raw = await getItem(key);
       const saved: Saved = raw
         ? (JSON.parse(raw) as Saved)
         : { times: await legacyTimes(), names: await legacyNames() };
       // Overtaken by a newer hydration: that one owns the recents now.
-      if (!scope.accept(token, key)) return;
-      set({ times: saved.times ?? {}, names: saved.names ?? {} });
+      if (key !== storageKey() || !scope.accept(token, key)) return;
+      const early = earlyByProfile.get(key);
+      earlyByProfile.delete(key);
+      const snapshot = recentSnapshot({ ...saved.times, ...early?.times }, { ...saved.names, ...early?.names });
+      set(snapshot);
       if (!raw) {
         // Written under this profile's key before the shared ones go, so a
         // crash in between loses nothing.
-        if (Object.keys(saved.times).length > 0) await setItem(key, JSON.stringify(saved));
+        if (Object.keys(snapshot.times).length > 0) await setItem(key, JSON.stringify(snapshot));
         await deleteItem(LEGACY_TIMES_KEY);
         await deleteItem(LEGACY_NAMES_KEY);
-      }
+      } else if (early) scheduleSave(snapshot.times, snapshot.names);
     } catch {
-      if (scope.accept(token, key)) set({ times: {}, names: {} });
+      if (key === storageKey() && scope.current(token)) {
+        set(earlyByProfile.get(key) ?? { times: {}, names: {} });
+      }
     }
   },
 }));

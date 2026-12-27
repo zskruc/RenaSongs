@@ -322,7 +322,7 @@ export default function GenreScreen() {
   const albums = albumsQuery.data?.pages.flat() ?? [];
   const songs = useMemo(() => songsQuery.data?.pages.flat() ?? [], [songsQuery.data]);
   const query = tab === 'albums' ? albumsQuery : songsQuery;
-  const currentIndex = useCurrentTrackIndex(songs, href, tab === 'songs' && !query.isLoading && !query.isError);
+  const currentIndex = useCurrentTrackIndex(songs, href, tab === 'songs' && !!query.data);
   const { list: songList, bindList, rows } = useSongResultsList(songs);
   const rowScope = JSON.stringify([profileScopeId(), href, sort, dir]);
 
@@ -517,7 +517,7 @@ export default function GenreScreen() {
         ) : (
           <AlbumCardsSkeleton width={card} count={8} />
         )
-      ) : query.isError ? (
+      ) : query.isError && !query.data ? (
         <Message
           text={tab === 'albums' ? t("Couldn't load albums.") : t("Couldn't load songs.")}
           onRetry={() => query.refetch()}
@@ -565,7 +565,7 @@ export default function GenreScreen() {
               }}
             />
           )}
-          onEndReached={() => songsQuery.hasNextPage && songsQuery.fetchNextPage()}
+          onEndReached={() => songsQuery.hasNextPage && !songsQuery.isFetching && songsQuery.fetchNextPage()}
           onEndReachedThreshold={0.5}
           ListFooterComponent={
             songsQuery.isFetchingNextPage ? (
@@ -600,7 +600,7 @@ export default function GenreScreen() {
           renderItem={({ item }) =>
             grid ? <AlbumCard album={item} width={card} /> : <AlbumRow album={item} />
           }
-          onEndReached={() => albumsQuery.hasNextPage && albumsQuery.fetchNextPage()}
+          onEndReached={() => albumsQuery.hasNextPage && !albumsQuery.isFetching && albumsQuery.fetchNextPage()}
           onEndReachedThreshold={0.5}
           ListFooterComponent={
             albumsQuery.isFetchingNextPage ? (

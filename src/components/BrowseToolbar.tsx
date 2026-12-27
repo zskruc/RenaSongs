@@ -26,6 +26,7 @@ import { SortSheet } from '@/components/SortSheet';
 import { useAccent } from '@/hooks/useAccent';
 import { useT } from '@/i18n';
 import { playShuffle } from '@/lib/playShuffle';
+import { captureLyricOwner } from '@/lib/lyricOwner';
 import { usePlayerStore } from '@/store/player';
 import { useToast } from '@/store/toast';
 import { colors, fontSize, radius, spacing, themed } from '@/theme';
@@ -36,13 +37,14 @@ import { colors, fontSize, radius, spacing, themed } from '@/theme';
  * happened to scroll past"; this asks for a queue's worth in the order the
  * list is set to, which is what a genre does with the same button.
  */
-const PLAY_SIZE = 200;
+export const PLAY_SIZE = 200;
 
 /** What the pair on the right starts, for the lists that have something to
  *  start. Left out by the ones that do not (all artists, say). */
 interface PlayTarget {
   /** The song order to ask the server for. */
   sort?: SongListSort;
+  songs?: () => Promise<Song[]>;
   /** What the player says it is playing from, and where that name leads. */
   source: string;
   href: string;
@@ -75,16 +77,20 @@ export function BrowseToolbar<T extends string>({
 
   async function onPlay() {
     if (!play || starting) return;
+    const current = captureLyricOwner();
     setStarting(true);
     try {
-      const queue = await getSongList(play.sort ?? 'server', PLAY_SIZE, 0);
+      const queue = play.songs
+        ? await play.songs()
+        : await getSongList(play.sort ?? 'server', PLAY_SIZE, 0);
+      if (!current()) return;
       if (queue.length === 0) {
         toast(t('Nothing to shuffle yet'));
         return;
       }
-      await playQueue(queue as Song[], 0, play.source, play.href);
+      await playQueue(queue, 0, play.source, play.href);
     } catch {
-      toast(t("Couldn't load songs."));
+      if (current()) toast(t("Couldn't load songs."));
     } finally {
       setStarting(false);
     }

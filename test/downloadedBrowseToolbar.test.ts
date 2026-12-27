@@ -21,7 +21,7 @@ function toolbar(file: string, downloaded: boolean, favorites = false) {
   }).outputText, { exports, React, BrowseToolbar: 'BrowseToolbar', downloaded, favorites,
     SONGS_HREF: '/browse/songs', locate: null,
     SORTS: [{ key: 'recent', label: 'Recent' }], SORT_LABEL: { recent: 'Recent' }, sorts: ['recent'],
-    sort: 'recent', setSort: () => {}, setSelectedIds: () => {}, t: (key: string) => key });
+    sort: 'recent', setSort: () => {}, setSelectedIds: () => {}, songsInOrder: () => [], t: (key: string) => key });
   return exports.result.props;
 }
 
@@ -34,7 +34,9 @@ test('Downloaded songs removes the real server-library Play and Shuffle target, 
 });
 test('Downloaded albums also hides the server-library play target; artists and playlists never expose one', () => {
   assert.equal(toolbar('app/browse/albums.tsx', true).play, undefined);
-  assert.equal(toolbar('app/browse/albums.tsx', false).play.href, '/browse/albums');
+  const normal = toolbar('app/browse/albums.tsx', false);
+  assert.equal(normal.play.href, '/browse/albums');
+  assert.equal(typeof normal.play.songs, 'function');
   for (const downloaded of [false, true]) {
     assert.equal(toolbar('app/browse/artists.tsx', downloaded).play, undefined);
     assert.equal(toolbar('components/PlaylistsBrowser.tsx', downloaded).play, undefined);
@@ -45,4 +47,33 @@ test('Favorite filters do not leave the toolbar pointing to the unfiltered libra
   for (const file of ['app/browse/albums.tsx', 'app/browse/songs.tsx']) {
     for (const downloaded of [false, true]) assert.equal(toolbar(file, downloaded, true).play, undefined);
   }
+});
+
+test('the album toolbar queues cached albums in display order before reading the next sorted page', async () => {
+  const path = 'app/browse/albums.tsx';
+  const source = readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8');
+  const ast = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  let loader: ts.FunctionDeclaration | undefined;
+  const find = (node: ts.Node) => {
+    if (ts.isFunctionDeclaration(node) && node.name?.text === 'songsInOrder') loader = node;
+    node.forEachChild(find);
+  };
+  ast.forEachChild(find);
+  assert.ok(loader);
+  const exports: Record<string, any> = {};
+  const calls: unknown[][] = [];
+  runInNewContext(ts.transpileModule(`${loader.getText(ast)}; exports.load = songsInOrder;`, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, {
+    exports, captureLyricOwner: () => () => true, profile: 'test',
+    data: { pages: [[{ id: 'z' }, { id: 'y' }]] }, hasNextPage: true, PAGE: 2,
+    ALBUM_PLAY_BATCH: 2, PLAY_SIZE: 200, sort: 'alphabeticalByName',
+    getAlbumList: async (...args: unknown[]) => { calls.push(args); return [{ id: 'x' }]; },
+    songsOfAlbums: async (albums: { id: string }[]) => ({
+      songs: albums.flatMap((album) => [`${album.id}1`, `${album.id}2`]),
+    }),
+  });
+
+  assert.deepEqual(Array.from(await exports.load()), ['z1', 'z2', 'y1', 'y2', 'x1', 'x2']);
+  assert.deepEqual(calls, [['alphabeticalByName', 2, 2]]);
 });

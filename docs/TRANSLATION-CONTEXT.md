@@ -5,7 +5,7 @@
      `src/i18n/context.jsonc`, and where a string shows up is read off the
      code, so both are fixed at the source and this page follows. -->
 
-Every string the app can show, under the screen it shows up on. 2388 of them.
+Every string the app can show, under the screen it shows up on. 2389 of them.
 The second column is only filled in where the English is ambiguous on its own
 If one tripped you up and the column is empty, that is worth telling us, and
 the answer goes into `src/i18n/context.jsonc` where the next translator of the
@@ -560,10 +560,14 @@ you are actually typing into, which is easier than reading it here.
 | `Advanced` | The link that expands the advanced connection options |
 | `All the music on your device.` | The line under `Scan the whole phone` |
 | `API key` |  |
+| `Can't reach the server over https. If yours uses http, type http:// in front of the address.` |  |
 | `Choose a folder (recommended)` | One of the two ways to find the phone's own music: point at a folder |
 | `Choose the server type` | The line above the list of server kinds |
+| `Couldn't download the update` |  |
+| `Couldn't open the installer` |  |
 | `Couldn't sign in` | Error when we do not know why it failed |
 | `Couldn't sign in; check the account` | Error when the server answered and refused the credentials |
+| `Installing updates needs permission` | Shown when the user came back from Android's «install unknown apps» screen without granting it |
 | `Its downloads and its offline copy of the library will be deleted from this device.` | The line under that title |
 | `Language` |  |
 | `Listen to music stored on your device, without a server. Choose where from:` | The line under `Music on your device`, before the two ways of finding it |

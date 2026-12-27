@@ -38,7 +38,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   coverArtUrl,
   artistPortraitUrl,
-  getAlbum,
   getAppearsOn,
   getArtist,
   getArtistInfo,
@@ -80,6 +79,8 @@ import { useFavoriteIds } from '@/hooks/useFavoriteIds';
 import { useLiquidDockScrollHandler } from '@/hooks/useLiquidDock';
 import { songsLabel, useT } from '@/i18n';
 import { splitArtistAlbums } from '@/lib/artistAlbums';
+import { songsOfAlbums } from '@/lib/albumSongs';
+import { captureLyricOwner } from '@/lib/lyricOwner';
 import { queueUsesSource } from '@/lib/queue';
 import { groupArtistAlbums, RELEASE_GROUP_TITLE } from '@/lib/releaseGroups';
 import { listPerf } from '@/lib/listPerf';
@@ -233,7 +234,7 @@ export default function ArtistScreen() {
       [headerH / 2, 0, -headerH / 3], Extrapolation.CLAMP) }],
   }));
 
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data, isLoading, refetch } = useQuery({
     queryKey: ['artist', id],
     queryFn: () => getArtist(id),
     enabled: canFetch && !!id,
@@ -325,11 +326,12 @@ export default function ArtistScreen() {
     );
   }
 
-  if (isError || !data) {
+  const absent = !!data && offline && !data.artist.name && data.albums.length === 0;
+  if (!data || absent) {
     return (
       <View style={styles.center}>
         <BackButton />
-        <Message text={t("Couldn't load the artist.")} onRetry={() => refetch()} />
+        <Message text={absent ? t('Not available offline') : t("Couldn't load the artist.")} onRetry={() => refetch()} />
       </View>
     );
   }
@@ -362,7 +364,7 @@ export default function ArtistScreen() {
     }
     setShuffling(true);
     try {
-      const songs = await fetchAlbumSongs();
+      const songs = await fetchAlbumSongs(albums, false);
       if (!songs || songs.length === 0) return;
       await playQueue(songs, 0, name, `/artist/${id}`, { shuffled: true });
     } finally {
@@ -376,18 +378,16 @@ export default function ArtistScreen() {
    * full album because this one sings on a track is not what was asked. Shared
    * by download, add-to-playlist and shuffle-all.
    */
-  async function fetchAlbumSongs(list: typeof albums = albums): Promise<Song[] | null> {
+  async function fetchAlbumSongs(list: typeof albums = albums, whole = true): Promise<Song[] | null> {
+    const current = captureLyricOwner();
     try {
-      const parts = await Promise.all(
-        list.map((a) =>
-          // Same cache key as the album screen: if you've already entered one,
-          // it comes from cache instead of refetching.
-          queryClient.fetchQuery({ queryKey: ['album', a.id], queryFn: () => getAlbum(a.id) }),
-        ),
-      );
-      return parts.flatMap((p) => p.songs);
+      const { songs, missed } = await songsOfAlbums(list, current);
+      if (!current()) return null;
+      // A missing album is a gap in playback, but would leave a saved list incomplete.
+      if (whole && missed > 0) throw new Error('Albums missing');
+      return songs;
     } catch {
-      toast(t("Couldn't load albums."));
+      if (current()) toast(t("Couldn't load albums."));
       return null;
     }
   }
@@ -397,10 +397,10 @@ export default function ArtistScreen() {
    * It covers ONLY this phase: if it stretched to cover the download, the button
    * would be deaf while downloading and couldn't be stopped.
    */
-  async function gatherSongs(list: typeof albums = albums) {
+  async function gatherSongs(list: typeof albums = albums, whole = true) {
     setGathering(true);
     try {
-      return await fetchAlbumSongs(list);
+      return await fetchAlbumSongs(list, whole);
     } finally {
       setGathering(false);
     }
@@ -434,7 +434,7 @@ export default function ArtistScreen() {
 
   async function playDiscography() {
     const chrono = [...albums].sort((a, b) => (a.year ?? Infinity) - (b.year ?? Infinity));
-    const songs = await gatherSongs(chrono);
+    const songs = await gatherSongs(chrono, false);
     if (songs && songs.length > 0) await playQueue(songs, 0, name, `/artist/${id}`);
   }
 

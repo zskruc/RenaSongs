@@ -328,6 +328,8 @@ export async function replaceEpisodes(
   for (const file of orphans) await FileSystem.deleteAsync(file, { idempotent: true }).catch(() => {});
 }
 
+const EPISODES_PER_INSERT = 100; // 500 bound parameters, below SQLite's default limit.
+
 async function replaceEpisodeRows(
   db: SQLite.SQLiteDatabase, channelId: string, episodes: PodcastEpisode[], current: () => boolean, orphans: string[],
 ): Promise<void> {
@@ -336,19 +338,16 @@ async function replaceEpisodeRows(
       // still the listener's audio and remains reachable until they delete it.
       await db.runAsync(`DELETE FROM podcast_episodes WHERE channel_id = ?
         AND NOT EXISTS (SELECT 1 FROM podcast_downloads d WHERE d.episode_id = podcast_episodes.id)`, [channelId]);
-      for (const e of episodes) {
+      for (let start = 0; start < episodes.length; start += EPISODES_PER_INSERT) {
         if (!current()) throw new Error('Podcast scope changed');
+        const batch = episodes.slice(start, start + EPISODES_PER_INSERT);
         await db.runAsync(
           `INSERT OR REPLACE INTO podcast_episodes
              (id, channel_id, published_at, url, data)
-           VALUES (?, ?, ?, ?, ?)`,
-          [
-            e.id,
-            e.channelId,
-            e.publishedAt ?? null,
-            e.url ?? null,
-            JSON.stringify(e),
-          ],
+           VALUES ${batch.map(() => '(?, ?, ?, ?, ?)').join(',')}`,
+          batch.flatMap((episode) => [
+            episode.id, episode.channelId, episode.publishedAt ?? null, episode.url ?? null, JSON.stringify(episode),
+          ]),
         );
       }
       // Read once the new episodes are in: these are the downloads this very

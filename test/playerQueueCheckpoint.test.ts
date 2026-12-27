@@ -13,7 +13,8 @@ const functions = new Set(['safeKey', 'serverQueueKey', 'queueStorageKey', 'queu
   'isOpenListTrack', 'currentSong', 'reloadCurrent']);
 const variables = new Set(['queueDirty', 'queueContentVersion', 'queueSaveContext', 'queueWriteTails', 'lastPositionCheckpointAt',
   'localSavedAt', 'loadToken', 'resumeSeekGeneration', 'speedIntentGeneration', 'listeningIntent', 'chapterStoppedLoad',
-  'queueNeedsSource', 'finishedSourceGeneration', 'activeSourceGeneration']);
+  'queueNeedsSource', 'finishedSourceGeneration', 'activeSourceGeneration',
+  'autoplayFetchedFor', 'autoplayRound', 'artistFill', 'artistRound']);
 const declarations = ast.statements.filter((node) => ts.isFunctionDeclaration(node) && functions.has(node.name?.text ?? '')
   || ts.isVariableStatement(node) && node.declarationList.declarations.some((item) => variables.has(item.name.getText(ast))))
   .map((node) => node.getText(ast)).join('\n');
@@ -81,7 +82,7 @@ function harness() {
       return target && row && JSON.stringify(row.identity) === JSON.stringify(target) ? row : undefined;
     },
     clearPlaybackCheckpoint: async (profile: string, key: string) => { positions.delete(profile + key); },
-    attachAppState: noop, queueOrigin: '',
+    attachAppState: noop, queueOrigin: '', resetWarmed: noop,
     cancelPlaybackRecovery: noop, endBootQuiet: noop, remoteKind: () => null, isManualOffline: () => false,
     activePlayer: () => ({ pause: () => output.push('pause'), play: () => output.push('play') }),
     scheduleSync: noop,

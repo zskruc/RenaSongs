@@ -185,7 +185,7 @@ export function SongsBrowser({ embedded, actionRef, searchOpen, downloaded, favo
   const history = usePlayHistory((s) => favorites && sort === 'recent' ? s.entries : undefined);
   const recentKey = sort === 'recent' ? lastPlayedAt : 0;
 
-  const { data, isLoading, isError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } =
+  const { data, isLoading, isError, refetch, fetchNextPage, hasNextPage, isFetching, isFetchingNextPage } =
     useInfiniteQuery({
       queryKey: downloaded ? ['downloadedSongs', profile, sort, recentKey] : ['browseSongs', sort, recentKey],
       queryFn: ({ pageParam }) => downloaded ? guardDownloadedRead(() => Local.getSongList(sort, PAGE, pageParam), profile) : getSongList(sort, PAGE, pageParam),
@@ -250,12 +250,11 @@ export function SongsBrowser({ embedded, actionRef, searchOpen, downloaded, favo
   const searchPending = isSearch && (searchLoading || debounced !== query.trim());
 
   // ── Multi-select ───────────────────────────────────────────────────────
-  // Same as the genre and album lists: null = normal, a Set (even empty) =
-  // selecting. Building a playlist out of loose songs is what the screen was
-  // asked for, and one by one through the ⋯ menu is not building anything.
-  const [selectedIds, setSelectedIds] = useState<Set<string> | null>(null);
+  // Retain selected songs when searching temporarily takes them off screen.
+  // Null means selection mode is closed; an empty map keeps it open.
+  const [selectedIds, setSelectedIds] = useState<Map<string, Song> | null>(null);
   // A changed catalogue drops the old selection while leaving its search box mounted.
-  const filterKey = `${!!downloaded}-${!!favorites}`;
+  const filterKey = JSON.stringify([profile, offline, !!downloaded, !!favorites]);
   const [selectionFilter, setSelectionFilter] = useState(filterKey);
   if (selectionFilter !== filterKey) {
     setSelectionFilter(filterKey);
@@ -263,7 +262,7 @@ export function SongsBrowser({ embedded, actionRef, searchOpen, downloaded, favo
   }
   const selecting = selectedIds !== null;
   const loading = favorites ? starred.isLoading || !filesReady || debounced !== query.trim() : isSearch ? searchPending : isLoading;
-  const failed = favorites ? starred.isError && !starred.data : (isSearch && searchError) || isError;
+  const failed = favorites ? starred.isError && !starred.data : isSearch ? searchError && !results : isError && !data;
   const currentIndex = useCurrentTrackIndex(songs, sourceHref, !loading && !failed);
   const { list: listRef, bindList, rows } = useSongResultsList(songs);
   useScrollTopOnReselect(embedded ? 'explore' : undefined, listRef);
@@ -277,20 +276,33 @@ export function SongsBrowser({ embedded, actionRef, searchOpen, downloaded, favo
   // gesture arrives with selection already on and would undo it.
   const justLongPressed = useRef<string | null>(null);
 
-  function toggleSelect(id: string) {
-    setSelectedIds((cur) => {
-      const next = new Set(cur ?? []);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+  function toggleSelect(song: Song) {
+    setSelectedIds((current) => {
+      const next = new Map(current ?? []);
+      if (!next.delete(song.id)) next.set(song.id, song);
+      return next;
+    });
+  }
+
+  const allSelected = selecting && songs.length > 0 && songs.every((song) => selectedIds.has(song.id));
+
+  function toggleAllVisible() {
+    setSelectedIds((current) => {
+      const next = new Map(current ?? []);
+      for (const song of songs) {
+        if (allSelected) next.delete(song.id);
+        else next.set(song.id, song);
+      }
       return next;
     });
   }
 
   /** Runs an action with the marked songs and leaves selection mode. */
   function runSelection(fn: (sel: Song[]) => void) {
-    const sel = songs.filter((s) => selectedIds?.has(s.id));
+    const visible = new Map(songs.filter((song) => selectedIds?.has(song.id)).map((song) => [song.id, song]));
+    const selected = [...(selectedIds?.values() ?? [])].filter((song) => !visible.has(song.id)).concat([...visible.values()]);
     setSelectedIds(null);
-    if (sel.length > 0) fn(sel);
+    if (selected.length > 0) fn(selected);
   }
 
   const selectionMenu = useSelectionMenu(runSelection);
@@ -329,16 +341,12 @@ export function SongsBrowser({ embedded, actionRef, searchOpen, downloaded, favo
       hitSlop={10}
       accessibilityRole="button"
       accessibilityLabel={t('Select all')}
-      onPress={() =>
-        setSelectedIds(
-          selectedIds.size === songs.length ? new Set() : new Set(songs.map((s) => s.id)),
-        )
-      }
+      onPress={toggleAllVisible}
     >
       <Icon
         name="checkmark-done"
         size={24}
-        color={songs.length > 0 && selectedIds.size === songs.length ? accent : colors.text}
+        color={allSelected ? accent : colors.text}
       />
     </GlassPressable>
   );
@@ -442,9 +450,9 @@ export function SongsBrowser({ embedded, actionRef, searchOpen, downloaded, favo
         )
       ) : favorites && starred.isError && !starred.data ? (
         <Message text={t("Couldn't load songs.")} onRetry={() => { void starred.refetch(); }} />
-      ) : !favorites && isSearch && searchError ? (
+      ) : !favorites && isSearch && searchError && !results ? (
         <Message text={t("Couldn't load songs.")} onRetry={() => refetchSearch()} />
-      ) : !favorites && isError ? (
+      ) : !favorites && !isSearch && isError && !data ? (
         <Message text={t("Couldn't load songs.")} onRetry={() => refetch()} />
       ) : (
         <AnimatedSongResultsList
@@ -482,14 +490,14 @@ export function SongsBrowser({ embedded, actionRef, searchOpen, downloaded, favo
               ? undefined
               : () => {
                   haptic('medium');
-                  setSelectedIds(new Set([item.id]));
+                  setSelectedIds(new Map([[item.id, item]]));
                   justLongPressed.current = item.id;
                 };
             const onPress = () => {
               // Discards the onPress that closes the long-press: it would
               // deselect the very song you entered selection with.
               if (justLongPressed.current === item.id) return;
-              if (selecting) toggleSelect(item.id);
+              if (selecting) toggleSelect(item);
               else void playQueue(songs, index, title, sourceHref);
             };
             return grid ? (
@@ -525,7 +533,7 @@ export function SongsBrowser({ embedded, actionRef, searchOpen, downloaded, favo
           }}
           // Results are a cap, not a window: asking for more at the end would
           // bring the plain list back underneath them.
-          onEndReached={() => !favorites && !isSearch && hasNextPage && fetchNextPage()}
+          onEndReached={() => !favorites && !isSearch && hasNextPage && !isFetching && fetchNextPage()}
           onEndReachedThreshold={0.5}
           ListFooterComponent={
             !favorites && !isSearch && isFetchingNextPage ? (

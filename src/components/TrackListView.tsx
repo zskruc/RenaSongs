@@ -637,7 +637,8 @@ export function TrackListView({
   const collapse = hideCover ? 120 : art;
   // Down past the title and the buttons, so the header is the cover's colour
   // and not only the space around the cover.
-  const gradientH = insets.top + TOPBAR_H + cover + 280;
+  // A list with no cover needs a little more room for the Android gradient.
+  const gradientH = insets.top + TOPBAR_H + cover + (hideCover ? 300 : 280);
   const band = searchable ? SEARCH_H * 4 : 0;
   const coverStyle = useAnimatedStyle(() => ({
     opacity: appleMusic ? 1 : interpolate(scrollY.get(), [0, collapse * 0.7], [1, 0], Extrapolation.CLAMP),

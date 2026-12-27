@@ -19,6 +19,7 @@ import { useCanShare } from '@/hooks/useCanShare';
 import { useDownloadMessage } from '@/hooks/useDownloadMessage';
 import { songsLabel, useT } from '@/i18n';
 import { artistTargets } from '@/lib/artistNav';
+import { applyStarChange } from '@/lib/favoritesCache';
 import { exportManyToFolder, totalBytes } from '@/lib/exportSong';
 import { formatBytes } from '@/lib/format';
 import { pickFolder } from '@/lib/localLibrary';
@@ -153,7 +154,8 @@ function MediaMenuContent({ item, session }: { item: MediaMenuItem; session: num
   const downloadMsg = useDownloadMessage(pending?.songs ?? []);
   const downloadAlbum = useDownloads((s) => s.downloadAlbum);
   const downloadPlaylist = useDownloads((s) => s.downloadPlaylist);
-  const files = useDownloads((s) => s.files);
+  const profileHasDownloads = useDownloads((state) =>
+    Boolean(item && item.kind !== 'album' && !local && anyDownloads(state)));
   const canShare = useCanShare();
   // Before the early return: hooks can't be conditional. For an album this is
   // exact; a playlist can't be answered without fetching its songs, so there
@@ -163,7 +165,7 @@ function MediaMenuContent({ item, session }: { item: MediaMenuItem; session: num
     item?.kind === 'album' ? item.album.id : undefined,
   );
   const hasDownloads =
-    !local && (item?.kind === 'album' ? albumHasDownloads : anyDownloads({ files }));
+    !local && (item?.kind === 'album' ? albumHasDownloads : profileHasDownloads);
 
   const close = () => {
     if (!isOpenSession()) return;
@@ -229,8 +231,10 @@ function MediaMenuContent({ item, session }: { item: MediaMenuItem; session: num
     if (!isOpenSession()) return;
     const ticket = beginRequest();
     try {
-      const songs = (await fetchSongs(item)).filter((s) => files[s.id]);
+      const candidates = await fetchSongs(item);
       if (!ownsConfirmation(ticket)) return;
+      const { files } = useDownloads.getState();
+      const songs = candidates.filter((song) => files[song.id]);
       if (songs.length === 0) {
         toast(t('Nothing here is downloaded'));
         close();
@@ -251,7 +255,8 @@ function MediaMenuContent({ item, session }: { item: MediaMenuItem; session: num
     const folder = await pickFolder();
     if (!folder || !requests.owns(ticket)) return;
     toast(t('Exporting…'));
-    const items = songs.map((s) => ({ song: s, uri: files[s.id] }));
+    const { files } = useDownloads.getState();
+    const items = songs.flatMap((song) => files[song.id] ? [{ song, uri: files[song.id] }] : []);
     const { saved, failed } = await exportManyToFolder(items, folder, name);
     if (!requests.owns(ticket)) return;
     toast(
@@ -322,7 +327,7 @@ function MediaMenuContent({ item, session }: { item: MediaMenuItem; session: num
         await star(album.id, 'album');
         if (requests.owns(ticket)) toast(t('Added to favorites'));
       }
-      void queryClient.invalidateQueries({ queryKey: ['starred'] });
+      if (metadataOwner()) applyStarChange('album', album.id, !album.starred, album);
       void queryClient.invalidateQueries({ queryKey: ['album', album.id] });
     } catch {
       if (requests.owns(ticket)) toast(t("Couldn't complete the action"));

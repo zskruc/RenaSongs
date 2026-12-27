@@ -18,6 +18,7 @@ import Animated from 'react-native-reanimated';
 
 import { getAlbumList, getArtists, type Album, type Artist } from '@/api/data';
 import * as Local from '@/lib/localQueries';
+import { normQ } from '@/lib/librarySort';
 import { guardDownloadedRead } from '@/lib/downloadedBrowse';
 import { useDownloadedBrowseRefresh } from '@/hooks/useDownloadedBrowseRefresh';
 import { useStarred } from '@/hooks/useFavoriteIds';
@@ -197,8 +198,7 @@ export function ArtistsBrowser({ embedded, actionRef, searchOpen, downloaded, fa
   const playedByArtist = useMemo(() => scoreByBestAlbum(frequentAlbums), [frequentAlbums]);
   const addedByArtist = useMemo(() => scoreByBestAlbum(newestAlbums), [newestAlbums]);
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+  const available = useMemo(() => {
     let all = data ?? [];
     if (favorites) {
       if (downloaded) {
@@ -206,8 +206,14 @@ export function ArtistsBrowser({ embedded, actionRef, searchOpen, downloaded, fa
         all = (favoriteArtists ?? []).filter((artist) => locallyAvailable.has(artist.id));
       } else all = favoriteArtists ?? [];
     }
-    return q ? all.filter((artist) => artist.name.toLowerCase().includes(q)) : all;
-  }, [data, query, favorites, downloaded, favoriteArtists]);
+    return all;
+  }, [data, favorites, downloaded, favoriteArtists]);
+  const filtering = query.trim().length > 0;
+  const names = useMemo(() => filtering ? available.map((artist) => normQ(artist.name)) : [], [available, filtering]);
+  const filtered = useMemo(() => {
+    const term = normQ(query.trim());
+    return term ? available.filter((_, index) => names[index]?.includes(term)) : available;
+  }, [available, names, query]);
 
   // Shuffled in its own memo, NOT depending on times/byArtist: the history
   // records every song that starts, so with music playing those deps change
@@ -313,7 +319,7 @@ export function ArtistsBrowser({ embedded, actionRef, searchOpen, downloaded, fa
         )
       ) : favorites && starred.isError && !favoriteArtists ? (
         <Message text={t("Couldn't load artists.")} onRetry={() => { void starred.refetch(); }} />
-      ) : (!favorites || downloaded) && isError ? (
+      ) : (!favorites || downloaded) && isError && !data ? (
         <Message text={t("Couldn't load artists.")} onRetry={() => refetch()} />
       ) : (
         <AnimatedBrowserList

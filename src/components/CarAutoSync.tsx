@@ -259,12 +259,21 @@ export function CarAutoSync() {
     });
 
     // ── Events from the car ──
+    let browsePlayIntent = 0;
     const playSub = onPlay((e) => {
       // Something is playing from the car, so the wait no longer applies: fill
       // the tree in now rather than at the end of the delay. Once per drive, like
       // a connect: every tap in the car was a full rebuild.
       if (Date.now() - lastDeepAt > DEEP_MIN_INTERVAL_MS) scheduleDeep(0);
-      void handleBrowsePlay(e.mediaId, e.parentId);
+      const intent = ++browsePlayIntent;
+      void (async () => {
+        const session = useAuthStore.getState();
+        if (session.hydrating) await session.hydrate();
+        const { auth, offline } = useAuthStore.getState();
+        if (!cancelled && intent === browsePlayIntent && (auth || offline)) {
+          await handleBrowsePlay(e.mediaId, e.parentId);
+        }
+      })().catch(() => {});
     });
     const transportSub = onTransport((e) => {
       const beforePush = statePushes;

@@ -2404,6 +2404,7 @@
   "Save password on this device": "在本机保存新密码",
   "Server account": "服务器账号",
   "Session": "会话",
+  "Can't reach the server over https. If yours uses http, type http:// in front of the address.": "无法通过 HTTPS 连接服务器。如果服务器使用 HTTP，请在地址前加上 http://。",
   "Show password": "显示密码",
   "Signs in with": "登录方式",
   "The active profile changed.": "当前配置已切换。",

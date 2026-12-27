@@ -3,6 +3,7 @@ import type { ListeningSession } from './listeningTools';
 import { currentRecommendationSongs } from './recommendationPlaybackSource';
 import { getSong } from '@/api/data';
 import { getRadioStations, getSong as getServerSong } from '@/api/backend';
+import { resolveStationPlayback } from './radioStationPlayback';
 import { hashKey } from './localLibrary';
 import * as PodcastDb from './podcastDb';
 import { profileScopeId, useAuthStore } from '@/store/auth';
@@ -38,10 +39,13 @@ export async function prepareListeningSession(
     const { exportDiscoveryPreferences } = await import('@/store/discoveryPreferences'); check();
     const local = await exportDiscoveryPreferences(profileScopeId()); check();
     const stations = auth && !useAuthStore.getState().offline ? await getRadioStations(auth) : []; check();
-    songs = new Map([
-      ...local.stations.map((station) => [station.id, { id: station.id, title: station.name, url: station.streamUrl, coverArt: station.imageUrl }] as const),
-      ...stations.map((station) => [station.id, { id: station.id, title: station.name, url: station.streamUrl, coverArt: station.coverArt }] as const),
-    ]);
+    const requested = new Set(session.songs.map((entry) => entry.id));
+    for (const station of [...local.stations, ...stations]) {
+      if (!requested.has(station.id)) continue;
+      const song = await resolveStationPlayback(station, auth).catch(() => null);
+      check();
+      if (song) songs.set(song.id, song);
+    }
   } else if (session.space === 'podcast') {
     const scope = hashKey(profileScopeId());
     const added = await PodcastDb.addedIds(scope); check();

@@ -2378,6 +2378,7 @@
   "Save password on this device": "Save password on this device",
   "Server account": "Server account",
   "Session": "Session",
+  "Can't reach the server over https. If yours uses http, type http:// in front of the address.": "Can't reach the server over https. If yours uses http, type http:// in front of the address.",
   "Show password": "Show password",
   "Signs in with": "Signs in with",
   "The active profile changed.": "The active profile changed.",

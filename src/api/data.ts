@@ -550,9 +550,8 @@ export function getAlbumsByGenre(
   if (isOffline()) return Promise.resolve([]);
   const a = auth();
   if ((sort !== 'server' || dir) && canListNative(a)) {
-    return ndGenreMap(a)
-      .then((byName) => {
-        const id = byName.get(genre.toLowerCase());
+    return ndGenreId(a, genre)
+      .then((id) => {
         if (!id) throw new Error('unknown genre');
         return Navidrome.listAlbums(
           a,
@@ -733,6 +732,18 @@ export function getSongList(
   return subsonicSongList(a, sort, count, offset);
 }
 
+/** Some backends return unplayed songs at the end of their played-song sort. */
+export async function getPlayedSongs(
+  sort: 'recent' | 'frequent',
+  count: number,
+): Promise<Subsonic.Song[]> {
+  const owner = auth();
+  const offline = isOffline();
+  const songs = await getSongList(sort, count);
+  if (offline || !owner || (!canListNative(owner) && owner.serverType !== 'jellyfin')) return songs;
+  return songs.filter((song) => (song.playCount ?? 0) > 0);
+}
+
 /** Complete catalogue walkers page each enabled folder independently. */
 export async function getCatalogSongPage(count = 200, offset = 0, folderIndex = 0): Promise<{ songs: Subsonic.Song[]; sourceCount: number }> {
   if (!Number.isInteger(count) || count < 1 || count > 500 || !Number.isInteger(offset) || offset < 0
@@ -808,12 +819,27 @@ export function songListSorts(): Subsonic.SongListSort[] {
  * profile so a second account does not inherit the first one's ids, which are
  * not the same numbers on another server.
  */
-const ndGenreIds = new Map<string, Promise<Map<string, string>>>();
+const ndGenreIds = new Map<string, { at: number; list: Promise<Map<string, string>> }>();
+/** How soon the list is asked for again over a name that is not in it. */
+const GENRES_AGAIN_MS = 60_000;
+
+/** The id of a genre, or undefined. One that is not in the list may have come
+ *  with a scan since, so the list is read again before giving up on it. */
+async function ndGenreId(a: Subsonic.SubsonicAuth, genre: string): Promise<string | undefined> {
+  const key = profileScopeId();
+  const name = genre.toLowerCase();
+  const id = (await ndGenreMap(a)).get(name);
+  if (id) return id;
+  const known = ndGenreIds.get(key);
+  if (!known || Date.now() - known.at < GENRES_AGAIN_MS || key !== profileScopeId()) return undefined;
+  ndGenreIds.delete(key);
+  return (await ndGenreMap(a)).get(name);
+}
 
 function ndGenreMap(a: Subsonic.SubsonicAuth): Promise<Map<string, string>> {
   const key = profileScopeId();
   const known = ndGenreIds.get(key);
-  if (known) return known;
+  if (known) return known.list;
   const asking = Navidrome.listGenres(a)
     .then((list) => new Map(list.map((g) => [g.name.toLowerCase(), g.id])))
     .catch((e: unknown) => {
@@ -822,7 +848,7 @@ function ndGenreMap(a: Subsonic.SubsonicAuth): Promise<Map<string, string>> {
       ndGenreIds.delete(key);
       throw e;
     });
-  ndGenreIds.set(key, asking);
+  ndGenreIds.set(key, { at: Date.now(), list: asking });
   return asking;
 }
 
@@ -893,9 +919,8 @@ export function getSongsByGenre(
   if (isOffline()) return Promise.resolve([]);
   const a = auth();
   if (canListNative(a)) {
-    return ndGenreMap(a)
-      .then((byName) => {
-        const id = byName.get(genre.toLowerCase());
+    return ndGenreId(a, genre)
+      .then((id) => {
         // The server knows no genre by that name: nothing to filter by, and
         // guessing would list the whole library under one genre's heading.
         if (!id) throw new Error('unknown genre');
@@ -1697,12 +1722,19 @@ async function flushOutbox(auth: Subsonic.SubsonicAuth, file: string): Promise<v
         disconnected = true;
         break;
       }
+      // Wait for Navidrome's ID repair before settling a listen as missing.
+      // A known missing song should not hold up the rest of the outbox.
+      const missing = confirmedMissing(e) || e instanceof Subsonic.SubsonicRequestError &&
+        ((auth.serverType === 'jellyfin' && e.code === 404) ||
+          (auth.serverType !== 'navidrome' && auth.serverType !== 'jellyfin' && e.code === 70));
+      if (missing) {
+        sent.push(play);
+        refused = 0;
+        continue;
+      }
       bump('outbox · plays refused');
-      // The server answered and turned this one down, which is usually about
-      // that listen alone (a song no longer on the server), so it doesn't get
-      // to hold up the rest. Several in a row is the server or the session
-      // refusing everything, and there is no sense walking the whole queue to
-      // hear it again. Nothing is discarded either way.
+      // Repeated refusals can indicate an account or server problem. Leave
+      // those listens queued for the next attempt.
       if (++refused >= 5) break;
     }
   }
@@ -2063,7 +2095,7 @@ export async function addToPlaylist(playlistId: string, songId: string): Promise
     if (song) useOfflineQueue.getState().rememberSongs([song]);
     return;
   }
-  return Subsonic.addToPlaylist(auth(), playlistId, songId);
+  return Subsonic.addToPlaylist(auth(), playlistId, [songId]);
 }
 
 /** Creates an empty playlist and returns its id (temporary if offline). */
@@ -2150,7 +2182,16 @@ export async function deletePlaylist(id: string): Promise<void> {
   const ticket = await trash.prepareRecentlyDeleted({ kind: 'playlist', title: full.playlist.name, payload: trash.deletedPlaylistSnapshot(full.playlist, full.songs) }, owner);
   owner.check();
   if (isOffline()) {
-    if (!serverOffline()) { await Local.deletePlaylist(id); owner.check(); await trash.commitRecentlyDeleted(ticket); return; }
+    if (!serverOffline()) {
+      await Local.deletePlaylist(id);
+      owner.check();
+      await trash.commitRecentlyDeleted(ticket);
+      const remaining = await Local.getPlaylists().catch(() => undefined);
+      if (remaining && context.current()) {
+        useLastPlayed.getState().forgetMissing('playlist', remaining.map((playlist) => playlist.id));
+      }
+      return;
+    }
     await useOfflineQueue.getState().load();
     const entry = useOfflineQueue.getState().data.playlists?.[id];
     // Created offline (never reached the server): just discard it.
@@ -2528,7 +2569,11 @@ export async function addSongsToPlaylist(id: string, songs: Subsonic.Song[], opt
     if (result.playlist.id !== id || !rules.canEditTracks(result.playlist, context.owner?.username)) throw new Error('This playlist cannot be edited.');
     if (!rules.completeTracklist(result.playlist, result.songs.map((song) => song.id))) throw new Error('Playlist changed. Reopen it and try again.');
     const adding = rules.missingFrom(result.songs.map((song) => song.id), songs);
-    for (const song of adding) { context.check(); await Subsonic.addToPlaylist(context.owner!, id, song.id); }
+    const batchSize = 40;
+    for (let offset = 0; offset < adding.length; offset += batchSize) {
+      context.check();
+      await Subsonic.addToPlaylist(context.owner!, id, adding.slice(offset, offset + batchSize).map((song) => song.id));
+    }
     context.check(); savePickerTracklist(id, result.playlist, [...result.songs, ...adding], context.current);
     return wanted;
   });

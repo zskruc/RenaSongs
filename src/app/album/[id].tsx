@@ -181,18 +181,19 @@ export default function AlbumScreen() {
   // either: you just destroyed it yourself.
   // Local only: with server, removing a download doesn't delete anything.
   const vanished = offline && !!fresh && fresh.songs.length === 0;
-  useEffect(() => {
-    if (vanished && router.canGoBack()) router.back();
-  }, [vanished, router]);
-
   // While it's leaving, we keep painting the last good data. `router.back()` is
   // not instant (animates ~300 ms) and the effect runs after painting, so the
   // screen stays mounted for a bit with the album already deleted: without this
   // "Unknown album" and 0 songs would flash before going away. Freezing it, the
   // screen simply slides out as it was.
-  const lastGood = useRef(fresh);
-  if (fresh && fresh.songs.length > 0) lastGood.current = fresh;
-  const data = vanished ? (lastGood.current ?? fresh) : fresh;
+  const profile = profileScopeId();
+  const previous = useRef<{ id: string; profile: string; data: typeof fresh } | undefined>(undefined);
+  if (fresh && fresh.songs.length > 0) previous.current = { id, profile, data: fresh };
+  const lastGood = previous.current?.id === id && previous.current.profile === profile ? previous.current.data : undefined;
+  useEffect(() => {
+    if (focused && vanished && lastGood && router.canGoBack()) router.back();
+  }, [focused, vanished, lastGood, router]);
+  const data = vanished ? lastGood : fresh;
   const albumId = data?.album.id ?? id;
   const playbackSourceHref = `/album/${albumId}`;
   const resumeSongs = useMemo(() => data?.songs ?? [], [data?.songs]);
@@ -235,7 +236,7 @@ export default function AlbumScreen() {
     return (
       <View style={{ flex: 1, backgroundColor: colors.background, justifyContent: 'center' }}>
         <BackButton />
-        <Message text={t("Couldn't load the album.")} onRetry={() => refetch()} />
+        <Message text={vanished ? t('Not available offline') : t("Couldn't load the album.")} onRetry={() => refetch()} />
       </View>
     );
   }

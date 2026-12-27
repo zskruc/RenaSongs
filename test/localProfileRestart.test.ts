@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { create } from 'zustand';
+import { primaryUrl } from '../src/lib/serverUrls';
 
 const a = { _type: 'server', serverUrl: 'https://a.test', username: 'a' };
 const b = { _type: 'server', serverUrl: 'https://b.test', username: 'b' };
@@ -24,6 +25,7 @@ class SubsonicRequestError extends Error { network = true; }
 function openSession(disk: Map<string, string>, ping = async () => {}, reachable = async () => true, options: {
   backend?: Record<string, unknown>;
   beforeWrite?: (key: string) => void;
+  flush?: (auth: typeof a) => Promise<void>;
 } = {}) {
   const read: string[] = [], calls: string[] = [];
   const api: Record<string, any> = {};
@@ -31,8 +33,9 @@ function openSession(disk: Map<string, string>, ping = async () => {}, reachable
   const mocks: Record<string, unknown> = {
     './toast': { settleUndo: async () => {} },
     zustand: { create }, '@/api/backend': { ping, reachable, SubsonicRequestError, normalizeUrl: (url: string) => url, ...options.backend },
+    '@/api/serverAddress': { resolveServerUrl: async (url: string) => url },
     '@/i18n': { tg: (message: string) => message },
-    '@/lib/serverUrls': { primaryUrl: (auth: typeof a & { scopeUrl?: string }) => auth.scopeUrl ?? auth.serverUrl },
+    '@/lib/serverUrls': { primaryUrl },
     '@/lib/perfLog': { timed: (_label: string, job: () => unknown) => job(), bump() {} },
     '@/lib/localLibrary': { clearLocalCatalog() {}, folderSetKey: (uris: string[]) => [...uris].sort().join('|') },
     '@/lib/profileData': { deleteProfileData: async () => {} },
@@ -41,7 +44,7 @@ function openSession(disk: Map<string, string>, ping = async () => {}, reachable
     '@/lib/storage': { setItem: write, setItemStrict: write,
       getItem: async (key: string) => { read.push(key); return disk.get(key) ?? null; },
       deleteItem: async (key: string) => { disk.delete(key); } },
-    '@/api/data': { flushOfflineQueue: async () => {}, snapshotCachesToMirror: async () => {} },
+    '@/api/data': { flushOfflineQueue: options.flush ?? (async () => {}), snapshotCachesToMirror: async () => {} },
     './player': { usePlayerStore: { getState: () => ({ reset: async () => {}, reloadCurrent() {} }) } },
   };
   runInNewContext(authCode, { exports: api, require: (name: string) => {
@@ -228,6 +231,27 @@ test('manual and automatic server-offline states retain their own account and do
     await files.hydrate();
     assert.equal(files.state.files.same, `${root}b/song.m4a`);
     assert.deepEqual(files.reads, [`${root}b/`]);
+  }
+});
+
+test('automatic recovery persists the responding address before flushing edits and leaves manual offline alone', async () => {
+  const alternate = 'https://alternate.test';
+  const owner = { ...a, urls: [a.serverUrl, alternate] };
+  for (const automatic of [true, false]) {
+    const disk = new Map([[KEY, JSON.stringify(owner)], [PROFILES, JSON.stringify([owner, b])], [OFFLINE, '1']]);
+    if (automatic) disk.set(AUTO, '1');
+    const flushed: string[] = [];
+    const session = openSession(disk, undefined, undefined, { flush: async (auth) => {
+      assert.equal(JSON.parse(disk.get(KEY)!).serverUrl, alternate);
+      assert.equal(session.auth.getState().auth.serverUrl, alternate);
+      assert.equal(session.auth.getState().offline, false);
+      flushed.push(auth.serverUrl);
+    } });
+    await session.auth.getState().hydrate();
+    await session.auth.getState().goOnline(alternate);
+    assert.equal(session.auth.getState().offline, !automatic);
+    assert.deepEqual(flushed, automatic ? [alternate] : []);
+    assert.equal(session.scope(), 'https://a.test|a');
   }
 });
 

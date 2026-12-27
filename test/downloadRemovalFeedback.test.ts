@@ -74,15 +74,21 @@ function removalStore() {
   visit(ast); assert.ok(action);
   const owner = {}, state = { files: { a: 'file:///a', b: 'file:///b' } as Record<string, string>, dlBitRates: {} };
   const records = new Set(['a', 'b']), removedPaths: string[] = [], reads: string[] = [];
+  const protectedAlbums: string[][] = [];
+  const albumsInProgress = new Map([
+    [{}, { dir: 'file:///account-A/', ids: new Set(['preparing-here']) }],
+    [{}, { dir: 'file:///account-B/', ids: new Set(['other-account']) }],
+  ]);
   let currentOwner: object = owner, wait: Promise<void> | undefined, epoch = 0;
   const exports: Record<string, any> = {};
   const globals = { exports, Set, get: () => state,
     set: (update: (value: typeof state) => Partial<typeof state>) => Object.assign(state, update(state)),
     useAuthStore: { getState: () => ({ auth: currentOwner }) }, activeServerDir: () => 'file:///account-A/',
-    get removalEpoch() { return epoch; }, preflights: [], queue: { forget: () => {} }, resetCatalogCache: () => {},
+    get removalEpoch() { return epoch; }, preflights: [], albumsInProgress, queue: { forget: () => {} }, resetCatalogCache: () => {},
     locked: async (run: () => Promise<void>) => { await wait; return run(); },
     serverDirs: async () => { assert.fail('should use captured account directory'); },
-    Db: { removeFromCatalog: async (dir: string, ids: string[]) => {
+    Db: { removeFromCatalog: async (dir: string, ids: string[], preparing: ReadonlySet<string>) => {
+      protectedAlbums.push([...preparing]);
       reads.push(dir); const songs = ids.filter((id) => records.delete(id)).map((id) => ({ id, localUri: `file:///${id}` }));
       return { songs, albums: [] };
     }, dropEmptyArtists: async () => [] },
@@ -92,13 +98,14 @@ function removalStore() {
   runInNewContext(ts.transpileModule(`exports.remove=${action.getText(ast)}`, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText, globals);
-  return { api: exports, state, reads, removedPaths,
+  return { api: exports, state, reads, removedPaths, protectedAlbums,
     wait: (promise: Promise<void>) => { wait = promise; }, switchOwner: () => { currentOwner = {}; epoch++; } };
 }
 
 test('music deletion filters missing and duplicate requests and returns the removed records', async () => {
   const h = removalStore(); assert.equal(await h.api.remove(['a', 'a', 'absent']), 1);
   assert.deepEqual(h.reads, ['file:///account-A/']); assert.deepEqual(h.removedPaths, ['file:///a']);
+  assert.deepEqual(h.protectedAlbums, [['preparing-here']]);
   assert.equal(h.state.files.b, 'file:///b'); assert.equal(await h.api.remove(['a', 'absent']), 0);
   assert.equal(h.reads.length, 1);
 });

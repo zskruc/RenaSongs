@@ -5,6 +5,7 @@ import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { createCoverIndex } from '../src/lib/coverIndex';
+import { decodeUri } from '../src/lib/localPaths';
 import { songNeedsReread } from '../src/lib/songReread';
 import { sharedAlbumEdition } from '../src/lib/albumEdition';
 import { isFlac, isMp4, readFlacTags, readMp4Tags } from '../src/lib/containerTags';
@@ -57,7 +58,7 @@ function harness(openLocalTagFile: (uri: string) => Promise<LocalTagFile | null>
     '@/store/scanProgress': { useScanProgress: { getState: () => ({ begin() {}, tick() {}, start() {}, startCovers() {}, done() {} }) } },
     './containerTags': { isFlac, isMp4, readFlacTags, readMp4Tags }, './id3': { base64ToUint8, parseID3 },
     './localDb': Db, './storage': { getItem: async (key: string) => storage.get(key) ?? null, setItem: async (key: string, value: string) => { storage.set(key, value); } },
-    './coverIndex': { createCoverIndex }, './songReread': { songNeedsReread }, './albumEdition': { sharedAlbumEdition },
+    './coverIndex': { createCoverIndex }, './localPaths': { decodeUri }, './songReread': { songNeedsReread }, './albumEdition': { sharedAlbumEdition },
   };
   const exports: any = {};
   const code = ts.transpileModule(readFileSync(new URL('../src/lib/localLibrary.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
@@ -221,10 +222,11 @@ test('native SAF listing keeps the existing document identity and skips per-file
   assert.equal(await h.api.refreshSource('folder', [h.TREE]), false);
   assert.equal(h.reads.length, 0);
   h.stamps.set(h.a, 4000);
-  await h.api.refreshSource('folder', [h.TREE], true);
-  assert.equal(h.reads.includes(h.a), true, 'a manual rescan notices changed tags from provider last-modified time');
+  assert.equal(await h.api.refreshSource('folder', [h.TREE]), true);
+  assert.equal(h.reads.includes(h.a), true, 'an automatic refresh notices changed tags from provider last-modified time');
   assert.equal(h.reads.includes(added), false);
   assert.deepEqual(h.stats.filter((uri) => uri === h.a || uri === added), []);
+  assert.equal(await h.api.refreshSource('folder', [h.TREE]), false);
 });
 
 test('an unavailable native child directory does not fall through to a false empty legacy catalog', async () => {

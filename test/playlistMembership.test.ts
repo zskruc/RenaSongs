@@ -96,8 +96,10 @@ function harness(initial: string[] = ['a', 'b', 'a'], localApi: Record<string, u
   };
   const backend = {
     getPlaylist: async (owner: unknown, id: string) => { calls.push({ action: 'get', owner, id }); return reader(); },
-    addToPlaylist: async (owner: unknown, id: string, value: string) => {
-      calls.push({ action: 'add', owner, id, value }); tracklist.push(song(value)); await afterAdd(value);
+    addToPlaylist: async (owner: unknown, id: string, ids: string[]) => {
+      calls.push({ action: 'add', owner, id, value: ids.join('|') });
+      tracklist.push(...ids.map(song));
+      await afterAdd(ids[0]);
     },
     removeFromPlaylist: async (owner: unknown, id: string, value: number) => {
       calls.push({ action: 'remove', owner, id, value }); tracklist.splice(value, 1); await afterRemove(value);
@@ -210,10 +212,14 @@ test('closing a menu after the first accepted add completes the original batch; 
   for (const switchAccount of [false, true]) {
     const h = harness(['a']); let menu = true;
     h.setAfterAdd(async () => { menu = false; if (switchAccount) h.state.auth = { url: 'https://two.test', username: 'two' }; });
-    const work = h.api.addSongsToPlaylist('p', [song('b'), song('c')], { stillCurrent: () => menu });
+    const selection = Array.from({ length: 41 }, (_, index) => song(`track-${index}`));
+    const selectedIds = selection.map((entry) => entry.id);
+    const work = h.api.addSongsToPlaylist('p', selection, { stillCurrent: () => menu });
     if (switchAccount) await assert.rejects(work, /Playlist profile changed/);
-    else assert.deepEqual(plain(await work), ['b', 'c']);
-    assert.deepEqual(h.ids(), switchAccount ? ['a', 'b'] : ['a', 'b', 'c']);
+    else assert.deepEqual(plain(await work), selectedIds);
+    assert.deepEqual(h.ids(), ['a', ...selectedIds.slice(0, switchAccount ? 40 : 41)]);
+    const batches = h.calls.filter(({ action }) => action === 'add').map(({ value }) => String(value).split('|').length);
+    assert.deepEqual(batches, switchAccount ? [40] : [40, 1]);
     assert.equal(h.calls.every((value) => value.owner === h.originalAuth), true);
     if (switchAccount) assert.equal(h.saves.length, 0);
   }
@@ -223,9 +229,10 @@ test('a rejected add remains retryable without duplicating an already committed 
   const h = harness(['a']); let fail = true;
   h.setAfterAdd(async () => { if (fail) { fail = false; throw new Error('response lost after commit'); } });
   await assert.rejects(h.api.addSongsToPlaylist('p', [song('b'), song('c')]), /response lost/);
-  assert.deepEqual(h.ids(), ['a', 'b']);
+  assert.deepEqual(h.ids(), ['a', 'b', 'c']);
   assert.deepEqual(plain(await h.api.addSongsToPlaylist('p', [song('b'), song('c')])), ['b', 'c']);
   assert.deepEqual(h.ids(), ['a', 'b', 'c']);
+  assert.equal(h.calls.filter(({ action }) => action === 'add').length, 1);
 });
 
 test('concurrent same-playlist additions serialize and do not duplicate a newly added selected song', async () => {

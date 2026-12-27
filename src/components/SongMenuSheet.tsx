@@ -720,10 +720,15 @@ function SongMenuContent({ song, session }: { song: Song; session: number }) {
                         if (!isOpenSession() || !ownsMenuProfile()) return;
                         (favorited ? unstar(song.id) : star(song.id))
                           .then(() => {
-                            if (ownsMenuProfile()) applyStarChange('song', song.id, !favorited, song);
+                            if (!ownsMenuProfile()) return;
+                            applyStarChange('song', song.id, !favorited, song);
+                            toast(favorited ? t('Removed from favorites') : t('Added to favorites'));
                           })
-                          .catch(() => { if (ownsMenuProfile()) resyncFavorites(); });
-                        toast(favorited ? t('Removed from favorites') : t('Added to favorites'));
+                          .catch(() => {
+                            if (!ownsMenuProfile()) return;
+                            resyncFavorites();
+                            toast(t("Couldn't complete the action"));
+                          });
                         close();
                       }} /> : null}
                   </View>

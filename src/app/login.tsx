@@ -24,7 +24,11 @@ import {
 import { Dialog } from '@/components/Dialog';
 import { MenuGlassCardFrame, MenuGlassCardHeader } from '@/components/MenuGlassCard';
 import { ensureAudioPermission, pickFolder } from '@/lib/localLibrary';
+import { SubsonicRequestError } from '@/api/subsonic';
+import { HTTPS_ONLY_TEXT } from '@/lib/loginError';
+import { hasScheme, isPrivateHost } from '@/lib/serverUrls';
 import { useToast } from '@/store/toast';
+import { useUpdate } from '@/store/update';
 import { useT } from '@/i18n';
 import { usePopupMorphPresence } from '@/hooks/usePopupMorphPresence';
 import { LANGUAGES } from '@/i18n/languages';
@@ -205,7 +209,14 @@ export default function LoginScreen() {
       await login(serverUrl, apiKeyMode ? '' : username, apiKeyMode ? apiKey : password,
         server, !apiKeyMode && supportsPlainAuth && plainAuth, apiKeyMode);
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("Couldn't sign in"));
+      const credentials = e instanceof SubsonicRequestError && [40, 41, 50, 401, 403].includes(e.code ?? -1);
+      if (!credentials) useUpdate.setState({ signInFailed: true });
+      if (e instanceof SubsonicRequestError && e.network
+        && !hasScheme(serverUrl) && !isPrivateHost(`https://${serverUrl.trim()}`)) {
+        setError(t(HTTPS_ONLY_TEXT));
+      } else {
+        setError(e instanceof Error ? e.message : t("Couldn't sign in"));
+      }
     } finally {
       setLoading(false);
     }

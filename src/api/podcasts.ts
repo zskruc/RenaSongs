@@ -259,7 +259,7 @@ async function resolveFeed(read: FeedRead, hops = 0, owner?: RequestOwner, previ
     if (!/(^|\s)rel\s*=\s*["']?alternate/i.test(attrs)) continue;
     const href = attrs.match(/href\s*=\s*["']([^"']+)["']/i)?.[1];
     if (!href) continue;
-    const next = new URL(href, read.url).toString();
+    const next = new URL(href.replace(/&amp;/gi, '&'), read.url).toString();
     return resolveFeed(await get(next, FEED_ACCEPT, undefined, owner, preview), hops + 1, owner, preview);
   }
 
@@ -716,6 +716,9 @@ async function refreshDueShows(owner: RequestOwner): Promise<void> {
     const interval = automatic.has(channel.id) ? AUTO_DOWNLOAD_READ_MS
       : favorites.has(channel.id) ? FAVORITE_READ_MS : undefined;
     if (interval === undefined || Date.now() - (channel.refreshedAt ?? 0) < interval) continue;
+    // A show removed since this pass started no longer needs to be fetched.
+    if (!(await Db.getChannel(owner.scope, channel.id))) continue;
+    if (!owner.current() || isManualOffline()) return;
     // Refresh rechecks the exact account epoch around network and SQLite work.
     // A failed complete feed is timestamped too, so a dead host is not retried
     // on every foreground event. One failure must not block the remaining shows.

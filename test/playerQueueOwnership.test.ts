@@ -13,7 +13,8 @@ const ast = ts.createSourceFile('player.ts', source, ts.ScriptTarget.Latest, tru
 const names = new Set(['queueRequestOwner', 'ownsQueueRequest', 'safeKey', 'serverQueueKey', 'queueStorageKey', 'savedSpeed', 'isOpenListTrack',
   'jukeboxUpcoming', 'syncJukeboxUpcoming', 'serverQueueIsSomeoneElses', 'markWeOwnServerQueue', 'markPlayedHere', 'clearPlayedHere', 'syncQueueNow', 'adoptNewerServerQueue']);
 const variables = new Set(['loadToken', 'resumeSeekGeneration', 'speedIntentGeneration', 'lastOwnerCheck', 'OWNER_CHECK_TTL',
-  'playedHere', 'playedSavedQueueId', 'installingSavedQueueId', 'queueNeedsSource', 'localSavedAt', 'lastAdoptCheck']);
+  'playedHere', 'playedSavedQueueId', 'installingSavedQueueId', 'queueNeedsSource', 'localSavedAt', 'lastAdoptCheck',
+  'autoplayFetchedFor', 'autoplayRound', 'artistFill', 'artistRound']);
 const declarations = ast.statements.filter((node) => ts.isFunctionDeclaration(node) && names.has(node.name?.text ?? '')
   || ts.isVariableStatement(node) && node.declarationList.declarations.some((decl) => variables.has(decl.name.getText(ast))))
   .map((node) => node.getText(ast)).join('\n');
@@ -29,6 +30,7 @@ exports.sync=syncQueueNow; exports.adopt=adoptNewerServerQueue;
 exports.cancel=()=>{loadToken++;}; exports.seekIntent=()=>{resumeSeekGeneration++;};
 exports.loading=()=>{loadToken++;}; exports.listen=()=>{markPlayedHere();};
 exports.speedIntent=()=>{speedIntentGeneration++;};
+exports.sourcePending=()=>queueNeedsSource;
 exports.owner=()=>lastOwnerCheck;`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>((yes) => { resolve = yes; }); return { promise, resolve }; }
 const tick = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
@@ -38,14 +40,14 @@ function harness() {
   const store = createStore<any>(() => ({ queue: [], index: 0, positionSec: 0, isPlaying: false }));
   const disk = deferred<string | null>(), serverReads: ReturnType<typeof deferred<any>>[] = [], loads: string[] = [], seeks: number[] = [], saves: any[][] = [], timers: (() => void)[] = [];
   let loadWait: Promise<boolean> | undefined;
-  let generation = 0;
+  let generation = 0, pauses = 0;
   const api: Record<string, any> = {}, noop = () => {};
   const state = () => store.getState();
   const host: Record<string, any> = { exports: api, useAuthStore: { getState: () => authState }, usePlayerStore: store,
     resumableAt, playableOffline: (s: { localUri?: string }) => !!s.localUri,
     get: state, set: store.setState, getItem: () => disk.promise, primaryUrl: (auth: typeof authA) => auth.serverUrl,
     playbackCheckpointIdentity: () => undefined, readPlaybackCheckpoint: async () => undefined,
-    profileScopeId: () => authState.auth.serverUrl, attachAppState: noop, clearPlayedHere: noop, queueOrigin: null,
+    profileScopeId: () => authState.auth.serverUrl, attachAppState: noop, clearPlayedHere: noop, queueOrigin: null, resetWarmed: noop,
     newPlaybackQueueGeneration: () => `queue-${++generation}`, savedQueueScope: () => authState.auth.serverUrl,
     isRepeatMode: () => true, seekActive: (position: number) => seeks.push(position),
     loadIndex: async (index: number) => { api.loading(); loads.push(state().queue[index].id); return loadWait ? await loadWait : true; },
@@ -53,9 +55,10 @@ function harness() {
     getPlayQueue: () => { const read = deferred<any>(); serverReads.push(read); return read.promise; },
     savePlayQueue: async (...args: any[]) => { saves.push(args); }, saveQueueLocal: noop,
     remoteKind: () => null, CLIENT_NAME: 'Glass', useSettings: { getState: () => ({ syncQueueFromServer: true }) } };
+  host.activePlayer = () => ({ pause: () => { pauses++; } });
   runInNewContext(code, host);
   store.setState(Object.fromEntries(actions.keys().map((key) => [key, api[key]])));
-  return { api, store, disk, serverReads, loads, seeks, saves, timers, authState, authA, authB,
+  return { api, store, disk, serverReads, loads, seeks, saves, timers, authState, authA, authB, pauses: () => pauses,
     waitLoad: (promise: Promise<boolean>) => { loadWait = promise; },
     profileB: () => { authState.auth = authB; api.cancel(); store.setState({ queue: [], index: 0, positionSec: 0 }); } };
 }
@@ -89,6 +92,23 @@ test('a normal disk/server restore still installs and restores its own position'
     assert.equal(await work, true); assert.deepEqual(h.loads, ['old-A']); assert.deepEqual(h.seeks, [45]);
     assert.equal(h.store.getState().positionSec, 45);
   }
+});
+
+test('failed server-queue replacement clears old shuffle/up-next and keeps the new source pending', async () => {
+  const h = harness();
+  h.store.setState({ queue: [{ id: 'before' }], originalQueue: [{ id: 'before' }], queuedCount: 5, queueDealt: true });
+  h.waitLoad(Promise.resolve(false));
+  const reading = h.api.restoreFromServer(true);
+  h.serverReads[0].resolve({ entries: saved.queue, position: 45_000 });
+  assert.equal(await reading, true);
+  const state = h.store.getState();
+  assert.equal(state.originalQueue, null);
+  assert.equal(state.queuedCount, 0);
+  assert.equal(state.queueDealt, false);
+  assert.equal(state.isPlaying, false);
+  assert.equal(h.api.sourcePending(), state.savedQueueId);
+  assert.equal(h.pauses(), 1);
+  assert.deepEqual(h.seeks, []);
 });
 test('an offline cold start selects a playable occurrence and does not seek into it using another song’s time', async () => {
   for (const [stopped, expected] of [[0, 'cached'], [2, 'cached'], [1, 'cached']] as const) {

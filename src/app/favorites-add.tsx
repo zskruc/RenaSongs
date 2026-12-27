@@ -6,7 +6,7 @@
  */
 import { GlassBackdrop, GlassPressable } from '@/components/glass';
 import Icon from '@/components/Icon';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -34,7 +34,9 @@ import { type Song } from '@/api/subsonic';
 import { Cover } from '@/components/Cover';
 import { useT } from '@/i18n';
 import { listPerf } from '@/lib/listPerf';
-import { useAuthStore } from '@/store/auth';
+import { applyStarChange } from '@/lib/favoritesCache';
+import { captureLyricOwner } from '@/lib/lyricOwner';
+import { profileScopeId, useAuthStore } from '@/store/auth';
 import { usePlayHistory } from '@/store/playHistory';
 import { useToast } from '@/store/toast';
 import { colors, fontSize, radius, spacing, themed, useTheme } from '@/theme';
@@ -48,17 +50,23 @@ export default function FavoritesAddScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const t = useT();
-  const queryClient = useQueryClient();
   const offline = useAuthStore((s) => s.offline);
   const canFetch = useAuthStore((s) => !!s.auth || s.offline);
   const toast = useToast((s) => s.show);
   const history = usePlayHistory((s) => s.entries);
+  const profile = profileScopeId();
 
   const [tab, setTab] = useState<Tab>('most');
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   // Favorited from this screen: the row stays with ✓ (tapping undoes).
   const [added, setAdded] = useState<Set<string>>(new Set());
+  const [selectionProfile, setSelectionProfile] = useState(profile);
+  if (selectionProfile !== profile) {
+    setSelectionProfile(profile);
+    setAdded(new Set());
+  }
+  const pending = useRef(new Set<string>());
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedQuery(query.trim()), 300);
@@ -125,6 +133,10 @@ export default function FavoritesAddScreen() {
   const songs = base.filter((s) => !s.url && !(excluded?.has(s.id) && !added.has(s.id)));
 
   async function toggle(song: Song) {
+    const current = captureLyricOwner(profile);
+    const requestKey = JSON.stringify([profile, song.id]);
+    if (pending.current.has(requestKey) || !current()) return;
+    pending.current.add(requestKey);
     const wasAdded = added.has(song.id);
     setAdded((prev) => {
       const next = new Set(prev);
@@ -135,8 +147,9 @@ export default function FavoritesAddScreen() {
     try {
       if (wasAdded) await unstar(song.id);
       else await star(song.id);
-      queryClient.invalidateQueries({ queryKey: ['starred'] });
+      if (current()) applyStarChange('song', song.id, !wasAdded, song);
     } catch {
+      if (!current()) return;
       // Revert the optimistic mark if the server fails.
       setAdded((prev) => {
         const next = new Set(prev);
@@ -145,6 +158,8 @@ export default function FavoritesAddScreen() {
         return next;
       });
       toast(t("Couldn't complete the action"));
+    } finally {
+      pending.current.delete(requestKey);
     }
   }
 
@@ -277,7 +292,7 @@ function AddRow({
       <Pressable
         hitSlop={10}
         accessibilityRole="button"
-        accessibilityLabel={added ? t('Removed from favorites') : t('Add to favorites')}
+        accessibilityLabel={added ? t('Remove from favorites') : t('Add to favorites')}
         onPress={onToggle}
       >
         <Icon

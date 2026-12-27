@@ -20,10 +20,11 @@ import { AppState } from 'react-native';
 
 import { bump } from '@/lib/perfLog';
 
-import { reachable } from '@/api/backend';
+import { reachable, SubsonicRequestError } from '@/api/backend';
 import { tg } from '@/i18n';
+import { queryClient } from '@/lib/query';
 import { byProbePriority } from '@/lib/serverUrls';
-import { useAuthStore } from './auth';
+import { profileScopeId, useAuthStore } from './auth';
 import { hasDownloads } from './downloads';
 import { useSettings } from './settings';
 import { useToast } from './toast';
@@ -45,6 +46,18 @@ let consecutiveFails = 0;
  * current one is done.
  */
 let again = false;
+let failedScope: string | null = null;
+let probeScope: string | null = null;
+let connected = true;
+let returnTries = 0;
+let refetchingErrors = false;
+const RETURN_RETRY_MS = [3000, 6000, 12_000, 30_000, 60_000];
+
+function retryReturn(): void {
+  if (!connected || AppState.currentState !== 'active') return;
+  schedule(RETURN_RETRY_MS[Math.min(returnTries, RETURN_RETRY_MS.length - 1)]);
+  returnTries++;
+}
 
 /**
  * Probes the active profile's URLs and acts: switches to the first reachable
@@ -79,6 +92,14 @@ async function check(): Promise<void> {
     bump('offline · by hand, not probing');
     return;
   }
+  const scope = profileScopeId();
+  if (probeScope !== scope) {
+    probeScope = scope;
+    if (failedScope !== scope) failedScope = null;
+    consecutiveFails = 0;
+    returnTries = 0;
+    lastModeSwitch = 0;
+  }
   const urls = auth.urls ?? [auth.serverUrl];
   checking = true;
   try {
@@ -105,15 +126,15 @@ async function check(): Promise<void> {
     if (!autoSwitch) bump('offline · switching turned off');
     if (up) {
       consecutiveFails = 0;
+      returnTries = 0;
+      const cameBack = failedScope === scope;
+      failedScope = null;
       if (now.autoOffline && autoSwitch) {
         // Not held back by the cooldown: coming back is the direction worth
         // being eager about, and the fall being gated already bounds the
         // flapping (see MODE_COOLDOWN_MS).
-        await now.goOnline();
-        if (useAuthStore.getState().auth !== auth || useAuthStore.getState().offline) return;
-        if (up !== now.auth.serverUrl && now.auth.urls?.includes(up)) {
-          await now.setActiveUrl(up);
-        }
+        await now.goOnline(up);
+        if (profileScopeId() !== scope || useAuthStore.getState().offline) return;
         // Cross-screen notification (visible on any screen, not just Home).
         useToast.getState().show(tg('Back online'));
       } else if (
@@ -125,8 +146,18 @@ async function check(): Promise<void> {
       ) {
         // Normal URL switching (same different network: local ↔ remote).
         await now.setActiveUrl(up);
+      } else if (cameBack && !now.offline) {
+        refetchingErrors = true;
+        try {
+          await queryClient.refetchQueries({ type: 'active', predicate: (q) => q.state.status === 'error' });
+        } finally {
+          refetchingErrors = false;
+        }
       }
-    } else if (!now.offline && autoSwitch && (await downloadsToFallBackTo())) {
+      return;
+    }
+    failedScope = scope;
+    if (!now.offline && autoSwitch && (await downloadsToFallBackTo())) {
       if (useAuthStore.getState().auth !== auth || useAuthStore.getState().offline) return;
       // No server responds and there are downloads. We confirm with a 2nd probe
       // before falling to offline (a stray failure could be a hiccup). Without
@@ -144,7 +175,12 @@ async function check(): Promise<void> {
         // is not free to follow yet. Ask again when it is.
         retryAfterCooldown();
       }
+    } else if (!now.offline || autoSwitch) {
+      retryReturn();
     }
+  } catch {
+    // A temporary network or storage failure should not stop the watcher.
+    retryReturn();
   } finally {
     checking = false;
     if (again) {
@@ -224,7 +260,10 @@ function canSwitchMode(): boolean {
  */
 function schedule(delayMs = 1500): void {
   if (debounce) clearTimeout(debounce);
-  debounce = setTimeout(() => void check(), delayMs);
+  debounce = setTimeout(() => {
+    debounce = null;
+    if (AppState.currentState !== 'background') void check();
+  }, delayMs);
 }
 
 /**
@@ -253,6 +292,8 @@ export function initAutoUrl(): void {
     const key = `${state.type}|${state.isConnected}|${state.isInternetReachable}`;
     if (key === last) return;
     last = key;
+    connected = state.isConnected !== false;
+    returnTries = 0;
     schedule();
   });
   // And whenever the app is opened again, which is not the same event. What
@@ -264,7 +305,19 @@ export function initAutoUrl(): void {
   // server that is not there: the spinner, and then the message saying it could
   // not be reached, with the downloads sitting right there (#122).
   AppState.addEventListener('change', (state) => {
-    if (state === 'active') schedule();
+    if (state !== 'active') return;
+    returnTries = 0;
+    schedule();
+  });
+  queryClient.getQueryCache().subscribe((event) => {
+    if (refetchingErrors || event.type !== 'updated' || event.action.type !== 'error') return;
+    const { error } = event.action;
+    const { auth, offline } = useAuthStore.getState();
+    if (!auth || offline || !(error instanceof SubsonicRequestError && error.network)) return;
+    const scope = profileScopeId();
+    if (failedScope === scope) return;
+    failedScope = scope;
+    schedule();
   });
   // Initial check (when opening the app we may already not be at home).
   schedule();

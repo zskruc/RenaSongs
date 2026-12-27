@@ -38,6 +38,7 @@ import * as Db from './localDb';
 import { getItem, setItem } from './storage';
 import { createCoverIndex } from './coverIndex';
 import { songNeedsReread } from './songReread';
+import { decodeUri } from './localPaths';
 import { sharedAlbumEdition } from './albumEdition';
 
 const AUDIO_EXT = /\.(mp3|flac|m4a|aac|ogg|opus|wav|wma|alac|aif|aiff)$/i;
@@ -394,14 +395,14 @@ export function hashKey(s: string): string {
 
 /** A readable folder name out of its SAF URI, without the [year] prefix. */
 export function folderNameFromUri(dirUri: string): string {
-  const decoded = decodeURIComponent(dirUri);
+  const decoded = decodeUri(dirUri);
   const last = (decoded.split('/').pop() ?? decoded).split(':').pop() ?? decoded;
   return last.replace(/^\[\d{4}\]\s*/, '').trim() || last;
 }
 
 /** The folder a `file://` file sits in, for device mode. */
 function parentDirOf(uri: string): string | null {
-  const decoded = decodeURIComponent(uri);
+  const decoded = decodeUri(uri);
   const idx = decoded.lastIndexOf('/');
   if (idx <= 0) return null;
   return decoded.slice(0, idx);
@@ -572,7 +573,8 @@ interface ScanArt {
 /** Copies an image found beside the music into the covers folder: the car's
  *  bridge and the notification only read `file://`. */
 async function importImage(uri: string, current: () => boolean): Promise<string | undefined> {
-  const ext = /\.png$/i.test(decodeURIComponent(uri)) ? 'png' : /\.webp$/i.test(decodeURIComponent(uri)) ? 'webp' : 'jpg';
+  const decoded = decodeUri(uri);
+  const ext = /\.png$/i.test(decoded) ? 'png' : /\.webp$/i.test(decoded) ? 'webp' : 'jpg';
   const nonce = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
   const temporary = `${COVERS_DIR}pending-${nonce}.${ext}`;
   try {
@@ -692,11 +694,7 @@ const NON_MUSIC_PATH =
   /\/(whatsapp|telegram|signal|threema|viber|wechat|kakaotalk|line)\b|voice[ _-]?notes?|voice[ _-]?recorder|call[ _-]?rec|\/recordings?\/|\/ringtones?\/|\/notifications?\/|\/alarms?\//i;
 
 function isLikelyMusic(uri: string): boolean {
-  try {
-    return !NON_MUSIC_PATH.test(decodeURIComponent(uri));
-  } catch {
-    return !NON_MUSIC_PATH.test(uri);
-  }
+  return !NON_MUSIC_PATH.test(decodeUri(uri));
 }
 
 export async function ensureAudioPermission(): Promise<boolean> {
@@ -997,7 +995,7 @@ const PLAYLIST_FILE = /\.m3u8?$/i;
 const DISC_DIR = /^(cd|dis[ck])\s*\d+$/i;
 
 function leafName(uri: string): string {
-  const decoded = decodeURIComponent(uri);
+  const decoded = decodeUri(uri);
   return decoded.split('/').pop() ?? decoded;
 }
 
@@ -1102,7 +1100,7 @@ async function scanFolder(
       checkScan(current);
       let known = previous?.songs.get(raw.id);
       let mtime = raw.listedModifiedMs;
-      if (known && previous?.force) {
+      if (known && (previous?.force || mtime !== undefined)) {
         mtime ??= await readMtime(raw.uri);
         if (songNeedsReread(known, mtime)) known = undefined;
       }
@@ -1195,9 +1193,8 @@ export function localPlaylistFiles(sourceMode: string, uris: string[]): string[]
  * catalog was made from, brings the catalog up to date. True if it changed.
  *
  * Looking is a walk of the folders with no audio file opened. Updating reads
- * tags of new files and keeps the other metadata and covers. The manual
- * "Rescan" also compares each file's last-modified time to find retagged files,
- * using directory metadata when the provider exposes it.
+ * tags of new and retagged files using directory metadata. A manual rescan
+ * also checks modification time when directory metadata is unavailable.
  */
 export async function refreshSource(sourceMode: string, uris: string[], force = false, externalCurrent = () => true): Promise<boolean> {
   const owner = scanOwner(), current = () => owner() && externalCurrent();
@@ -1221,7 +1218,11 @@ export async function refreshSource(sourceMode: string, uris: string[], force = 
     const sideFiles = sideFilesOf(listings);
     const before = await getItem(`${SIDE_FILES_KEY}.${name}`).catch(() => null);
     changed =
-      ids.size !== stamps.size || [...ids].some((id) => !stamps.has(id)) || sideFiles !== (before ?? hashKey(''));
+      ids.size !== stamps.size ||
+      sideFiles !== (before ?? hashKey('')) ||
+      listings.some(({ files }) => files.some(({ id, listedModifiedMs }) =>
+        !stamps.has(id) || songNeedsReread({ addedAt: stamps.get(id) }, listedModifiedMs ?? 0),
+      ));
   } else {
     device = await listDevice();
     changed =

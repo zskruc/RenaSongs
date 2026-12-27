@@ -117,17 +117,21 @@ function ArtistSongs({ id, profile }: { id: string; profile: string }) {
 
   // The same two queries, under the same keys, the artist screen filled on the
   // way here: arriving from its link costs nothing.
-  const { data: artist } = useQuery({
+  const artistQuery = useQuery({
     queryKey: ['artist', id],
     queryFn: () => getArtist(id),
     enabled: canFetch && !!id,
   });
+  const artist = artistQuery.data;
   const name = artist?.artist.name;
-  const { data: appearsOn, isPending: appearsOnPending } = useQuery({
+  const appearsOnQuery = useQuery({
     queryKey: ['appearsOn', id],
     queryFn: () => getAppearsOn(id, name!),
     enabled: canFetch && !!id && !!name,
   });
+  const { data: appearsOn } = appearsOnQuery;
+  const missingArtist = artistQuery.isError && !artist;
+  const missingGuests = appearsOnQuery.isError && !appearsOn;
   // The artist's own records, not the ones they only play on: those belong to
   // somebody else, and pulling a whole album in because this artist sings on
   // one track of it is not what "all their songs" means.
@@ -151,7 +155,7 @@ function ArtistSongs({ id, profile }: { id: string; profile: string }) {
         return value.songs;
       }, current);
     },
-    enabled: canFetch && !appearsOnPending && albums.length > 0,
+    enabled: canFetch && !appearsOnQuery.isLoading && !missingGuests && albums.length > 0,
     retry: false,
   });
 
@@ -235,7 +239,7 @@ function ArtistSongs({ id, profile }: { id: string; profile: string }) {
     await removeSongDownloads(ids);
   }
 
-  if (isLoading || (canFetch && (!artist || appearsOnPending))) return <TrackListSkeleton />;
+  if (isLoading || artistQuery.isLoading || appearsOnQuery.isLoading) return <TrackListSkeleton />;
 
   if (all.length === 0) {
     return (
@@ -246,8 +250,12 @@ function ArtistSongs({ id, profile }: { id: string; profile: string }) {
             {name ?? ''}
           </Text>
         </View>
-        {isError ? (
-          <Message text={t("Couldn't load songs.")} onRetry={() => void refetch()} />
+        {isError || missingArtist || missingGuests ? (
+          <Message text={t("Couldn't load songs.")} onRetry={() => {
+            if (missingArtist) void artistQuery.refetch();
+            else if (missingGuests) void appearsOnQuery.refetch();
+            else void refetch();
+          }} />
         ) : (
           <EmptyState
             icon="musical-notes-outline"

@@ -39,7 +39,8 @@ export class NavidromeError extends Error {
  * half an hour is short enough that nothing has to watch them expire, and a
  * rejected one is thrown away and asked for again (see `ndJson`).
  */
-let cached: { key: string; token: string; at: number } | null = null;
+let cached: { key: string; password: string; token: string; at: number } | null = null;
+const signingIn = new Map<string, { password: string; result: Promise<string> }>();
 const TOKEN_TTL = 30 * 60 * 1000;
 
 /** Each request, its answer read included (see `withDeadline`). */
@@ -85,11 +86,21 @@ async function ndSession(auth: SubsonicAuth, password: string): Promise<{ token:
 async function ndLogin(auth: SubsonicAuth, fresh = false): Promise<string> {
   const password = auth.ndPassword ?? auth.password;
   if (!password) throw new NavidromeError(tg('No saved password'), 'auth');
+  assertCanRequest();
   const key = tokenKey(auth);
-  if (!fresh && cached?.key === key && Date.now() - cached.at < TOKEN_TTL) return cached.token;
-  const { token } = await ndSession(auth, password);
-  cached = { key, token, at: Date.now() };
-  return token;
+  const pending = signingIn.get(key);
+  if (pending?.password === password) return pending.result;
+  if (!fresh && cached?.key === key && cached.password === password && Date.now() - cached.at < TOKEN_TTL) {
+    return cached.token;
+  }
+  const result = ndSession(auth, password).then(({ token }) => {
+    if (signingIn.get(key)?.result === result) cached = { key, password, token, at: Date.now() };
+    return token;
+  }).finally(() => {
+    if (signingIn.get(key)?.result === result) signingIn.delete(key);
+  });
+  signingIn.set(key, { password, result });
+  return result;
 }
 
 interface NdOwnUser {

@@ -34,6 +34,9 @@ import { guardDownloadedRead } from '@/lib/downloadedBrowse';
 import { useDownloadedBrowseRefresh } from '@/hooks/useDownloadedBrowseRefresh';
 import { useDownloadShelf } from '@/hooks/useDownloadShelf';
 import { useStarred } from '@/hooks/useFavoriteIds';
+import { songsOfAlbums } from '@/lib/albumSongs';
+import { captureLyricOwner } from '@/lib/lyricOwner';
+import type { Song } from '@/api/subsonic';
 import { normQ } from '@/lib/librarySort';
 import * as Local from '@/lib/localQueries';
 import { useSettings } from '@/store/settings';
@@ -52,13 +55,14 @@ import {
 import { listPerf } from '@/lib/listPerf';
 import { BackChevron } from '@/components/BackChevron';
 import { BrowseFrame, useSearchBox, type BrowserProps } from '@/components/BrowseFrame';
-import { BrowseToolbar } from '@/components/BrowseToolbar';
+import { BrowseToolbar, PLAY_SIZE } from '@/components/BrowseToolbar';
 import { useBrowseSort } from '@/hooks/useBrowseSort';
 import { useGridColumns } from '@/hooks/useGridColumns';
 import { useLiquidDockScrollHandler } from '@/hooks/useLiquidDock';
 import { useScreenBottomPadding } from '@/hooks/useScreenBottomPadding';
 
 const PAGE = 30;
+const ALBUM_PLAY_BATCH = 5;
 const GAP = spacing.sm;
 
 /** Card width at a given density (#109). */
@@ -110,6 +114,7 @@ export function AlbumsBrowser({ embedded, actionRef, searchOpen, downloaded, fav
   const bottomPad = useScreenBottomPadding();
   const t = useT();
   const canFetch = useAuthStore((s) => !!s.auth || s.offline);
+  const offline = useAuthStore((s) => s.offline);
   /**
    * Arrived at from a Home shelf, this says which one: "Most played albums"
    * opens the same albums under the same heading rather than dropping you at
@@ -117,7 +122,7 @@ export function AlbumsBrowser({ embedded, actionRef, searchOpen, downloaded, fav
    * each visit is its own screen, so there is nothing here to keep in step.
    */
   const { sort: sortParam } = useLocalSearchParams<{ sort?: string }>();
-  const [sort, setSort] = useBrowseSort<AlbumListType>(
+  const [chosenSort, setSort, byDefault] = useBrowseSort<AlbumListType>(
     downloaded ? 'downloadedAlbums' : 'browseAlbums',
     SORTS.map((s) => s.key),
     downloaded ? 'newest' : 'recent',
@@ -134,13 +139,16 @@ export function AlbumsBrowser({ embedded, actionRef, searchOpen, downloaded, fav
   const card = cardWidth(columns);
 
   const profile = useDownloadedBrowseRefresh(downloaded && !favorites);
+  const browseScope = JSON.stringify([profile, offline]);
+  const [emptyRecentsScope, setEmptyRecentsScope] = useState<string | null>(null);
+  const sort = byDefault && chosenSort === 'recent' && emptyRecentsScope === browseScope ? 'newest' : chosenSort;
   const starred = useStarred(favorites === true);
   const shelf = useDownloadShelf(!!downloaded && !!favorites);
   const { onDevice } = shelf;
 
-  const { data, isLoading, isError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } =
+  const { data, isLoading, isError, isSuccess, refetch, fetchNextPage, hasNextPage, isFetching, isFetchingNextPage } =
     useInfiniteQuery({
-      queryKey: downloaded ? ['downloadedAlbums', profile, sort] : ['browseAlbums', sort],
+      queryKey: downloaded ? ['downloadedAlbums', profile, sort] : ['browseAlbums', sort, profile, offline],
       queryFn: ({ pageParam }) => downloaded ? guardDownloadedRead(() => Local.getAlbumList(sort, PAGE, pageParam), profile) : getAlbumList(sort, PAGE, pageParam),
       initialPageParam: 0,
       getNextPageParam: (last, pages) =>
@@ -151,6 +159,36 @@ export function AlbumsBrowser({ embedded, actionRef, searchOpen, downloaded, fav
       // global staleTime of 5 min).
       refetchOnMount: downloaded || sort === 'recent' ? 'always' : undefined,
     });
+
+  if (!favorites && byDefault && sort === 'recent' && isSuccess && data.pages[0]?.length === 0) {
+    setEmptyRecentsScope(browseScope);
+  }
+
+  /** Play the visible album order, keeping tracks together within each album. */
+  async function songsInOrder(): Promise<Song[]> {
+    const current = captureLyricOwner(profile);
+    const albums = data?.pages.flat() ?? [];
+    let offset = (data?.pages.length ?? 0) * PAGE;
+    let more = !data || hasNextPage;
+    const songs: Song[] = [];
+    for (let start = 0; start < PLAY_SIZE && songs.length < PLAY_SIZE; start += ALBUM_PLAY_BATCH) {
+      if (more && albums.length < start + ALBUM_PLAY_BATCH) {
+        const page = await getAlbumList(sort, PAGE, offset);
+        if (!current()) throw new Error('Album request superseded');
+        offset += PAGE;
+        more = page.length === PAGE;
+        albums.push(...page);
+      }
+      const batch = albums.slice(start, start + ALBUM_PLAY_BATCH);
+      if (batch.length === 0) break;
+      try {
+        songs.push(...(await songsOfAlbums(batch, current)).songs);
+      } catch (error) {
+        if (!current() || songs.length === 0) throw error;
+      }
+    }
+    return songs;
+  }
 
   // ── Pull-down search ───────────────────────────────────────────────────
   // Same gesture and same bar as browsing artists, but internally it's not a
@@ -292,7 +330,7 @@ export function AlbumsBrowser({ embedded, actionRef, searchOpen, downloaded, fav
           options={SORTS}
           value={sort}
           onChange={setSort}
-          play={downloaded || favorites ? undefined : { source: t('Library'), href: '/browse/albums' }}
+          play={downloaded || favorites ? undefined : { source: t('Library'), href: '/browse/albums', songs: songsInOrder }}
         />
       )}
 
@@ -304,9 +342,9 @@ export function AlbumsBrowser({ embedded, actionRef, searchOpen, downloaded, fav
         )
       ) : favorites && favoritesError ? (
         <Message text={t("Couldn't load albums.")} onRetry={() => { void starred.refetch(); if (downloaded) void shelf.refetch(); }} />
-      ) : !favorites && isSearch && searchError ? (
+      ) : !favorites && isSearch && searchError && !results ? (
         <Message text={t("Couldn't load albums.")} onRetry={() => refetchSearch()} />
-      ) : !favorites && isError && !data ? (
+      ) : !favorites && !isSearch && isError && !data ? (
         <Message text={t("Couldn't load albums.")} onRetry={() => refetch()} />
       ) : (
         <AnimatedBrowserList
@@ -330,7 +368,7 @@ export function AlbumsBrowser({ embedded, actionRef, searchOpen, downloaded, fav
           }
           // Results don't paginate: they're a cap, not a window. Requesting the
           // next page at the end would bring in the normal list instead.
-          onEndReached={() => !favorites && !isSearch && hasNextPage && fetchNextPage()}
+          onEndReached={() => !favorites && !isSearch && hasNextPage && !isFetching && fetchNextPage()}
           onEndReachedThreshold={0.5}
           ListFooterComponent={
             !favorites && !isSearch && isFetchingNextPage ? (

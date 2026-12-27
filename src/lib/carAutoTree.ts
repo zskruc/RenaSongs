@@ -290,6 +290,12 @@ export async function buildBrowseTree(deep = true): Promise<CarTree> {
   // Home's shelves. Through the query cache, with the keys the screens use:
   // Home asks for these very lists, and the car was asking again for its own
   // copy on every launch. Whoever gets there first pays; the other reads it.
+  const missing = new Set<string>();
+  const keepCached = <T>(key: string[], empty: T) => (): T => {
+    const data = queryClient.getQueryData<T>(key);
+    if (data === undefined) missing.add(key.join(':'));
+    return data ?? empty;
+  };
   const shelves = await Promise.all(
     HOME_SHELVES.map(async (s) => {
       const albums = await queryClient
@@ -297,7 +303,7 @@ export async function buildBrowseTree(deep = true): Promise<CarTree> {
           queryKey: ['albumList', s.type],
           queryFn: () => data.getAlbumList(s.type, HOME_SIZE),
         })
-        .catch(() => [] as Album[]);
+        .catch(keepCached(['albumList', s.type], [] as Album[]));
       return { title: tg(s.titleKey), albums: albums.slice(0, HOME_SHELF_SIZE) };
     }),
   );
@@ -309,12 +315,12 @@ export async function buildBrowseTree(deep = true): Promise<CarTree> {
   const [starred, playlists] = await Promise.all([
     queryClient
       .fetchQuery({ queryKey: ['starred'], queryFn: () => data.getStarred() })
-      .catch(() => ({ songs: [] as Song[], albums: [] as Album[], artists: [] as Artist[] })),
+      .catch(keepCached(['starred'], { songs: [] as Song[], albums: [] as Album[], artists: [] as Artist[] })),
     // The same query the Library and the Home grid ask for: in the car it is
     // free, since by the time this runs somebody has usually paid for it.
     queryClient
       .fetchQuery({ queryKey: ['playlists'], queryFn: () => data.getPlaylists() })
-      .catch(() => [] as Playlist[]),
+      .catch(keepCached(['playlists'], [] as Playlist[])),
   ]);
   if (!current()) throw new Error('Car profile changed');
 
@@ -378,9 +384,18 @@ export async function buildBrowseTree(deep = true): Promise<CarTree> {
     if (!current()) throw new Error('Car profile changed');
     const podcasts = await buildPodcastCarBase();
     if (!current()) throw new Error('Car profile changed');
-    return { nodes: { ...tree, ...podcasts.nodes }, profile, ...(!deep ? { partial: true } : {}) };
+    // Omit failed branches from a partial update. Android Auto can keep its
+    // own last-known lists even when the new process did not cache them.
+    if (missing.size) delete tree['tab:home'];
+    if (missing.has('playlists') || missing.has('starred')) delete tree['lib:playlists'];
+    if (missing.has('starred')) {
+      delete tree['favorites'];
+      delete tree['lib:albums'];
+      delete tree['lib:artists'];
+    }
+    return { nodes: { ...tree, ...podcasts.nodes }, profile, ...(!deep || missing.size ? { partial: true } : {}) };
   };
-  if (!deep) return finish();
+  if (!deep || missing.size) return finish();
 
   // The songs of each playlist, so they can be browsed and not only played
   // whole. Capped like everything else here: a car that is never plugged in
@@ -505,14 +520,31 @@ function sourceOf(collectionId: string | undefined): [string, string] | [] {
   return [nodeTitles.get(collectionId) ?? '', `/${prefix}/${id}`];
 }
 
+/** Native Android Auto can restore a list before JavaScript has filled its maps. */
+async function readParentTracks(parent: string): Promise<Song[]> {
+  if (parent === 'favorites') return (await data.getStarred()).songs;
+  if (parent.startsWith('album:')) return (await albumDetail(parent.slice('album:'.length))).songs;
+  if (parent.startsWith('playlist:')) return (await playlistDetail(parent.slice('playlist:'.length))).songs;
+  if (parent.startsWith('artist:')) {
+    const id = parent.slice('artist:'.length);
+    const { artist } = await data.getArtist(id);
+    return artist.name ? data.getTopSongs(artist.name, 10, id) : [];
+  }
+  return [];
+}
+
+let playIntent = 0;
+
 /**
  * Handles a car tap: if it's a track within a collection, queues the whole
  * collection starting from the tapped one; if it's an album/playlist/artist/favorites,
  * plays everything.
  */
 export async function handleBrowsePlay(mediaId: string, parentId?: string): Promise<void> {
+  const intent = ++playIntent, owns = captureLyricOwner();
+  const current = () => owns() && playIntent === intent;
   try { if (await handlePodcastCarPlay(mediaId)) return; } catch { return; }
-  const current = captureLyricOwner();
+  if (!current()) return;
   const store = usePlayerStore.getState();
 
   // Asked for only now, which is the point of it: a shelf of random albums
@@ -526,24 +558,24 @@ export async function handleBrowsePlay(mediaId: string, parentId?: string): Prom
   }
 
   if (mediaId.startsWith('track|')) {
-    if (!mapsCurrent?.()) return;
     const parts = mediaId.split('|');
     const parent = parts[1] || parentId;
     const songId = parts.slice(2).join('|');
-    const ids = parent ? parentTracks.get(parent) : undefined;
-    if (ids && ids.length > 0) {
-      const songs = ids
-        .map((id) => songById.get(songIdFromTrackMediaId(id)))
-        .filter((s): s is Song => !!s);
-      const startIndex = Math.max(0, ids.indexOf(mediaId));
-      if (songs.length > 0) {
+    const ownedMaps = mapsCurrent?.();
+    const ids = parent && ownedMaps ? parentTracks.get(parent) : undefined;
+    if (parent) {
+      const songs = ids?.length
+        ? ids.map((id) => songById.get(songIdFromTrackMediaId(id))).filter((s): s is Song => !!s)
+        : await readParentTracks(parent).catch(() => []);
+      const startIndex = songs.findIndex((song) => song.id === songId);
+      if (startIndex >= 0 && current()) {
         const [name, href] = sourceOf(parent);
-        await store.playQueue(songs, Math.min(startIndex, songs.length - 1), name, href);
+        await store.playQueue(songs, startIndex, name, href);
         return;
       }
     }
-    const single = songById.get(songId);
-    if (single) await store.playQueue([single], 0);
+    const single = ownedMaps && mapsCurrent?.() && songById.get(songId);
+    if (single && current()) await store.playQueue([single], 0);
     return;
   }
 

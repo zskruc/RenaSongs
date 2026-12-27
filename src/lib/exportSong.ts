@@ -25,17 +25,14 @@ import { Directory, File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 
 import type { Song } from '@/api/subsonic';
+import { downloadedSong, useDownloads } from '@/store/downloads';
+
+import { clipBytes } from './clipBytes';
+import { concat, taggerFor, type Tagger } from './exportTags';
+import { localCoverUrl } from './localLibrary';
 
 /** Read at a time when the destination cannot take a native copy. */
 const CHUNK = 4 * 1024 * 1024;
-
-/**
- * Longest base name we build. The limit is 255 bytes on every filesystem worth
- * naming, and accented characters spend two of them, so this leaves room for
- * the extension and for the " (1)" a document provider adds by itself when the
- * name is taken.
- */
-const MAX_NAME = 100;
 
 /**
  * Extension to MIME type, for the formats a server can hand over. Anything
@@ -68,14 +65,14 @@ const MIME: Record<string, string> = {
  * not as "ACDC". Trailing dots and spaces go too, which Windows drops silently
  * on its own, turning a name into one it did not agree to.
  */
-function sanitize(part: string): string {
-  return part
+function sanitize(part: string, maxBytes: number): string {
+  const clean = part
     .replace(/[/\\]/g, '-')
     .replace(/[:*?"<>|]/g, '')
     .replace(/[\x00-\x1f\x7f]/g, '')
     .replace(/\s+/g, ' ')
-    .replace(/^[\s.]+|[\s.]+$/g, '')
-    .slice(0, MAX_NAME);
+    .replace(/^[\s.]+|[\s.]+$/g, '');
+  return clipBytes(clean, maxBytes).replace(/[\s.]+$/, '');
 }
 
 /** The extension of what is on disk, which is the container it really is. */
@@ -91,8 +88,8 @@ function extensionOf(uri: string): string {
  */
 function exportFileName(song: Song, uri: string): string {
   const ext = extensionOf(uri);
-  const title = sanitize(song.title) || 'track';
-  const artist = sanitize(song.artist ?? '');
+  const title = sanitize(song.title, 120) || 'track';
+  const artist = sanitize(song.artist ?? '', 90);
   return `${artist ? `${artist} - ${title}` : title}.${ext}`;
 }
 
@@ -106,23 +103,46 @@ function breathe(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
+/** Only conversions of this exact saved file need metadata restored. */
+async function createTagger(song: Song, srcUri: string): Promise<(() => Tagger | null) | undefined> {
+  const extension = extensionOf(srcUri);
+  if (!['mp3', 'aac', 'opus'].includes(extension) || useDownloads.getState().files[song.id] !== srcUri) return;
+  const saved = await downloadedSong(song.id).catch(() => undefined);
+  if (!saved?.dlBitRate || useDownloads.getState().files[song.id] !== srcUri) return;
+  const coverUri = localCoverUrl(saved.coverArt) ?? localCoverUrl(saved.albumId);
+  let cover: Uint8Array | undefined;
+  if (coverUri) {
+    try {
+      const file = new File(coverUri);
+      const size = file.size;
+      if (file.exists && size > 0 && size <= 4 * 1024 * 1024) cover = await file.bytes();
+    } catch { /* Other tags still go out when artwork cannot be read. */ }
+  }
+  return () => taggerFor(extension, saved, cover);
+}
+
 /**
  * Writes `src` into `dest` a chunk at a time.
  *
  * Each chunk after the first appends, which is the only way to write a large
  * file into a document provider without holding all of it in memory at once.
  */
-async function copyInChunks(src: File, dest: File): Promise<void> {
+async function copyInChunks(src: File, dest: File, tagger?: Tagger | null): Promise<void> {
   const handle = src.open();
   try {
     let first = true;
+    const write = (bytes: Uint8Array) => {
+      if (!bytes.length) return;
+      dest.write(bytes, { append: !first });
+      first = false;
+    };
     for (;;) {
       const chunk = handle.readBytes(CHUNK);
       if (chunk.length === 0) break;
-      dest.write(chunk, { append: !first });
-      first = false;
+      write(tagger ? tagger.push(chunk) : chunk);
       await breathe();
     }
+    if (tagger) write(tagger.finish());
   } finally {
     handle.close();
   }
@@ -146,9 +166,10 @@ async function copyOne(song: Song, srcUri: string, folder: Directory): Promise<s
   // in the downloads folder as if it were the song, and export a silent empty
   // copy on top of that. Failing here is the honest end of both.
   if (!src.exists) throw new Error(`missing download: ${srcUri}`);
+  const tagger = await createTagger(song, srcUri);
   let dest = folder.createFile(name, mime);
   try {
-    await copyInChunks(src, dest);
+    await copyInChunks(src, dest, tagger?.());
   } catch {
     // Not every document provider reopens a file for appending. Where that is
     // refused the copy has to go in one piece, and the half-written file has
@@ -156,7 +177,14 @@ async function copyOne(song: Song, srcUri: string, folder: Directory): Promise<s
     // some do not.
     dest.delete();
     dest = folder.createFile(name, mime);
-    dest.write(await src.bytes());
+    try {
+      const bytes = await src.bytes();
+      const fresh = tagger?.();
+      dest.write(fresh ? concat([fresh.push(bytes), fresh.finish()]) : bytes);
+    } catch (error) {
+      try { dest.delete(); } catch { /* Some providers already removed it. */ }
+      throw error;
+    }
   }
   return savedName(dest, name);
 }
@@ -182,8 +210,13 @@ export async function exportManyToFolder(
   subfolder: string,
 ): Promise<{ saved: number; failed: number }> {
   const parent = new Directory(folderUri);
-  const name = sanitize(subfolder);
-  const dir = name ? parent.createDirectory(name) : parent;
+  const name = sanitize(subfolder, 200);
+  let dir = parent;
+  try {
+    if (name) dir = parent.createDirectory(name);
+  } catch {
+    return { saved: 0, failed: items.length };
+  }
   let saved = 0;
   let failed = 0;
   for (const { song, uri } of items) {
@@ -271,7 +304,20 @@ export async function shareSongFile(song: Song, srcUri: string): Promise<boolean
   const dir = exportCacheDir();
   dir.create({ intermediates: true });
   const dest = new File(dir, exportFileName(song, srcUri));
-  new File(srcUri).copy(dest);
+  const src = new File(srcUri);
+  if (!src.exists) throw new Error('Missing download');
+  const tagger = (await createTagger(song, srcUri))?.();
+  if (tagger) {
+    dest.create();
+    try {
+      await copyInChunks(src, dest, tagger);
+    } catch (error) {
+      try { dest.delete(); } catch { /* Container cache is separately reclaimed. */ }
+      throw error;
+    }
+  } else {
+    src.copy(dest);
+  }
   await Sharing.shareAsync(dest.uri, {
     mimeType: mimeOf(srcUri),
     UTI: 'public.audio',

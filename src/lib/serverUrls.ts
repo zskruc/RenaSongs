@@ -21,8 +21,32 @@ export function primaryUrl(auth: Pick<SubsonicAuth, 'urls' | 'serverUrl' | 'scop
 }
 
 function hostOf(url: string): string | null {
-  const m = url.match(/^https?:\/\/([^/:]+)/i);
-  return m ? m[1].toLowerCase() : null;
+  try {
+    const { protocol, hostname, username, password } = new URL(url);
+    if ((protocol === 'https:' || protocol === 'http:') && !username && !password) {
+      return hostname.toLowerCase().replace(/\.$/, '');
+    }
+  } catch {
+    // Invalid addresses are handled by the sign-in request.
+  }
+  return null;
+}
+
+export function hasScheme(typed: string): boolean {
+  return /^https?:\/\//i.test(typed.trim());
+}
+
+/** Cleartext probing is only automatic for private hosts and local names. */
+export function isPrivateHost(url: string): boolean {
+  const host = hostOf(url);
+  if (!host) return false;
+  return (
+    isLanUrl(url) ||
+    /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+$/.test(host) ||
+    /^\[(?:::1\]|f[cd][\da-f]{2}:|fe[89ab][\da-f]:)/i.test(host) ||
+    /^[\da-z](?:[\da-z-]*[\da-z])?$/i.test(host) ||
+    /\.(lan|home|internal|home\.arpa|ts\.net)$/.test(host)
+  );
 }
 
 /** Does the URL point to a local network (LAN) address? */
@@ -33,12 +57,8 @@ export function isLanUrl(url: string): boolean {
   // RFC 1918 private ranges + loopback. Note: Tailscale (100.64.0.0/10)
   // does NOT count as LAN on purpose: it's reachable over mobile data too,
   // so it must go AFTER the real LAN so at home the local one is preferred.
-  return (
-    /^127\./.test(host) ||
-    /^10\./.test(host) ||
-    /^192\.168\./.test(host) ||
-    /^172\.(1[6-9]|2\d|3[01])\./.test(host)
-  );
+  if (!/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) return false;
+  return /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host);
 }
 
 /**

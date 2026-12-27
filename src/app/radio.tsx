@@ -58,6 +58,7 @@ import { useLiquidDockScrollHandler } from '@/hooks/useLiquidDock';
 import { useScreenBottomPadding } from '@/hooks/useScreenBottomPadding';
 import { useListPadding } from '@/hooks/useScreenSize';
 import { listPerf } from '@/lib/listPerf';
+import { resolveStationPlayback } from '@/lib/radioStationPlayback';
 
 const EMPTY_EDIT: RadioEdit = { name: '', streamUrl: '', homePageUrl: '' };
 
@@ -111,14 +112,32 @@ function RadioBrowserContent({ embedded, actionRef, searchOpen }: BrowserProps) 
   const [query, setQuery] = useState('');
   const pins = usePins((s) => s.pins);
   const togglePin = usePins((s) => s.toggle);
+  const stationRequest = useRef(0);
+  useEffect(() => () => { stationRequest.current++; }, []);
 
   const { data, isLoading, isError, refetch, isFetching } = useQuery({
     queryKey: ['radioStations', local.profile],
     queryFn: async () => { const owner = captureLyricOwner(local.profile); const values = await getRadioStations(auth!); if (!owner()) throw new Error('Profile changed'); return values; },
-    enabled: !!auth && !offline && auth.serverType !== 'jellyfin',
+    enabled: !!auth && !offline,
   });
 
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ['radioStations'] });
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['radioStations', local.profile] });
+
+  async function playStation(station: RadioStation) {
+    if (!owns() || isManualOffline()) return;
+    const request = ++stationRequest.current;
+    const previousPlayback = usePlayerStore.getState().queue;
+    const current = () => owns() && !isManualOffline() && request === stationRequest.current &&
+      usePlayerStore.getState().queue === previousPlayback;
+    try {
+      const song = await resolveStationPlayback(station, auth);
+      if (!current()) return;
+      if (!song) throw new Error('No playable radio source');
+      playQueue([{ ...song, artist: t('Radio') }], 0, station.name, '/radio');
+    } catch {
+      if (current()) toast(t("Couldn't complete the action"));
+    }
+  }
 
   /**
    * Pinned first, then whatever the search leaves.
@@ -262,7 +281,7 @@ function RadioBrowserContent({ embedded, actionRef, searchOpen }: BrowserProps) 
 
       {isLoading && !local.data.stations.length ? (
         <ActivityIndicator style={{ marginTop: spacing.xl }} color={colors.accent} />
-      ) : isError && !local.data.stations.length ? (
+      ) : isError && !data && !local.data.stations.length ? (
         <Message text={t("Couldn't load radio stations.")} onRetry={() => refetch()} />
       ) : (
         <Animated.FlatList
@@ -286,22 +305,7 @@ function RadioBrowserContent({ embedded, actionRef, searchOpen }: BrowserProps) 
             return (
               <Pressable
                 style={styles.row}
-                onPress={() => { if (!owns() || isManualOffline()) return;
-                  playQueue(
-                    [
-                      {
-                        id: item.id,
-                        title: item.name,
-                        url: item.streamUrl,
-                        artist: t('Radio'),
-                        coverArt: 'imageUrl' in item ? item.imageUrl as string : item.coverArt,
-                      },
-                    ],
-                    0,
-                    item.name,
-                    '/radio',
-                  );
-                }}
+                onPress={() => void playStation(item)}
                 onLongPress={() => setMenu(item)}
               >
                 <Cover

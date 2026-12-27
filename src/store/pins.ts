@@ -48,8 +48,6 @@ interface PinsState {
 
 const scope = profileScopeGuard();
 
-let saveTimer: ReturnType<typeof setTimeout> | null = null;
-let pendingSave: { key: string; pins: Record<string, number>; version: number } | undefined;
 let pinWrites: Promise<unknown> = Promise.resolve();
 const pinVersions = new Map<string, number>();
 function writePins(key: string, pins: Record<string, number>, version: number): Promise<void> {
@@ -59,18 +57,11 @@ function writePins(key: string, pins: Record<string, number>, version: number): 
   }); pinWrites = task; return task;
 }
 function flushPendingPins() {
-  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
-  const pending = pendingSave; pendingSave = undefined;
-  if (pending) return writePins(pending.key, pending.pins, pending.version);
-  // An earlier failed action is observable by its caller, but must not poison a later explicit retry.
   return pinWrites.then(() => {}, () => {});
 }
-function scheduleSave(pins: Record<string, number>) {
-  const key = pinsKey(); if (!scope.owns(key)) return;
-  if (pendingSave && pendingSave.key !== key) void flushPendingPins().catch(() => {});
-  if (saveTimer) clearTimeout(saveTimer);
-  pendingSave = { key, pins, version: pinVersions.get(key) ?? 0 };
-  saveTimer = setTimeout(() => { void flushPendingPins().catch(() => {}); }, 1000);
+function save(pins: Record<string, number>) {
+  const key = pinsKey();
+  if (scope.owns(key)) void writePins(key, pins, pinVersions.get(key) ?? 0).catch(() => {});
 }
 
 export const usePins = create<PinsState>((set, get) => ({
@@ -85,7 +76,7 @@ export const usePins = create<PinsState>((set, get) => ({
       pins[key] = Date.now();
     }
     set({ pins });
-    scheduleSave(pins);
+    save(pins);
     return true;
   },
 
@@ -94,7 +85,7 @@ export const usePins = create<PinsState>((set, get) => ({
     const pins = { ...get().pins };
     delete pins[key];
     set({ pins });
-    scheduleSave(pins);
+    save(pins);
   },
 
   /** A pin's key is a kind and an id (`album:…`), so only the id half moves. */
@@ -102,7 +93,7 @@ export const usePins = create<PinsState>((set, get) => ({
     const pins: Record<string, number> = {};
     for (const [key, at] of Object.entries(get().pins)) pins[remapPinKey(key, f)] = at;
     set({ pins });
-    scheduleSave(pins);
+    save(pins);
   },
 
   hydrate: async () => {
@@ -148,7 +139,6 @@ export async function importPins(profile: string, value: unknown, current: () =>
     const existing = scope.owns(key) ? usePins.getState().pins : validPins(raw ? JSON.parse(raw) : {});
     // Existing pins keep their order and the shared 50-item allowance.
     const next = validPins(Object.fromEntries([...Object.entries(existing), ...Object.entries(incoming).filter(([id]) => !Object.hasOwn(existing, id))]));
-    if (pendingSave?.key === key) { if (saveTimer) clearTimeout(saveTimer); saveTimer = null; pendingSave = undefined; }
     await setItemStrict(key, JSON.stringify(next));
     if (current() && profile === profileScopeId() && scope.owns(key)) usePins.setState({ pins: next });
   });
@@ -156,7 +146,6 @@ export async function importPins(profile: string, value: unknown, current: () =>
 }
 export async function clearPinsProfile(profile: string) {
   const key = `${KEY}.${hashKey(profile)}`; pinVersions.set(key, (pinVersions.get(key) ?? 0) + 1);
-  if (pendingSave?.key === key) { if (saveTimer) clearTimeout(saveTimer); saveTimer = null; pendingSave = undefined; }
   await pinWrites.catch(() => {});
   const { deleteItem } = await import('@/lib/storage'); await deleteItem(key);
   if (profile === profileScopeId()) usePins.setState({ pins: {} });

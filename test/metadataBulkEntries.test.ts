@@ -67,7 +67,7 @@ function hookHarness() {
     '@/api/data': {}, '@/components/Dialog': { Dialog: () => null },
     '@/lib/downloadRemoval': {}, '@/store/auth': { useAuthStore: (select: (state: unknown) => unknown) => select({ offline: false, auth: {} }) },
     '@/i18n': { useT: () => (key: string) => key, songsLabel: (n: number) => `${n} songs` }, '@/lib/exportSong': {}, '@/lib/favoritesCache': {}, '@/lib/format': {}, '@/lib/localLibrary': {},
-    '@/lib/localCustomizations': handoff.customization, '@/store/metadataBulkSelection': handoff.api,
+    '@/lib/localCustomizations': handoff.customization, '@/lib/pooled': {}, '@/store/metadataBulkSelection': handoff.api,
     '@/store/downloads': { anyDownloads: () => false, useDownloads: (select: (state: unknown) => unknown) => select({ files: {} }) },
     '@/store/settings': { useSettings: (select: (state: unknown) => unknown) => select({ language: 'en' }) },
     '@/store/toast': { useToast: (select: (state: unknown) => unknown) => select({ show: (message: string) => notices.push(message) }) },
