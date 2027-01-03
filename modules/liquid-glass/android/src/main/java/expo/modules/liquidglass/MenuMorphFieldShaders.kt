@@ -192,6 +192,33 @@ half4 main(float2 coord) {
 }
 """
 
+// Inside the existing union clip, reconstruct the blurred stroke from the
+// very same distance/normal texture as refraction. Gaussian CDF difference
+// integrates a centred stroke without making a CPU A8 bitmap of the card.
+internal const val MenuFieldStrokeShader = """
+uniform float2 stroke;
+uniform float2 normal;
+uniform float falloff;
+uniform float strength;
+""" + MenuFieldFunctions + MenuFieldCoordinates + """
+float strokeCdf(float x) {
+    float z = clamp(x, -5.0, 5.0);
+    return 1.0 / (1.0 + exp(-1.59576912 * z * (1.0 + 0.044715 * z * z)));
+}
+half4 main(float2 coord) {
+    float3 field = menuField(coord);
+    float distancePx = abs(field.x) / max(length(field.yz), 0.001);
+    float coverage = clamp(stroke.x + 0.5 - distancePx, 0.0, 1.0);
+    if (stroke.y > 0.0) {
+        coverage = strokeCdf((stroke.x - distancePx) / stroke.y)
+                 - strokeCdf((-stroke.x - distancePx) / stroke.y);
+    }
+    float d = dot(nativeGlassSafeNormal(field.yz), normal);
+    float intensity = falloff > 0.0 ? pow(abs(d), falloff) : 1.0;
+    return half4(1.0) * (coverage * intensity * strength);
+}
+"""
+
 internal const val MenuMorphFieldPressLightShader = """
 uniform float density;
 uniform float4 press;

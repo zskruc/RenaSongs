@@ -19,6 +19,7 @@ const mutable = (value: any) => ({ value, get() { return this.value; }, set(next
 // measurement state and focus/foreground clocks are tested in marqueeLifecycle.
 function harness() {
   const menus = new MenuPresentationRegistry();
+  let menuReads = 0;
   const appListeners = new Set<(state: string) => void>();
   const animationReaders: (() => any)[] = [];
   const dock = { amPlus: false, enabled: true, compact: false, hasSearch: false, progress: mutable(0) };
@@ -52,7 +53,7 @@ function harness() {
     '@/hooks/useFavoriteIds': { useFavoriteIds: () => null },
     '@/hooks/useLiquidDock': { useLiquidDock: () => dock, COMPACT_DOCK_GAP: 8, COMPACT_DOCK_SIZE: 48 },
     '@/hooks/useScreenSize': { useScreenSize: () => ({ width: 400, height: 800 }) },
-    '@/hooks/useMenuPresentationActive': { useMenuPresentationActive: menus.getSnapshot },
+    '@/hooks/useMenuPresentationActive': { useMenuPresentationActive: () => { menuReads++; return menus.getSnapshot(); } },
     '@/i18n': { useT: () => (text: string) => text },
     '@/lib/haptics': {}, '@/lib/liquidDock': dockRules, '@/lib/amppDock': ampp,
     '@/lib/glassButtonMotion': buttonRules, '@/lib/miniPlayerSwipe': swipeRules,
@@ -81,9 +82,10 @@ function harness() {
     if (Array.isArray(node)) return node.flatMap((child, index) => find(child, type, `${path}.${index}`));
     if (!node || typeof node !== 'object' || !('props' in node)) return [];
     const element = node as Element;
+    if (typeof element.type === 'function') return find(element.type(element.props), type, path);
     return [...(element.type === type ? [{ node: element, path }] : []), ...find(element.props.children, type, `${path}.children`)];
   };
-  return { settings, song, dock, find, menus,
+  return { settings, song, dock, find, menus, get menuReads() { return menuReads; },
     handlers, app: (state: string) => appListeners.forEach((listener) => listener(state)),
     cardMotion: () => animationReaders.map((read) => read()).find((style) => style.opacity !== undefined
       && style.transform?.length === 1 && style.transform[0].translateY !== undefined),
@@ -135,18 +137,21 @@ test('only real compact endpoints or the user setting change the mini title layo
 
 test('a covered MiniPlayer pauses only its mounted marquee through the entire menu close and resumes afterwards', () => {
   const h = harness(), menu = new MenuMorphSession(h.menus);
-  const original = h.find(h.render(), 'MarqueeText')[0];
+  const tree = h.render();
+  assert.equal(h.menuReads, 0, 'the full mini player must not subscribe to menu transitions');
+  const original = h.find(tree, 'MarqueeText')[0];
+  assert.equal(h.menuReads, 1, 'only the mounted title subscribes');
   const id = menu.begin();
-  const covered = h.find(h.render(), 'MarqueeText')[0];
+  const covered = h.find(tree, 'MarqueeText')[0];
   assert.equal(covered.node.props.active, false);
   assert.equal(covered.node.props.enabled, true);
   assert.equal(covered.path, original.path, 'covering the app must retain the title tree/measurement/offset');
   menu.complete(id, true); menu.close();
-  assert.equal(h.find(h.render(), 'MarqueeText')[0].node.props.active, false);
+  assert.equal(h.find(tree, 'MarqueeText')[0].node.props.active, false);
   menu.complete(id + 1, false);
-  assert.equal(h.find(h.render(), 'MarqueeText')[0].node.props.active, false);
+  assert.equal(h.find(tree, 'MarqueeText')[0].node.props.active, false);
   menu.complete(id, false);
-  const resumed = h.find(h.render(), 'MarqueeText')[0];
+  const resumed = h.find(tree, 'MarqueeText')[0];
   assert.equal(resumed.node.props.active, true);
   assert.equal(resumed.path, original.path);
   assert.equal(h.find(h.render(false), 'MarqueeText')[0].node.props.active, false,

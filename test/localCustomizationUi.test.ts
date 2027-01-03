@@ -140,7 +140,9 @@ function metadataHarness() {
       captureCustomizationOwner: (_scope: unknown, extra: () => boolean) => { const at = epoch; return () => at === epoch && extra(); },
       writeLocalCustomization: async (...args: any[]) => {
         if (pause) { const pending = pause; pause = undefined; await pending(); }
-        if (!args.at(-1)()) throw new Error('Owner changed');
+        if (!args[4]()) throw new Error('Owner changed');
+        const options = args[5];
+        if (options && options.expected !== store.getState().songs[song.id]) throw new Error('Compare-and-swap conflict');
         writes.push(args); store.setState({ songs: args[3] ? { [song.id]: args[3] } : {} });
       } },
     '@/store/localMetadata': { useLocalMetadata: useStore, scopeKey: () => 'A|server' },
@@ -162,6 +164,23 @@ test('the actual metadata editor retains focused input identity, saves a display
     assert.equal(h.song.title, 'Source title'); assert.equal(h.writes[0][2], h.song.id);
     await act(async () => { root.root.findByProps({ label: 'Restore original metadata' }).props.onPress(); });
     assert.equal(h.writes.at(-1)[3], undefined); assert.equal(input(root, 'Title').props.value, 'Source title');
+  } finally { await act(async () => root?.unmount()); }
+});
+test('the metadata editor keeps refreshed embedded values beneath its manual patch', async () => {
+  const h = metadataHarness(); let root!: ReactTestRenderer;
+  const embedded = { title: 'Embedded title', artist: 'Embedded artist', genre: 'Jazz' };
+  h.store.setState({ songs: { [h.song.id]: { version: 1, original: { title: h.song.title }, patch: {}, embedded } } });
+  try {
+    await act(async () => { root = create(React.createElement(h.Screen)); });
+    assert.equal(input(root, 'Title').props.value, 'Embedded title');
+    await act(async () => { input(root, 'Title').props.onChangeText('My title'); });
+    await act(async () => { root.root.findByProps({ label: 'Save local corrections' }).props.onPress(); });
+    assert.equal(h.writes[0][3].patch.title, 'My title');
+    assert.deepEqual(h.writes[0][3].embedded, embedded);
+    assert.equal(input(root, 'Artist').props.value, 'Embedded artist');
+    await act(async () => { root.root.findByProps({ label: 'Restore original metadata' }).props.onPress(); });
+    assert.equal(input(root, 'Title').props.value, h.song.title);
+    assert.equal(h.writes[1][3], undefined);
   } finally { await act(async () => root?.unmount()); }
 });
 test('a metadata save invalidated while waiting releases busy without writing or toasting for the old owner', async () => {

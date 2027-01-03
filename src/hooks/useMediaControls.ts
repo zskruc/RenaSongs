@@ -5,6 +5,7 @@ import { AppState, Platform } from 'react-native';
 import { mediaVolumeLevel, type MediaControlsState } from '@/lib/mediaControls';
 
 interface NativeMediaControls {
+  canAutoplayOnLaunch?(): boolean;
   getState(): Promise<Partial<MediaControlsState>>;
   setMusicVolume(level: number, expectedRouteId: string, expectedMinimum: number, expectedMaximum: number): Promise<Partial<MediaControlsState>>;
   openSystemOutput(): Promise<'outputSwitcher' | 'volumePanel' | 'unavailable'>;
@@ -15,6 +16,13 @@ const native = Platform.OS === 'android'
   ? requireOptionalNativeModule<NativeMediaControls>('ResonusMediaControls')
   : null;
 export const systemMediaControlsAvailable = !!native;
+
+/** Older native builds or unavailable audio services leave the session paused. */
+export function canAutoplayOnLaunch(): boolean {
+  try { return native?.canAutoplayOnLaunch?.() === true; }
+  catch { return false; }
+}
+
 const initial: MediaControlsState = {
   supported: !!native,
   minimum: 0,

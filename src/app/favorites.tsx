@@ -46,6 +46,7 @@ export default function FavoritesScreen() {
   const offline = useAuthStore((s) => s.offline);
   const hasAccount = useAuthStore((s) => !!s.auth);
   const t = useT();
+  const star = useSettings((s) => s.likeSymbolStyle === 'star');
   const lang = useSettings((s) => s.language);
   const showListArtwork = useSettings((s) => s.showListArtwork);
   const playing = usePlayerStore(currentSong);
@@ -193,9 +194,9 @@ export default function FavoritesScreen() {
     return (
       <View style={styles.center}>
         <EmptyState
-          icon="heart-outline"
+          icon={star ? 'star-outline' : 'heart-outline'}
           title={t('No favorites yet')}
-          subtitle={t('Tap the heart on songs to see them here.')}
+          subtitle={star ? t('Tap the star on songs to see them here.') : t('Tap the heart on songs to see them here.')}
         />
       </View>
     );

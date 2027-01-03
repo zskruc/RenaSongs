@@ -24,6 +24,10 @@ assert.ok(take.indexOf('view.draw(software)') < take.indexOf('menuSourcePixels('
   take.indexOf('if (!stats.hasContent)') < take.indexOf('mutable.copy(') &&
   take.indexOf('mutable.copy(') < take.indexOf('val snapshot = MenuTriggerSnapshot('),
   'Empty rendered pixels must be rejected before publishing the immutable source owner');
+assert.ok(take.includes('val ink = hasMenuSourceInk(') && take.includes('if (!ink)') &&
+  take.indexOf('if (!ink)') < take.indexOf('immutable = mutable.copy') &&
+  take.indexOf('Log.isLoggable("ResonusGlassSource", Log.DEBUG)') < take.indexOf('val pixels = IntArray('),
+  'Release builds must reject empty glyphs without allocating and hashing the full trigger');
 assert.ok(take.includes('mutable.copy(Bitmap.Config.ARGB_8888, false)') &&
   take.includes('if (immutable.isMutable)') &&
   source.includes('private val sourcePixels: Bitmap'),

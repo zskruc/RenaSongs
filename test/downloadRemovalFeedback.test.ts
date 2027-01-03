@@ -90,8 +90,9 @@ function removalStore() {
     Db: { removeFromCatalog: async (dir: string, ids: string[], preparing: ReadonlySet<string>) => {
       protectedAlbums.push([...preparing]);
       reads.push(dir); const songs = ids.filter((id) => records.delete(id)).map((id) => ({ id, localUri: `file:///${id}` }));
+      for (const song of songs) removedPaths.push(song.localUri);
       return { songs, albums: [] };
-    }, dropEmptyArtists: async () => [] },
+    }, retryFileDeletes: async () => 0 },
     FileSystem: { deleteAsync: async (path: string) => { removedPaths.push(path); } },
     siblingLrcUri: () => null, forgetCover: () => {}, invalidate: () => {},
   };

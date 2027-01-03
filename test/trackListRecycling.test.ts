@@ -176,6 +176,7 @@ function list() {
   const gestures: any[] = [];
   const scrolls: unknown[] = [];
   const dock = { dock: true };
+  const prefs = { showDuration: false };
   const module = load('components/TrackListView.tsx', runtime.react, {
     '@/components/MenuTriggerPressable': { MenuTriggerPressable: 'Pressable' },
     '@/components/MenuTriggerGroup': { MenuTriggerGroup: 'View' },
@@ -255,7 +256,7 @@ function list() {
     './BackChevron': { BackChevron: 'Back' }, './BarBlur': { TopBarBackground: 'TopBar' },
     './Cover': { Cover: 'Cover' }, './FavoriteButton': { FavoriteButton: 'Favorite' },
     './ExplicitBadge': { ExplicitBadge: 'Explicit', useExplicitBadge: (status: unknown) => status === 'explicit' },
-    './SelectionBar': { SelectionBar: 'SelectionBar' }, './TrackRow': { TrackRow: 'TrackRow' },
+    './SelectionBar': { SelectionBar: 'SelectionBar' }, './TrackRow': { ListTrackRow: 'TrackRow', useTrackRowPreferences: () => prefs },
   });
   let tree: Element;
   const nativeList = {
@@ -842,6 +843,21 @@ describe('recycled shared playlist rendering and positions', () => {
     find(tree, (node) => node.type === 'Pressable' && node.props.onPress === header().props.onSubtitlePress)!.props.onPress();
     assert.equal(h.artistPickers.length, 1);
     assert.deepEqual(h.artistPickers[0].map((target: any) => target.id), ['artist-one', 'artist-two']);
+  });
+
+  it('lets the 24dp artist image alone own its circular clip inside the album link', () => {
+    const h = list();
+    h.render({ title: 'Album', subtitle: 'Singer', artistId: 'artist-one', artistImageUri: 'file:///artist',
+      playlistId: undefined, playlistIndices: undefined });
+    const target = find(h.recycler().props.ListHeaderComponent, node => node.type === 'GlassPressable'
+      && !!find(node, child => child.type === 'Cover' && child.props.uri === 'file:///artist'))!;
+    const icon = target.props.children[0];
+    assert.equal(icon.type, 'Cover');
+    assert.equal(icon.props.size, 24);
+    assert.equal(icon.props.rounded, true);
+    target.props.onPress();
+    assert.deepEqual(h.navigated, ['/artist/artist-one']);
+    h.unmount();
   });
 
   it('binds artist-header playback to the displayed album and retains badges, genre links and artist navigation', () => {

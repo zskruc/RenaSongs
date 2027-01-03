@@ -32,9 +32,13 @@ function visit(node: ts.Node) {
 }
 visit(screen.body);
 assert.equal(callbacks.size, eventNames.size);
-const code = ts.transpileModule(`(function bind({ focused, queue, queueId, index, showPrevious, listKey }) {
-  const items = queueItems(queue, showPrevious ? 0 : index, [], (n) =>
-    n === index || n === index + 1 ? String(n) : null);
+const layout = [...source.statements, ...screen.body.statements].filter((node) =>
+  ts.isVariableStatement(node) && node.declarationList.declarations.some(({ name }) =>
+    ['noSectionHeader', 'keepOrder', 'showPrevious', 'heading'].includes(name.getText(source))));
+const code = ts.transpileModule(`(function bind({ focused, queue, queueId, index, listKey }) {
+  const headerFor = (n) => n === index || n === index + 1 ? String(n) : null;
+  ${layout.map((node) => node.getText(source)).join('\n')}
+  const items = queueItems(queue, showPrevious ? 0 : index, [], heading);
   ${statements.map((node) => node.getText(source)).join('\n')}
   return { ${[...callbacks].map(([name, callback]) => `${name}: ${callback}`).join(',\n')} };
 });`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
@@ -48,7 +52,7 @@ type Callbacks = {
 const moving = { from: 38, to: 4 };
 const playing = 7;
 
-function harness(initialFrom = moving.from) {
+function harness(initialFrom = moving.from, queueKeepsOrder = false) {
   const scheduled: (() => void)[] = [];
   const cleanups: (() => void)[] = [];
   const moves: [number, number][] = [];
@@ -58,13 +62,15 @@ function harness(initialFrom = moving.from) {
   const active = { queue, savedQueueId: 'queue-a', index: playing, queuedCount: 0 };
   let scope = 'profile-a', listKey = 0;
   const redraws: unknown[] = [];
+  const settings = { showPlayedInQueue: false, queueKeepsOrder };
   const bind = runInNewContext(code, {
     sameQueueOrder,
     queueItems, queueDrop,
     redraw: (fn: unknown) => redraws.push(fn),
     savedQueueScope: () => scope,
     usePlayerStore: { getState: () => active },
-    useSettings: { getState: () => ({ showPlayedInQueue: false }) },
+    useSettings: Object.assign((select: (state: typeof settings) => boolean) => select(settings),
+      { getState: () => settings }),
     useCallback: (callback: unknown) => callback,
     useMemo: (create: () => unknown) => create(),
     useLayoutEffect: (setup: () => () => void) => { cleanups.push(setup()); },
@@ -77,12 +83,12 @@ function harness(initialFrom = moving.from) {
       Object.assign(active, moveIn(active, from, to));
     },
   }) as (snapshot: {
-    focused: boolean; queue: Song[]; queueId: string; index: number; showPrevious: boolean; listKey: number;
+    focused: boolean; queue: Song[]; queueId: string; index: number; listKey: number;
   }) => Callbacks;
 
   function open() {
     const events = bind({ focused: true, queue: active.queue, queueId: active.savedQueueId,
-      index: active.index, showPrevious: false, listKey: listKey++ });
+      index: active.index, listKey: listKey++ });
     const close = cleanups.pop();
     assert.ok(close);
     return { ...events, close };
@@ -200,4 +206,15 @@ test('drops before Now playing move the song next without dragging a heading or 
   alreadyNext.list.onReorder(blocked);
   assert.deepEqual(alreadyNext.moves, []);
   assert.equal(alreadyNext.redraws.length, 1);
+});
+
+test('kept queue has no header offsets and retains the same drag and close guarantees across the current row', () => {
+  for (const [from, to] of [[0, 99], [playing, 114], [119, 3]]) {
+    const h = harness(from, true);
+    h.list.onDragEnd({ from, to, cancelled: false });
+    h.list.close(); h.flushWorklets(); h.list.onReorder({ from, to });
+    assert.deepEqual(h.moves, [[from, to]]);
+    assert.equal(h.active.queue[to].id, 'track-' + from);
+    assert.equal(h.active.queue[h.active.index].id, 'track-' + playing);
+  }
 });

@@ -1,19 +1,26 @@
 name: Native harness
 
-# The patched expo-audio extractors over a corpus of formats, on the JVM
-# (scripts/native-harness/run.sh). Only when something it covers changes.
+# Test the native patches and closed-loop transfer path on affected changes.
 
 on:
   pull_request:
     paths:
-      - patches/expo-audio.patch
+      - patches/**
+      - modules/liquid-glass/**
+      - modules/local-http/**
+      - scripts/wifi-transfer-harness/**
+      - scripts/test-native-release.sh
       - scripts/native-harness/**
       - pnpm-lock.yaml
       - .github/workflows/native-harness.yml
   push:
     branches: [glass, main]
     paths:
-      - patches/expo-audio.patch
+      - patches/**
+      - modules/liquid-glass/**
+      - modules/local-http/**
+      - scripts/wifi-transfer-harness/**
+      - scripts/test-native-release.sh
       - scripts/native-harness/**
       - pnpm-lock.yaml
       - .github/workflows/native-harness.yml
@@ -44,10 +51,10 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
+      - run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg clang
       - run: pnpm install --frozen-lockfile
       - uses: actions/cache@v4
         with:
           path: node_modules/.cache/native-harness/m2
           key: native-harness-m2-${{ hashFiles('scripts/native-harness/run.sh', 'pnpm-lock.yaml') }}
-      - run: pnpm harness:extractor
+      - run: bash scripts/test-native-release.sh

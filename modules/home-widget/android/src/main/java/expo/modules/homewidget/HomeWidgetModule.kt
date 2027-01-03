@@ -55,11 +55,14 @@ class HomeWidgetModule : Module() {
 
     /** Replaces the dynamic shortcuts; labels come translated from JS. */
     Function("setShortcuts") { items: List<ShortcutRecord> ->
-      val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
-        ?.component ?: return@Function false
+      val entry = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return@Function false
+      val launcher = entry.component ?: return@Function false
+      val info = entry.resolveActivityInfo(context.packageManager, 0) ?: return@Function false
+      val launch = android.content.ComponentName(info.packageName, info.targetActivity ?: info.name)
       val shortcuts = items.take(ShortcutManagerCompat.getMaxShortcutCountPerActivity(context))
         .mapIndexed { rank, item ->
           ShortcutInfoCompat.Builder(context, item.id)
+            .setActivity(launcher)
             .setShortLabel(item.label)
             .setLongLabel(item.label)
             .setRank(rank)

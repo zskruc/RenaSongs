@@ -49,15 +49,18 @@ export function isAudiobookTrack(song: Song | null | undefined): boolean {
 export async function exportAlbumProgress() {
   await repository.hydrate(); return { ...(repository.getSnapshot().byProfile[audiobookProfileScope()] ?? {}) };
 }
-export async function importAlbumProgress(value: unknown, current: () => boolean) {
+export async function importAlbumProgress(value: unknown, current: () => boolean, replace = false) {
+  const scope = audiobookProfileScope();
+  const valid = () => current() && scope === audiobookProfileScope();
   const { parseAlbumProgress } = await import('@/lib/albumProgressPersistence');
   const entries = parseAlbumProgress(JSON.stringify({ restored: value })).restored;
   if (Object.keys(entries).length > 10000) throw new Error('Invalid audiobook progress');
-  const scope = audiobookProfileScope(); await repository.hydrate();
-  for (const [albumId, entry] of Object.entries(entries)) {
-    if (!current() || scope !== audiobookProfileScope()) throw new Error('Profile changed');
-    const old = repository.getSnapshot().byProfile[scope]?.[albumId];
-    if (!old || old.updatedAt < entry.updatedAt) repository.remember(scope, albumId, entry.trackId, entry.positionSec, true);
+  await repository.hydrate();
+  if (!valid()) throw new Error('Profile changed');
+  const merged = replace ? entries : { ...repository.getSnapshot().byProfile[scope] };
+  if (!replace) for (const [albumId, entry] of Object.entries(entries)) {
+    if (!Object.hasOwn(merged, albumId) || merged[albumId].updatedAt < entry.updatedAt)
+      Object.defineProperty(merged, albumId, { value: entry, enumerable: true, configurable: true, writable: true });
   }
-  await repository.flush();
+  await repository.replaceProfile(scope, merged, valid);
 }

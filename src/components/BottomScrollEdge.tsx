@@ -1,4 +1,5 @@
 import { LinearGradient } from 'expo-linear-gradient';
+import { useSegments } from 'expo-router';
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { StyleSheet } from 'react-native';
 import Animated, { useAnimatedReaction, useAnimatedStyle, useDerivedValue, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -106,7 +107,8 @@ export function BottomScrollEdge() {
 
   // Upstream materials sample the raw page. The app's additional scroll-edge
   // blur would otherwise pre-blur the same background before the glass does.
-  if (kyantDefaults) return null;
+  const comments = useSegments()[0] === 'song-comments';
+  if (kyantDefaults || comments) return null;
 
   return (
     <PlayerDockUnderlay active={underlay.reveal}>

@@ -3,6 +3,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
+import { SETTINGS_HOME_GROUPS, SETTINGS_MAINTENANCE_GROUP } from '../src/lib/settingsNavigation';
 import { SETTINGS_SEARCH_ENTRIES } from '../src/lib/settingsSearchEntries';
 import { withSettingsSearchAliases } from '../src/lib/settingsSearchExtras';
 import { createSettingsSearchHistory, normalizeSettingsQuery, searchSettings, settingsRecentIds, settingScrollOffset } from '../src/lib/settingsSearch';
@@ -13,6 +14,7 @@ function sourceForRoute(route: string): URL {
   return existsSync(direct) ? direct : new URL(`../src/app${route}/index.tsx`, import.meta.url);
 }
 const sharedControlsByRoute: Record<string, string> = {
+  '/settings/downloads': 'WholeLibraryDownload.tsx',
   '/settings/player': 'PlayerPreferenceSections.tsx',
   '/settings/player-buttons': 'PlayerButtonsEditor.tsx',
   '/settings/lyrics': 'LyricsPreferenceSections.tsx',
@@ -26,10 +28,18 @@ test('the real registry points at existing settings screens, has unique ids and 
     if (entry.anchor) {
       const shared = sharedControlsByRoute[entry.route];
       const sources = [sourceForRoute(entry.route), ...(shared ? [new URL(`../src/components/${shared}`, import.meta.url)] : [])];
+      if (entry.route === '/settings/downloads') {
+        sources.push(new URL('../src/components/storage/ProfileStorage.tsx', import.meta.url),
+          new URL('../src/components/storage/StorageBudgets.tsx', import.meta.url));
+      }
+      if (entry.route === '/settings/lyrics') sources.push(new URL('../src/components/LyricColorSettings.tsx', import.meta.url));
       assert.ok(sources.some((source) => readFileSync(source, 'utf8').includes(entry.anchor!)), entry.id);
     }
   }
   assert.ok(entries.length > 180);
+  assert.deepEqual(entries.find((entry) => entry.id === '/settings/car')?.breadcrumbs, ['Playback', 'Android Auto']);
+  assert.ok(searchSettings(entries, 'This device').some((entry) => entry.route === '/settings/car'));
+  assert.ok(entries.some((entry) => entry.route === '/settings/downloads' && entry.anchor === 'Download entire library'));
   assert.ok(entries.some((entry) => entry.route === '/settings/player' && !!entry.anchor));
   for (const entry of entries) for (const id of entry.legacyIds ?? []) {
     assert.ok(!ids.has(id), `History alias collides with a live result: ${id}`); ids.add(id);
@@ -44,10 +54,61 @@ test('every settings page and the previously hidden metadata tools have a search
     assert.ok(entry.breadcrumbs?.length, `Missing category path for ${route}`);
     assert.equal(entry.breadcrumbs.at(-1), entry.section);
   }
-  for (const route of ['/metadata', '/metadata/bulk', '/metadata/sources']) {
+  for (const route of ['/metadata', '/metadata/bulk', '/metadata/sources', '/metadata/rules']) {
     const entry = entries.find((item) => item.id === route);
     assert.ok(entry, `Missing metadata entry ${route}`);
-    assert.equal(entry.breadcrumbs?.[0], 'Library & metadata');
+    assert.deepEqual(entry.breadcrumbs?.slice(0, 2), ['Library', 'Metadata & scraping']);
+  }
+});
+test('metadata search uses the new directory name, resolves old labels and links directly to each scraping page', () => {
+  for (const [route, ...queries] of [
+    ['/metadata', 'Metadata & scraping', '元数据与刮削', 'Metadata centre', 'Metadata center', '元数据中心', 'Metadata and local artwork', '为这首歌曲查找元数据'],
+    ['/metadata/rules', 'Field rules', '刮削字段规则'],
+    ['/metadata/sources', 'Custom scraping sources', '自定义刮削源'],
+    ['/metadata/bulk', 'Batch scrape metadata', '批量刮削元数据'],
+  ]) {
+    for (const query of queries) assert.equal(searchSettings(entries, query)[0]?.id, route, query);
+  }
+  for (const id of ['/metadata#Only fill missing tag fields', '/metadata/sources#Contains private headers',
+    '/metadata#Choose local artwork', '/metadata#Find a sourced biography', '/metadata#Reread embedded tags']) {
+    assert.ok(entries.some((entry) => entry.id === id || entry.legacyIds?.includes(id)), id);
+  }
+});
+test('search mirrors all six directory sections and uses direct shortcuts ahead of nested links', () => {
+  const groups = [...SETTINGS_HOME_GROUPS, SETTINGS_MAINTENANCE_GROUP];
+  const sections = new Set(groups.map((group) => group.title));
+  assert.equal(sections.size, 6);
+  const pages = new Map(entries.filter((item) => !item.anchor).map((item) => [item.route, item]));
+  for (const group of groups) for (const row of group.rows) {
+    const page = pages.get(row.route);
+    assert.deepEqual(page?.breadcrumbs, [group.title, row.title], row.route);
+    assert.equal(page?.title, row.title);
+  }
+  for (const entry of entries) {
+    assert.ok(entry.breadcrumbs && sections.has(entry.breadcrumbs[0]), entry.id);
+    assert.deepEqual(entry.breadcrumbs, pages.get(entry.route)?.breadcrumbs, entry.id);
+  }
+  assert.deepEqual(pages.get('/settings/network')?.breadcrumbs, ['Library', 'Account & connection', 'Network']);
+  assert.deepEqual(pages.get('/settings/home-playlist-groups')?.breadcrumbs, ['Appearance', 'Home & browsing', 'Home sections', 'Home playlist groups']);
+  assert.deepEqual(pages.get('/settings/lyric-fonts')?.breadcrumbs, ['Playback', 'Lyrics', 'Lyric fonts']);
+});
+test('new categories find their actual destinations in English and Chinese, including nested paths', () => {
+  for (const [route, en, zh] of [
+    ['/metadata/bulk', 'Library Batch scrape metadata', '资料库 批量刮削元数据'],
+    ['/settings/lyric-fonts', 'Playback Lyric fonts', '播放 歌词字体'],
+    ['/settings/player-layout', 'Appearance Player controls', '外观 播放器 按钮'],
+    ['/settings/wifi-transfer', 'Sync & backup Wi-Fi', '同步与备份 传歌'],
+    ['/settings/comments', 'Services & integrations Comment', '服务与集成 评论'],
+    ['/settings/about', 'About Version & updates', '关于 版本与更新'],
+  ]) {
+    for (const query of [en, zh]) assert.ok(searchSettings(entries, query).some((item) => item.id === route), query);
+  }
+  assert.equal(searchSettings(entries, '批量刮削元数据')[0]?.chinese, '批量刮削元数据');
+});
+test('Home header icons resolve to their shared visibility and ordering screen', () => {
+  for (const query of ['Home icons', 'Top bar', 'Cloud icon', 'Server status', 'Queue icon', 'Search icon', 'History icon',
+    'Settings icon', '顶栏', '首页图标', '主页图标', '云朵', '服务器状态', '队列图标', '搜索图标', '历史图标', '设置图标', '齿轮']) {
+    assert.equal(searchSettings(entries, query)[0]?.id, '/settings/home-buttons', query);
   }
 });
 test('recent search IDs follow moved lyric and backup controls without retaining obsolete destinations', () => {
@@ -55,14 +116,14 @@ test('recent search IDs follow moved lyric and backup controls without retaining
     const entry = entries.find((item) => item.id === `/settings/about#${label}`);
     assert.equal(entry?.route, '/settings/preferences-file', label);
     assert.equal(entry.anchor, label);
-    assert.equal(entry.breadcrumbs?.[0], 'Backup & transfer');
+    assert.deepEqual(entry.breadcrumbs, ['Sync & backup', 'Backup & transfer', 'Settings backup & reset']);
   }
   for (const label of ['Lyrics source', 'Lyrics size', 'Lyrics weight', 'Lyrics alignment', 'Blur inactive lyrics',
     'Show lyrics card', 'Lyrics background', 'Lyrics card background']) {
     const entry = entries.find((item) => item.id === `/settings/player#${label}`);
     assert.equal(entry?.route, '/settings/lyrics', label);
     assert.equal(entry.anchor, label);
-    assert.equal(entry.breadcrumbs?.[0], 'Player & lyrics');
+    assert.deepEqual(entry.breadcrumbs, ['Playback', 'Lyrics']);
   }
 });
 test('category keywords find related controls and exact option names still rank first', () => {
@@ -73,9 +134,18 @@ test('category keywords find related controls and exact option names still rank 
   assert.equal(searchSettings(entries, 'Lyrics size')[0]?.anchor, 'Lyrics size');
   assert.equal(searchSettings(entries, 'Batch scrape metadata')[0]?.route, '/metadata/bulk');
   assert.equal(searchSettings(entries, 'Lyrics')[0]?.route, '/settings/lyrics');
+  assert.equal(searchSettings(entries, 'geci')[0]?.route, '/settings/lyrics');
+  for (const [term, id] of [['常用', '/settings/download-manager'], ['收听', '/settings/playback'],
+    ['界面与曲库', '/settings/personalization'], ['维护', '/settings/about']]) {
+    assert.ok(searchSettings(entries, term).some((item) => item.id === id), term);
+  }
   assert.equal(searchSettings(entries, 'Customize player')[0]?.route, '/settings/customize-player');
   assert.equal(searchSettings(entries, 'Player layout')[0]?.route, '/settings/player');
   assert.equal(searchSettings(entries, 'Bottom row')[0]?.route, '/settings/player-buttons');
+  for (const search of ['Home playlist groups', '首页歌单分组']) {
+    assert.equal(searchSettings(entries, search)[0]?.route, '/settings/home-playlist-groups');
+  }
+  assert.equal(searchSettings(entries, 'Save as new layout')[0]?.anchor, 'Save as new layout');
 });
 test('recent history for moved navigation and collapsed choices resolves to one current destination', async () => {
   const index = new Map(entries.flatMap((entry) => [entry.id, ...(entry.legacyIds ?? [])].map((id) => [id, entry] as const)));
@@ -107,6 +177,7 @@ test('navigation links canonicalize to the destination page while keeping every 
     ['/settings/lyrics#Lyric sources', '/settings/lyric-sources'],
     ['/metadata#Batch scrape metadata', '/metadata/bulk'],
     ['/metadata#Custom scraping sources', '/metadata/sources'],
+    ['/metadata#Field rules', '/metadata/rules'],
   ]) {
     assert.equal(index.get(oldId)?.id, route, oldId);
     assert.equal(index.get(oldId)?.route, route, oldId);

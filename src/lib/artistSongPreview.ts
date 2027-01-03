@@ -44,3 +44,10 @@ export async function loadArtistSongPreview(albums: readonly Album[], options: {
   }
   return found;
 }
+
+/** Intersect all favorite songs with the artist's own albums before applying
+ * the seven-row cap. Never filter just the existing first seven tracks. */
+export function favoriteArtistPreview(favorites: readonly Song[], albums: readonly Album[]): Song[] {
+  const owned = new Set(albums.map(album => album.id));
+  return firstArtistSongs(favorites.filter(song => song.albumId && owned.has(song.albumId)));
+}

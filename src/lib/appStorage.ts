@@ -1,63 +1,69 @@
-/**
- * What the app keeps on this phone besides the music, measured.
- *
- * Downloads have their own accounting (the catalog knows what each file took
- * when it was written), and the offline copy of the library reports its own
- * size. What was left over was everything else: the lyrics saved next to
- * downloads, the index of a scanned local library and its covers, the pictures
- * put on local playlists. Each of them small on its own and none of them
- * visible anywhere, which is how a phone ends up with a few hundred megabytes
- * belonging to an app that says it is using none.
- *
- * Sizes come from the file system in one call per folder rather than by
- * walking them here: adding up thousands of files one at a time on the JS
- * thread is what made this screen stutter before (#50).
- */
-import { Directory } from 'expo-file-system';
-import * as Legacy from 'expo-file-system/legacy';
+/** Only app-owned paths are measured. No media-library or SAF locations. */
+import * as FileSystem from 'expo-file-system/legacy';
+import { hashKey } from './hashKey';
+import { mirrorCoversInfo } from './mirrorCovers';
 
-const base = Legacy.documentDirectory ?? '';
-
-/** Folders that are neither the music nor the mirror. */
-const FOLDERS = {
-  /** LRCLIB answers cached as `.lrc`, and the ones saved with a download. */
-  lyrics: `${base}lyrics-cache/`,
-  /**
-   * The index of the phone's own music, NOT the music: the tags read once
-   * while scanning plus a cover per album pulled out of the files. The music
-   * itself is the person's own files, wherever they keep them, and none of
-   * this app's business to count.
-   */
-  localLibrary: `${base}local-catalog/`,
-  /** Pictures put on a local profile's playlists. */
-  playlistCovers: `${base}playlist-covers/`,
-  /** Radio station art from before it was kept with the rest. */
-  legacyRadioCovers: `${base}radio-covers/`,
-  /** Favourites, ratings and edits made offline, waiting to go up. */
-  outbox: `${base}offline-queue/`,
-} as const;
-
-export type StorageParts = Record<keyof typeof FOLDERS, number>;
-
-function sizeOf(uri: string): number {
-  try {
-    return new Directory(uri).size ?? 0;
-  } catch {
-    // Not there, or not readable: nothing to report.
-    return 0;
-  }
+export interface StorageParts {
+  downloads: number;
+  cache: number;
+  podcasts: number;
+  library: number;
+  offlineArtwork: number;
+  documents: number;
+  customArtwork: number;
+  outbox: number;
+  shared: { lyrics: number; radioCovers: number; playlistCovers: number };
 }
 
-/** Bytes per folder. Zero for the ones this profile has never filled. */
-export function appStorageParts(): StorageParts {
-  const out = {} as StorageParts;
-  for (const [key, uri] of Object.entries(FOLDERS) as [keyof typeof FOLDERS, string][]) {
-    out[key] = sizeOf(uri);
-  }
-  return out;
-}
-
-/** Everything above, added up. */
+/** Physically shared files must never be attributed to one profile. */
 export function appStorageTotal(parts: StorageParts): number {
-  return Object.values(parts).reduce((a, b) => a + b, 0);
+  return parts.downloads + parts.cache + parts.podcasts + parts.library + parts.offlineArtwork
+    + parts.documents + parts.customArtwork + parts.outbox;
+}
+
+export async function appStorageParts(profile: string, current: () => boolean): Promise<StorageParts> {
+  const base = FileSystem.documentDirectory;
+  if (!base || !profile || profile === 'default') throw new Error('Storage unavailable');
+  const scope = hashKey(profile), local = profile === 'local';
+  const check = () => { if (!current()) throw new Error('Storage owner changed'); };
+  // On Android this asynchronous native call counts the folder, including its
+  // index, sidecars and any unfinished work, without walking it on the JS thread.
+  const size = async (path: string) => {
+    check();
+    const info = await FileSystem.getInfoAsync(base + path);
+    check();
+    if (!info.exists) return 0;
+    if (!Number.isFinite(info.size) || info.size < 0) throw new Error('Storage size unavailable');
+    return info.size;
+  };
+  const database = async (name: string) => {
+    const file = 'library-mirror/' + name + '-' + scope + '.db';
+    const main = await size(file);
+    const sidecars = await size(file + '-wal') + await size(file + '-shm');
+    if (!main && sidecars > 0) throw new Error('Storage index unavailable');
+    return main + sidecars;
+  };
+  const library = local ? await size('local-catalog/') : await database('mirror');
+  check();
+  // Mirror images have their own account index in a shared directory. Never
+  // sum that whole directory. A missing database must not trigger its creation.
+  const offlineArtwork = !local && library > 0 ? (await mirrorCoversInfo(scope)).bytes : 0;
+  check();
+  return {
+    downloads: local ? 0 : await size('downloads/' + scope + '/'),
+    cache: local ? 0 : await size('song-cache/' + scope + '/'),
+    podcasts: await size('podcasts/' + scope + '/'),
+    library, offlineArtwork,
+    // These records, the lyric index, and user edits share one SQLite database.
+    documents: await database('media-cache'),
+    customArtwork: await size('metadata-artwork/' + scope + '/'),
+    outbox: local ? 0 : await size('offline-queue/' + scope + '.json'),
+    // Local playlists have per-profile records, but their artwork lives in
+    // one directory without an account prefix. Do not charge it to local.
+    shared: {
+      lyrics: await size('lyrics-cache/'),
+      radioCovers: await size('radio-covers/'),
+      playlistCovers: await size('playlist-covers/'),
+    },
+  };
 }

@@ -1,3 +1,4 @@
+import { type CarHomeKey, carTabs, type CarTabKey } from './carLayout';
 /**
  * Builds the Android Auto browse tree from the data layer (online Subsonic
  * or offline local, interchangeably) and resolves what to play when the car
@@ -212,10 +213,17 @@ function recentNodes(): CarNode[] {
  *
  * Titles are resolved inside buildBrowseTree (i18n is loaded by then).
  */
-const HOME_SHELVES: { type: 'newest' | 'frequent'; titleKey: string }[] = [
-  { type: 'newest', titleKey: 'Recently added' },
-  { type: 'frequent', titleKey: 'Most played' },
+const HOME_SHELVES: { key: CarHomeKey; type: 'newest' | 'frequent'; titleKey: string }[] = [
+  { key: 'added', type: 'newest', titleKey: 'Recently added' },
+  { key: 'frequent', type: 'frequent', titleKey: 'Most played' },
 ];
+
+/** The layout chosen in Settings › Android Auto, as one comparable string. */
+export function carLayoutKey(): string {
+  const { carTabs: tabs, carHome } = useSettings.getState();
+  const on = carHome.filter((i) => i.enabled).map((i) => i.key);
+  return `${carTabs(tabs).join()}|${on.join()}`;
+}
 
 /** How many covers each shelf puts on Home. The tab is scrolled, not read. */
 const HOME_SHELF_SIZE = 10;
@@ -256,24 +264,27 @@ export async function buildBrowseTree(deep = true): Promise<CarTree> {
   mapsCurrent = current;
   const tree: Record<string, CarNode[]> = {};
 
-  // Root: the four tabs Android Auto draws, and no more than four. What goes
-  // inside each one is still being decided, so they are empty on purpose; the
-  // collections below are built all the same and are waiting to be hung off
-  // whichever tab ends up owning them.
-  tree[ROOT] = [
-    { id: 'tab:home', title: tg('Home'), playable: false, contentStyle: 'list', artworkUrl: icon('ic_car_home') },
-    { id: 'tab:recents', title: tg('Recents'), playable: false, contentStyle: 'grid', artworkUrl: icon('ic_car_recent') },
-    { id: 'tab:library', title: tg('Library'), playable: false, contentStyle: 'list', artworkUrl: icon('ic_car_library') },
-    { ...CAR_PODCAST_TAB, title: tg('Podcasts') },
-  ];
+  // Root: the tabs, no more than the four Android Auto draws. The ones that
+  // are a collection are the same nodes Library opens onto.
+  const { carTabs: tabItems, carHome } = useSettings.getState();
+  const tabs: Record<CarTabKey, () => CarNode> = {
+    home: () => ({ id: 'tab:home', title: tg('Home'), playable: false, contentStyle: 'list', artworkUrl: icon('ic_car_home') }),
+    recents: () => ({ id: 'tab:recents', title: tg('Recents'), playable: false, contentStyle: 'grid', artworkUrl: icon('ic_car_recent') }),
+    library: () => ({ id: 'tab:library', title: tg('Library'), playable: false, contentStyle: 'list', artworkUrl: icon('ic_car_library') }),
+    podcasts: () => ({ ...CAR_PODCAST_TAB, title: tg('Podcasts') }),
+    favorites: () => ({ id: 'favorites', title: tg('Favorites'), playable: false, contentStyle: 'list', artworkUrl: icon('ic_car_favorites') }),
+    playlists: () => ({ id: 'lib:playlists', title: tg('Playlists'), playable: false, contentStyle: 'grid', artworkUrl: icon('ic_car_playlists') }),
+    albums: () => ({ id: 'lib:albums', title: tg('Albums'), playable: false, contentStyle: 'grid', artworkUrl: icon('ic_car_albums') }),
+    artists: () => ({ id: 'lib:artists', title: tg('Artists'), playable: false, contentStyle: 'grid', artworkUrl: icon('ic_car_artists') }),
+  };
+  tree[ROOT] = carTabs(tabItems).map((key) => tabs[key]());
+  const homeOn = carHome.filter((i) => i.enabled).map((i) => i.key);
+  const homeShelves = HOME_SHELVES.filter((s) => homeOn.includes(s.key));
   tree['tab:home'] = [];
   tree['tab:recents'] = recentNodes();
   // Library: two ways in, each opening onto a grid of covers. A list of two
   // rows is cheap to read at a glance, which a grid of two tiles would not be.
-  tree['tab:library'] = [
-    { id: 'lib:playlists', title: tg('Playlists'), playable: false, contentStyle: 'grid', artworkUrl: icon('ic_car_playlists') },
-    { id: 'lib:albums', title: tg('Albums'), playable: false, contentStyle: 'grid', artworkUrl: icon('ic_car_albums') },
-  ];
+  tree['tab:library'] = [tabs.playlists(), tabs.albums()];
 
   // Which albums get their songs fetched, in the order they deserve them. The
   // cap further down cuts the tail of this, and it was cutting the wrong end:
@@ -297,14 +308,14 @@ export async function buildBrowseTree(deep = true): Promise<CarTree> {
     return data ?? empty;
   };
   const shelves = await Promise.all(
-    HOME_SHELVES.map(async (s) => {
+    homeShelves.map(async (s) => {
       const albums = await queryClient
         .fetchQuery({
           queryKey: ['albumList', s.type],
           queryFn: () => data.getAlbumList(s.type, HOME_SIZE),
         })
         .catch(keepCached(['albumList', s.type], [] as Album[]));
-      return { title: tg(s.titleKey), albums: albums.slice(0, HOME_SHELF_SIZE) };
+      return { key: s.key, title: tg(s.titleKey), albums: albums.slice(0, HOME_SHELF_SIZE) };
     }),
   );
   if (!current()) throw new Error('Car profile changed');
@@ -326,16 +337,17 @@ export async function buildBrowseTree(deep = true): Promise<CarTree> {
 
   // Favourites lead the playlists: they are the one list nobody made and
   // everybody plays, and on a phone they sit above them too.
+  const favoritesNode: CarNode = {
+    id: 'favorites',
+    title: tg('Favorites'),
+    subtitle: songsLabel(starred.songs.length, useSettings.getState().language),
+    artworkUrl: icon('ic_car_favorites'),
+    playable: false,
+    contentStyle: 'list',
+    mediaType: 'playlist',
+  };
   tree['lib:playlists'] = [
-    {
-      id: 'favorites',
-      title: tg('Favorites'),
-      subtitle: songsLabel(starred.songs.length, useSettings.getState().language),
-      artworkUrl: icon('ic_car_favorites'),
-      playable: false,
-      contentStyle: 'list',
-      mediaType: 'playlist',
-    },
+    favoritesNode,
     ...byLastPlayed(playlists, (p) => `/playlist/${p.id}`).map(playlistNode),
   ];
 
@@ -353,36 +365,38 @@ export async function buildBrowseTree(deep = true): Promise<CarTree> {
 
   tree['lib:artists'] = starred.artists.map(artistNode);
 
-  // Home. Two things that need no choosing, and then the records themselves.
-  // Shuffle leads because it is the answer to the only question anyone asks
-  // with the engine running, and it plays on the tap: it is a leaf, not a
+  // Home, in the order chosen. By default two things that need no choosing and
+  // then the records themselves. Shuffle plays on the tap: it is a leaf, not a
   // folder, and nothing is fetched for it until somebody presses it.
-  tree['tab:home'] = [
-    {
-      id: SHUFFLE_ID,
-      title: tg('Shuffle'),
-      artworkUrl: icon('ic_car_shuffle'),
-      playable: true,
-    },
-    {
-      id: 'favorites',
-      title: tg('Favorites'),
-      subtitle: songsLabel(starred.songs.length, useSettings.getState().language),
-      artworkUrl: icon('ic_car_favorites'),
-      playable: false,
-      contentStyle: 'list',
-      mediaType: 'playlist',
-    },
-    ...shelves.flatMap((shelf) =>
-      shelf.albums.map((a) => ({ ...albumNode(a), group: shelf.title })),
-    ),
-  ];
+  const shelf = (title: string, nodes: CarNode[]) =>
+    nodes.slice(0, HOME_SHELF_SIZE).map((n) => ({ ...n, group: title }));
+  tree['tab:home'] = homeOn.flatMap((key): CarNode[] => {
+    switch (key) {
+      case 'shuffle':
+        return [{ id: SHUFFLE_ID, title: tg('Shuffle'), artworkUrl: icon('ic_car_shuffle'), playable: true }];
+      case 'favorites':
+        return [favoritesNode];
+      case 'recent':
+        return shelf(tg('Recently played'), tree['tab:recents']);
+      case 'playlists':
+        return shelf(tg('Playlists'), tree['lib:playlists'].filter((n) => n !== favoritesNode));
+      case 'albums':
+        return shelf(tg('Albums'), tree['lib:albums']);
+      case 'artists':
+        return shelf(tg('Artists'), tree['lib:artists']);
+      default: {
+        const own = shelves.find((s) => s.key === key);
+        return own ? shelf(own.title, own.albums.map(albumNode)) : [];
+      }
+    }
+  });
 
   // Read the local folders at publication time, after any long music prefetch,
   // so that a late full tree cannot replace a recently edited podcast list.
   const finish = async (): Promise<CarTree> => {
     if (!current()) throw new Error('Car profile changed');
-    const podcasts = await buildPodcastCarBase();
+    const podcasts = tree[ROOT].some((node) => node.id === CAR_PODCAST_TAB.id)
+      ? await buildPodcastCarBase() : { nodes: {} };
     if (!current()) throw new Error('Car profile changed');
     // Omit failed branches from a partial update. Android Auto can keep its
     // own last-known lists even when the new process did not cache them.
@@ -393,7 +407,7 @@ export async function buildBrowseTree(deep = true): Promise<CarTree> {
       delete tree['lib:albums'];
       delete tree['lib:artists'];
     }
-    return { nodes: { ...tree, ...podcasts.nodes }, profile, ...(!deep || missing.size ? { partial: true } : {}) };
+    return { nodes: { ...tree, ...podcasts.nodes }, profile, ...(!deep || missing.size ? { partial: true } : {}), ...(missing.size ? { failed: true } : {}) };
   };
   if (!deep || missing.size) return finish();
 

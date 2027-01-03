@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { createStore } from 'zustand/vanilla';
+import { levelsFor } from '../src/lib/settingsExtras';
 import type { useEqualizer } from '../src/store/equalizer';
 
 const source = readFileSync(new URL('../src/store/equalizer.ts', import.meta.url), 'utf8');
@@ -36,10 +37,11 @@ function harness(deviceAvailable = true) {
     require: (name: string) => {
       switch (name) {
         case 'expo-modules-core': return { requireOptionalNativeModule: () => deviceAvailable ? device : null };
+        case '@/lib/settingsExtras': return { levelsFor };
         case 'zustand': return { create: createStore };
         case '@/lib/storage': return {
           getItem: () => { calls.push(['read']); return saved; },
-          setItem: () => { throw new Error('Initialization must not write preferences'); },
+          setItem: (key: string, value: string) => calls.push(['saved', key, JSON.parse(value)]),
         };
         default: throw new Error(`Unexpected import: ${name}`);
       }
@@ -95,4 +97,14 @@ test('playback can proceed on platforms without a native equalizer', async () =>
   eq.getState().attach({ audioSessionId: 0, ensureAudioSessionId: () => { throw new Error('unused'); } });
   assert.equal(eq.getState().supported, false);
   assert.deepEqual(calls, []);
+});
+
+test('import applies a bounded frequency curve on the current output without restarting the player', async () => {
+  const { eq, calls, restore } = harness();
+  restore(null); await eq.getState().hydrate(); calls.length = 0;
+  eq.getState().restore({ enabled: true, bands: [{ freq: 60, level: -2000 }, { freq: 1000, level: 210 }] });
+  assert.deepEqual(calls, [
+    ['bands', [-1200, 210]], ['enabled', true], ['published', true, true],
+    ['saved', 'resonus.equalizer', { enabled: true, levels: [-1200, 210] }],
+  ]);
 });

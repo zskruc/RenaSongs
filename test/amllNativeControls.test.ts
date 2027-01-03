@@ -133,6 +133,40 @@ test('lyrics, queue, output and More keep callbacks and use checked artwork rath
   assert.equal(h.values('Show cover')[0].animation, undefined, 'confirmed action never starts a delayed click bounce');
 });
 
+test('More keeps cancellation feedback and retires only the press acknowledged by its native card', () => {
+  const h = harness();
+  const starts: (() => void)[] = [];
+  const node = h.more({ onPress: (ack: () => void) => starts.push(ack) });
+  const button = h.button(node).props;
+  const [scale, highlight] = h.values(node.props.label);
+
+  button.onPressIn(); button.onPressOut(); // Drag off or cancel, without activation.
+  assert.equal(starts.length, 0);
+  assert.equal(scale.animation.duration, 140);
+  assert.equal(highlight.animation.target, 0);
+
+  button.onPressIn(); button.onPress(); button.onPressOut();
+  assert.equal(scale.animation.duration, 140, 'no takeover in a fallback or failed open');
+  button.onPressIn(); button.onPress();
+  starts[0]();
+  assert.equal(scale.animation.target, .9, 'a previous menu cannot end the new press');
+  assert.equal(highlight.animation.duration, 80);
+  starts[1]();
+  button.onPressOut(); button.onHoverOut(); // RN short tap's deferred release.
+  assert.equal(scale.animation, undefined);
+  assert.equal(highlight.animation, undefined);
+  assert.equal(scale.value, 1);
+  assert.equal(highlight.value, 0);
+
+  button.onPressIn(); button.onPressOut(); button.onPress(); // Longer press released first.
+  assert.equal(scale.animation.duration, 140);
+  starts[2]();
+  assert.equal(scale.animation, undefined);
+  assert.equal(highlight.animation, undefined);
+  button.onPressIn(); button.onPressOut();
+  assert.equal(scale.animation.duration, 140, 'a subsequent cancellation still springs back');
+});
+
 test('the player favorite keeps the shared transaction, follows central favorite state and disables hidden entry controls', () => {
   const h = harness();
   const song = { id: 'song', title: 'Song' };
@@ -232,4 +266,39 @@ test('every bundled SVG has explicit native white paint while all non-color byte
   }
   assert.equal(changedFiles, 10);
   assert.equal(replacements, 11);
+});
+
+test('custom edges and footer render the selected utilities, keeping core controls and SVG callbacks', () => {
+  const h = harness();
+  const buttonLayout = { header: null, leading: 'shuffle', trailing: 'repeat', bar: ['queue', 'comments', 'lyrics', 'output'] };
+  const placements: string[] = [];
+  const renderShortcut = (action: string, location: string) => {
+    placements.push(location + '-' + action);
+    return jsx('Custom', { action });
+  };
+  const transport = h.buttons(h.controls({ buttonLayout, renderShortcut }));
+  assert.deepEqual(transport.map(node => node.props.label), ['Previous', 'Play', 'Next']);
+  const utilities = h.buttons(h.utilities());
+  assert.deepEqual(placements, ['edge-shuffle', 'edge-repeat', 'bar-comments']);
+  for (const node of utilities) h.button(node).props.onPress();
+  assert.deepEqual(h.calls, ['queue', 'lyrics', 'output']);
+  assert.equal(h.utilities({ buttonLayout: { ...buttonLayout, bar: [] } }), null);
+});
+
+test('spoken intervals keep the transport targets, long hold actions and compact layout on both orientations', () => {
+  for (const horizontal of [false, true]) {
+    const h = harness();
+    const nodes = h.buttons(h.controls({
+      horizontal, compactLyrics: true, spokenButton: (action: string) => action === 'previous'
+        ? { label: 'Back 15 seconds', glyph: jsx('Arrow', { seconds: 15 }), onPress: () => h.calls.push('back') } : undefined,
+      bindSkip: (action: string) => ({ onLongPress: () => h.calls.push('peek-' + action), delayLongPress: 260 }),
+    }));
+    assert.deepEqual(nodes.map(n => n.props.label), ['Back 15 seconds', 'Play', 'Next']);
+    assert.equal(nodes[0].props.children.props.seconds, 15);
+    assert.equal(nodes[0].props.size, nodes[2].props.size);
+    const [back, play, next] = nodes.map(node => h.button(node).props);
+    back.onPress(); back.onLongPress(); play.onLongPress(); next.onPress();
+    assert.deepEqual(h.calls, ['back', 'peek-previous', 'stop', 'next']);
+    assert.equal(back.delayLongPress, 260);
+  }
 });

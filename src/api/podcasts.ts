@@ -13,6 +13,7 @@ import { assertCanRequest, isManualOffline, OfflineError } from './netGate';
 import { profileScopeId, useAuthStore } from '@/store/auth';
 import { usePodcastDownloads } from '@/store/podcastDownloads';
 import { usePlayerStore } from '@/store/player';
+import { noNetwork } from '@/store/networkType';
 import { markPodcastPlayed } from '@/lib/podcastProgress';
 
 import { episodePlayed } from '@/lib/episodeResume';
@@ -65,8 +66,8 @@ export interface PodcastSearchResult {
 
 const TIMEOUT_MS = 20_000;
 const AUTO_DOWNLOAD_EPISODES = 3;
-const AUTO_DOWNLOAD_READ_MS = 1000 * 60 * 60 * 6;
-const FAVORITE_READ_MS = 1000 * 60 * 60 * 24;
+const SUBSCRIPTION_READ_MS = 6 * 60 * 60_000;
+const HOME_REFRESH_MS = 2 * 60_000;
 
 function scope(): string {
   return hashKey(profileScopeId());
@@ -217,8 +218,10 @@ async function get(url: string, accept: string, since?: FeedValidators, existing
   } catch (e) {
     owner.check();
     if (e instanceof OfflineError) throw new FeedError('offline');
-    if (e instanceof FeedError) throw e;
-    throw new FeedError('http');
+    if (e instanceof FeedError && e.code !== 'http') throw e;
+    const disconnected = await noNetwork();
+    owner.check();
+    throw new FeedError(disconnected ? 'offline' : 'http');
   } finally {
     clearTimeout(timer);
     ctl.signal.removeEventListener('abort', stop);
@@ -348,6 +351,8 @@ async function readChannelOwned(input: string, owner: RequestOwner, onPreview: P
   const startedAt = Date.now();
   const markFeedError = async (id: string, error: unknown) => {
     owner.check();
+    // Keep the last success time: a disconnected phone must retry on reconnect.
+    if (error instanceof FeedError && (error.code === 'offline' || error.code === 'stopped')) return;
     if (await Db.recordFeedError(s, id, error instanceof FeedError ? error.code : 'http', startedAt, owner.current)) {
       owner.check();
       invalidatePodcastLists();
@@ -393,7 +398,13 @@ async function readChannelOwned(input: string, owner: RequestOwner, onPreview: P
     delete kept.error;
     owner.check();
     await Db.saveChannel(s, kept, owner.current);
-    invalidatePodcastLists();
+    owner.check();
+    // A 304 only advances the check time. Do not redraw every shelf or
+    // refetch all loaded pages of an unchanged long show.
+    if (stored.error) {
+      void queryClient.invalidateQueries({ queryKey: ['podcastChannel', kept.id, owner.profile] });
+      invalidatePodcastLists();
+    }
     return kept;
   }
 
@@ -411,9 +422,8 @@ async function readChannelOwned(input: string, owner: RequestOwner, onPreview: P
   // about when the episode appeared. Read here and once — `replaceEpisodes`
   // below throws the old rows out, and an episode filed before this field
   // existed answers 0, which is as old as the device and never new.
-  const had = new Map<string, number>(
-    (await Db.listAllEpisodes(s, id)).map((e) => [e.id, e.firstSeenAt ?? 0]),
-  );
+  const prior = await Db.listEpisodeIdentities(s, id);
+  const had = new Map<string, number>(prior.map((e) => [e.id, e.firstSeenAt ?? 0]));
   owner.check();
   if (had.size > 0 && feed.items.length === 0) {
     // A temporary empty response must not replace a publisher's existing catalog.
@@ -424,11 +434,11 @@ async function readChannelOwned(input: string, owner: RequestOwner, onPreview: P
   let landedAt = Date.now();
   for (const seenAt of had.values()) landedAt = Math.max(landedAt, seenAt + 1);
   const identities = new Set<string>();
-  const episodes = sortEpisodes(feed.items).filter((item) => !identities.has(item.id) && !!identities.add(item.id)).map((item) => {
-    const episode = toEpisode(id, item);
-    episode.firstSeenAt = had.get(episode.id) ?? landedAt;
-    return episode;
-  });
+  const episodes = sortEpisodes(feed.items).filter((item) => !identities.has(item.id) && !!identities.add(item.id))
+    .map((item) => toEpisode(id, item));
+  const changed = prior.length ? Db.changedEpisodeIds(prior, episodes) : new Map<string, string>();
+  for (const [from, to] of changed) had.set(to, had.get(from) ?? 0);
+  for (const episode of episodes) episode.firstSeenAt = had.get(episode.id) ?? landedAt;
   const dates = episodes
     .map((e) => e.publishedAt)
     .filter((d): d is number => d !== undefined);
@@ -468,8 +478,22 @@ async function readChannelOwned(input: string, owner: RequestOwner, onPreview: P
   if (existing?.artFile && existing.imageUrl === channel.imageUrl) channel.artFile = existing.artFile;
 
   owner.check();
-  await Db.saveFeedSnapshot(s, channel, episodes, owner.current);
+  await Db.saveFeedSnapshot(s, channel, episodes, owner.current, changed);
   owner.check();
+  if (changed.size) {
+    usePodcastDownloads.setState((state) => {
+      if (state.scope !== s) return state;
+      const files = { ...state.files };
+      for (const [from, to] of changed) {
+        if (files[from]) files[to] = files[from];
+        delete files[from];
+      }
+      return { files };
+    });
+    for (const key of ['podcastFavorites', 'podcastDownloads', 'podcastProgress']) {
+      void queryClient.invalidateQueries({ queryKey: [key] });
+    }
+  }
   cacheChannelArt(channel, owner);
   const automatic = landed > 0 && had.size > 0 && previousComplete ? await Db.autoDownloadIds(s) : NO_FAVORITES;
   owner.check();
@@ -477,10 +501,10 @@ async function readChannelOwned(input: string, owner: RequestOwner, onPreview: P
     const newest = episodes.filter((e) => !had.has(e.id) && e.url).slice(0, AUTO_DOWNLOAD_EPISODES);
     void usePodcastDownloads.getState().download(channel, newest, true).catch(() => {});
   }
-  // A show that was never on the device is in the lists now, and one that was
-  // may have a new episode count or a new picture: the browser, Home's shelf
-  // and the favorite lists ask again. The show's own screen is the query that
-  // called this, and it answers itself.
+  // A background subscription refresh can finish while this show is open.
+  // Expire only this show's cached pages, without waiting for a route remount.
+  void queryClient.invalidateQueries({ queryKey: ['podcastChannel', id, owner.profile] });
+  void queryClient.invalidateQueries({ queryKey: ['podcastEpisodes', id, owner.profile] });
   invalidatePodcastLists();
   return channel;
 }
@@ -537,6 +561,7 @@ export async function getPodcastEpisode(id: string): Promise<PodcastEpisode | un
 /** Takes a show off the device, with its episodes and hearts. */
 export async function removeChannel(id: string): Promise<void> {
   const s = scope(), owner = profileScopeId();
+  if (automaticRefresh?.owner.scope === s) automaticRefresh.retired.add(id);
   await usePodcastDownloads.getState().deleteShow(id);
   if (owner !== profileScopeId()) throw new FeedError('stopped');
   await Db.removeChannel(s, id);
@@ -611,8 +636,14 @@ export async function downloadedForChannel(
 }
 
 /** The newest playable episodes across every show you keep, for Home. */
-export async function listRecentEpisodes(limit = 20): Promise<RecentEpisode[]> {
-  return Db.listRecentEpisodes(scope(), limit);
+export async function listRecentEpisodes(limit = 20, expectedProfile = profileScopeId()): Promise<RecentEpisode[]> {
+  const owner = requestOwner({ expectedProfile });
+  try {
+    owner.check();
+    const episodes = await Db.listRecentEpisodes(owner.scope, limit);
+    owner.check();
+    return episodes;
+  } finally { owner.dispose(); }
 }
 
 /** Hearts. The user's own, kept on the device like the shows themselves: one
@@ -674,8 +705,9 @@ export async function refreshAll(
       if (!owner.current()) return { failed, total: feeds.length, stopped: true };
       try {
         await refreshChannel(feed, { signal: owner.signal, current: owner.current });
-      } catch {
-        if (!owner.current()) return { failed, total: feeds.length, stopped: true };
+      } catch (error) {
+        if (!owner.current() || (error instanceof FeedError && error.code === 'offline'))
+          return { failed, total: feeds.length, stopped: true };
         failed++;
       }
     }
@@ -683,16 +715,20 @@ export async function refreshAll(
   } finally { owner.dispose(); }
 }
 
-/** One owned, serial pass serves both automatic downloads (six hours) and
- * favorites (one day). Sharing it prevents cold-start/foreground callers from
- * reading the still-stale tail twice, or two policies fetching the same feed. */
-let automaticRefresh: { owner: RequestOwner; work: Promise<void> } | undefined;
-export function refreshStaleFavoriteShows(options: PodcastOperationOptions = {}): Promise<void> {
-  if (automaticRefresh?.owner.current()) return automaticRefresh.work;
+/** One foreground pass covers subscriptions, favorites and automatic downloads.
+ * A Home pull may promote the pending pass, but cannot start a second worker. */
+type SubscriptionRefresh = { owner: RequestOwner; work: Promise<void>; home: boolean; retired: Set<string> };
+let automaticRefresh: SubscriptionRefresh | undefined;
+export function refreshStaleFavoriteShows(options: PodcastOperationOptions & { home?: boolean } = {}): Promise<void> {
+  if (automaticRefresh?.owner.current()) {
+    if (options.home && !options.signal?.aborted && options.expectedProfile === automaticRefresh.owner.profile)
+      automaticRefresh.home = true;
+    return automaticRefresh.work;
+  }
   const owner = requestOwner(options);
-  const ticket = { owner, work: Promise.resolve() as Promise<void> };
+  const ticket: SubscriptionRefresh = { owner, work: Promise.resolve(), home: !!options.home, retired: new Set() };
   automaticRefresh = ticket;
-  ticket.work = refreshDueShows(owner).finally(() => {
+  ticket.work = refreshDueShows(ticket).finally(() => {
     owner.dispose();
     if (automaticRefresh === ticket) automaticRefresh = undefined;
   });
@@ -704,27 +740,31 @@ export function refreshAutoDownloadShows(): Promise<void> {
   return refreshStaleFavoriteShows();
 }
 
-async function refreshDueShows(owner: RequestOwner): Promise<void> {
-  if (isManualOffline() || !owner.current()) return;
-  const [automatic, favorites, channels] = await Promise.all([
-    Db.autoDownloadIds(owner.scope), Db.favoriteIds(owner.scope), Db.listChannels(owner.scope),
-  ]);
-  if (!owner.current() || isManualOffline()) return;
-  for (const channel of channels) {
-    if (!owner.current() || isManualOffline()) return;
-    if (!channel.feedUrl) continue;
-    const interval = automatic.has(channel.id) ? AUTO_DOWNLOAD_READ_MS
-      : favorites.has(channel.id) ? FAVORITE_READ_MS : undefined;
-    if (interval === undefined || Date.now() - (channel.refreshedAt ?? 0) < interval) continue;
-    // A show removed since this pass started no longer needs to be fetched.
-    if (!(await Db.getChannel(owner.scope, channel.id))) continue;
-    if (!owner.current() || isManualOffline()) return;
-    // Refresh rechecks the exact account epoch around network and SQLite work.
-    // A failed complete feed is timestamped too, so a dead host is not retried
-    // on every foreground event. One failure must not block the remaining shows.
-    await refreshChannel(channel.feedUrl, { signal: owner.signal, current: owner.current,
-      expectedProfile: owner.profile }).catch(() => {});
-  }
+async function refreshDueShows(ticket: SubscriptionRefresh): Promise<void> {
+  const { owner } = ticket;
+  const current = () => owner.current() && !isManualOffline();
+  if (!current()) return;
+  let home: boolean;
+  do {
+    home = ticket.home;
+    const before = Date.now() - (home ? HOME_REFRESH_MS : SUBSCRIPTION_READ_MS);
+    const feeds = await Db.duePodcastFeeds(owner.scope, before);
+    if (!current() || (feeds.length && await noNetwork())) return;
+    for (const { id, url } of feeds) {
+      if (!current()) return;
+      // The preceding feed may have taken seconds; a user could have removed
+      // or refreshed this one meanwhile. Never overwrite that newer snapshot.
+      const subscribed = () => current() && !ticket.retired.has(id);
+      if (!await Db.podcastFeedStillDue(owner.scope, id, url, before) || !subscribed()) continue;
+      try {
+        const channel = await refreshChannel(url, { signal: owner.signal, current: subscribed, expectedProfile: owner.profile });
+        if (channel.id === id) continue;
+      } catch (error) {
+        if (error instanceof FeedError && error.code === 'offline') return;
+      }
+      if (subscribed()) await Db.deferPodcastFeed(owner.scope, id, before, subscribed);
+    }
+  } while (current() && !home && ticket.home);
 }
 
 /** The ids of a show's episodes that count as played. */

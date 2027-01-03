@@ -19,7 +19,9 @@ import * as SQLite from 'expo-sqlite';
 
 import type { Song } from '@/api/subsonic';
 import { albumEditionSearchText } from './albumEdition';
+import { baseOf, dirOf, pathOfUri } from './localPaths';
 import { timed } from './perfLog';
+import { localRecordingStamp, planLocalRenames, checkpointSong, localDocumentKey, scanRanks, type FileStamp, type ScanSong } from './localScanPlan';
 
 const SCHEMA = `
 PRAGMA journal_mode = WAL;
@@ -43,11 +45,30 @@ CREATE TABLE IF NOT EXISTS songs (
   -- to be a column of its own for the search to be the database's job.
   title_norm TEXT,
   artist_norm TEXT,
+  folder_path TEXT,
+  scan_order REAL,
+  file_bytes INTEGER,
+  document_key TEXT,
   data TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS songs_album ON songs(album_id);
 CREATE INDEX IF NOT EXISTS songs_artist ON songs(artist_key);
 CREATE INDEX IF NOT EXISTS songs_title ON songs(title);
+CREATE TABLE IF NOT EXISTS local_relinks (old_id TEXT PRIMARY KEY NOT NULL,target TEXT NOT NULL, stamp TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS local_folders (
+  path TEXT PRIMARY KEY NOT NULL,
+  parent TEXT,
+  name TEXT NOT NULL,
+  name_key TEXT NOT NULL,
+  album_id TEXT
+);
+CREATE INDEX IF NOT EXISTS local_folders_parent ON local_folders(parent, name_key, path);
+CREATE TABLE IF NOT EXISTS local_folder_index (version INTEGER PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS local_scan_resume (
+  id TEXT PRIMARY KEY NOT NULL,
+  stamp TEXT NOT NULL,
+  data TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS albums (
   id TEXT PRIMARY KEY NOT NULL,
   name TEXT,
@@ -164,6 +185,24 @@ export async function backfillColumn(
 }
 
 const open = new Map<string, Promise<SQLite.SQLiteDatabase>>();
+/** Observe existing sources only. Storage maintenance must never open another catalog. */
+export function openedLocalDatabases(source?: Source): Promise<SQLite.SQLiteDatabase>[] {
+  if (source) {
+    const handle = open.get(source.dir + '|' + source.name);
+    return handle ? [handle] : [];
+  }
+  return [...open.values()];
+}
+const catalogWrites = new WeakMap<SQLite.SQLiteDatabase, Promise<unknown>>();
+
+function writeCatalog<T>(handle: SQLite.SQLiteDatabase, work: () => Promise<T>): Promise<T> {
+  const task = (catalogWrites.get(handle) ?? Promise.resolve()).catch(() => {}).then(work);
+  catalogWrites.set(handle, task);
+  void task.finally(() => {
+    if (catalogWrites.get(handle) === task) catalogWrites.delete(handle);
+  }).catch(() => {});
+  return task;
+}
 
 /**
  * One handle per source, in the folder the catalogs already lived in, so that
@@ -175,11 +214,25 @@ function db(dir: string, name: string): Promise<SQLite.SQLiteDatabase> {
   if (existing) return existing;
   const work = (async () => {
     const handle = await SQLite.openDatabaseAsync(name, {}, dir.replace(/^file:\/\//, ''));
+    // This must precede the first CREATE TABLE. Never rebuild a user's
+    // existing catalog or alter its chosen auto-vacuum mode during startup.
+    if (!await handle.getFirstAsync("SELECT 1 FROM sqlite_master WHERE type = 'table' LIMIT 1")) {
+      await handle.execAsync('PRAGMA auto_vacuum=INCREMENTAL;');
+    }
     await handle.execAsync(SCHEMA);
+    const columns = await handle.getAllAsync<{ name: string }>('PRAGMA table_info(songs)');
+    for (const [column, type] of [['folder_path', 'TEXT'], ['scan_order', 'REAL'], ['file_bytes', 'INTEGER'], ['document_key', 'TEXT']]) {
+      if (!columns.some(({ name }) => name === column)) await handle.execAsync(`ALTER TABLE songs ADD COLUMN ${column} ${type}`);
+    }
+    await handle.execAsync('CREATE INDEX IF NOT EXISTS songs_document ON songs(document_key) WHERE document_key IS NOT NULL');
+    await handle.execAsync('CREATE INDEX IF NOT EXISTS songs_scan_order ON songs(scan_order)');
+    await handle.execAsync(`CREATE INDEX IF NOT EXISTS songs_folder ON songs
+      (folder_path, COALESCE(disc, 1), track IS NULL, track, title COLLATE NOCASE, id)`);
     await backfillNorm(handle);
     return handle;
   })();
   open.set(key, work);
+  void work.catch(() => { if (open.get(key) === work) open.delete(key); });
   return work;
 }
 
@@ -187,7 +240,10 @@ function db(dir: string, name: string): Promise<SQLite.SQLiteDatabase> {
 export async function closeLocalDbs(): Promise<void> {
   const handles = [...open.values()];
   open.clear();
-  for (const h of handles) await h.then((d) => d.closeAsync()).catch(() => {});
+  for (const h of handles) await h.then(async (d) => {
+    await catalogWrites.get(d)?.catch(() => {});
+    await d.closeAsync();
+  }).catch(() => {});
 }
 
 /** What a catalog holds, as the rest of the app knows it. */
@@ -197,9 +253,52 @@ export interface StoredCatalog<A, R> {
   artists: R[];
 }
 
+/** Unpublished tag work. Only a fresh directory listing can validate a checkpoint. */
+export async function resumeTags(src: Source, stamps: ReadonlyMap<string, string>): Promise<Map<string, ScanSong>> {
+  const found = new Map<string, ScanSong>();
+  const ids = [...stamps.keys()];
+  if (!ids.length) return found;
+  const handle = await db(src.dir, src.name);
+  for (let i = 0; i < ids.length; i += PER_INSERT) {
+    const part = ids.slice(i, i + PER_INSERT);
+    const records = await handle.getAllAsync<{ id: string; stamp: string; data: string }>(
+      `SELECT id, stamp, data FROM local_scan_resume WHERE id IN (${part.map(() => '?').join(',')})`, part);
+    for (const row of records) {
+      if (row.stamp !== stamps.get(row.id)) continue;
+      try {
+        const song: ScanSong = JSON.parse(row.data);
+        if (song.id === row.id && song.localUri && song.title) found.set(row.id, song);
+      } catch { /* A damaged checkpoint is a cache miss. */ }
+    }
+  }
+  return found;
+}
+
+export async function checkpointTags(src: Source, records: { stamp: string; song: ScanSong }[], current: () => boolean) {
+  if (!records.length) return;
+  const handle = await db(src.dir, src.name);
+  await writeCatalog(handle, async () => {
+    if (!current()) throw new Error('Local music source changed');
+    await handle.runAsync(`INSERT OR REPLACE INTO local_scan_resume(id, stamp, data)
+      VALUES ${records.map(() => '(?,?,?)').join(',')}`,
+    records.flatMap(({ stamp, song }) => [song.id, stamp, JSON.stringify(checkpointSong(song))]));
+  });
+}
+
+/** Keyset pages avoid holding every serialized song alongside its parsed copy. */
 async function rows<T>(handle: SQLite.SQLiteDatabase, table: string): Promise<T[]> {
-  const found = await handle.getAllAsync<{ data: string }>(`SELECT data FROM ${table}`);
-  return found.map((r) => JSON.parse(r.data) as T);
+  const result: T[] = [];
+  const key = table === 'songs' && !await handle.getFirstAsync('SELECT 1 FROM songs WHERE scan_order IS NULL LIMIT 1')
+    ? 'scan_order' : 'rowid';
+  let last: number | undefined;
+  for (;;) {
+    const batch: { cursor: number; data: string }[] = await handle.getAllAsync(
+      `SELECT ${key} AS cursor, data FROM ${table} ${last === undefined ? '' : 'WHERE ' + key + ' > ?'} ORDER BY ${key} LIMIT 400`,
+      last === undefined ? [] : [last]);
+    for (const row of batch) result.push(JSON.parse(row.data) as T);
+    if (batch.length < 400) return result;
+    last = batch[batch.length - 1].cursor;
+  }
 }
 
 /** The whole catalog, or null if this source has never been scanned. */
@@ -234,8 +333,11 @@ const COLUMNS: Record<string, { names: string[]; of: Columns }> = {
       'added_at',
       'title_norm',
       'artist_norm',
+      'folder_path',
+      'file_bytes',
+      'document_key',
     ],
-    of: ((s: Song) => [
+    of: ((s: ScanSong) => [
       s.albumId ?? null,
       s.artistId ?? null,
       s.title ?? null,
@@ -245,6 +347,9 @@ const COLUMNS: Record<string, { names: string[]; of: Columns }> = {
       s.addedAt ?? null,
       norm(s.title),
       norm(s.artist),
+      s.localUri ? dirOf(pathOfUri(s.localUri)) : null,
+      s.localFileBytes ?? null,
+      s.id.startsWith('local:content://') ? localDocumentKey(s.id) : null,
     ]) as Columns,
   },
   albums: {
@@ -265,31 +370,60 @@ const COLUMNS: Record<string, { names: string[]; of: Columns }> = {
   },
 };
 
-async function replace(
-  handle: SQLite.SQLiteDatabase,
-  table: string,
-  items: { id: string }[],
-): Promise<void> {
-  const spec = COLUMNS[table];
-  const cols = ['id', ...spec.names, 'data'];
-  const placeholders = `(${cols.map(() => '?').join(', ')})`;
-  await handle.runAsync(`DELETE FROM ${table}`);
-  for (let i = 0; i < items.length; i += PER_INSERT) {
-    const part = items.slice(i, i + PER_INSERT);
-    const marks = part.map(() => placeholders).join(',');
-    const params: (string | number | null)[] = [];
-    for (const it of part) {
-      params.push(it.id, ...spec.of(it as never), JSON.stringify(it));
-    }
-    await handle.runAsync(
-      `INSERT OR REPLACE INTO ${table} (${cols.join(', ')}) VALUES ${marks}`,
-      params,
-    );
+/** Delete only rows missing from the completed listing. The transaction is
+ * shared with the metadata and the folder tree, never with partial scans. */
+async function removeMissing(handle: SQLite.SQLiteDatabase, table: string, key: string, ids: string[]) {
+  for (let i = 0; i < ids.length; i += PER_INSERT) {
+    const part = ids.slice(i, i + PER_INSERT);
+    await handle.runAsync(`DELETE FROM ${table} WHERE ${key} IN (${part.map(() => '?').join(',')})`, part);
   }
 }
 
+async function syncRows(
+  handle: SQLite.SQLiteDatabase,
+  table: string,
+  items: { id: string }[],
+  reused?: ReadonlyMap<string, Song>,
+): Promise<void> {
+  const songs = table === 'songs';
+  const before = new Map<string, number>();
+  const needsBackfill = new Set<string>();
+  const existing = await handle.getAllAsync<{ id: string; rank: number; legacy: number }>(
+    songs ? 'SELECT id, COALESCE(scan_order, rowid) AS rank, scan_order IS NULL AS legacy FROM songs'
+      : `SELECT id, 0 AS rank FROM ${table}`);
+  for (const row of existing) {
+    before.set(row.id, row.rank);
+    if (row.legacy) needsBackfill.add(row.id);
+  }
+  const ranks = songs ? scanRanks(items, before) : [];
+  const spec = COLUMNS[table];
+  const cols = ['id', ...spec.names, 'data', ...(songs ? ['scan_order'] : [])];
+  const placeholders = `(${cols.map(() => '?').join(', ')})`;
+  const update = cols.slice(1).map(key => `${key} = excluded.${key}`).join(', ');
+  const changed = songs ? ' OR songs.scan_order IS NOT excluded.scan_order' : '';
+  const params: (string | number | null)[] = [];
+  async function flush() {
+    if (!params.length) return;
+    const marks = Array(params.length / cols.length).fill(placeholders).join(',');
+    await handle.runAsync(`INSERT INTO ${table} (${cols.join(', ')}) VALUES ${marks}
+      ON CONFLICT(id) DO UPDATE SET ${update} WHERE ${table}.data IS NOT excluded.data${changed}`, params);
+    params.length = 0;
+  }
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    const retained = songs && before.get(it.id) === ranks[i] && !needsBackfill.has(it.id) && reused?.get(it.id) === it;
+    before.delete(it.id);
+    if (retained) continue;
+    params.push(it.id, ...spec.of(it as never), JSON.stringify(it));
+    if (songs) params.push(ranks[i]);
+    if (params.length >= cols.length * PER_INSERT) await flush();
+  }
+  await flush();
+  await removeMissing(handle, table, 'id', [...before.keys()]);
+}
+
 /**
- * Writes a scan down, replacing whatever was there.
+ * Publish only the rows changed by a completed scan.
  *
  * In one transaction: a scan that is interrupted half way through leaves the
  * previous catalog rather than half of two.
@@ -298,15 +432,155 @@ export async function saveCatalog<A extends { id: string }, R extends { id: stri
   dir: string,
   name: string,
   catalog: StoredCatalog<A, R>,
+  current: () => boolean = () => true,
+  reused?: ReadonlyMap<string, Song>,
 ): Promise<void> {
   const handle = await db(dir, name);
-  await timed('local catalog write', () =>
-    handle.withTransactionAsync(async () => {
-      await replace(handle, 'songs', catalog.songs as { id: string }[]);
-      await replace(handle, 'albums', catalog.albums);
-      await replace(handle, 'artists', catalog.artists);
+  await writeCatalog(handle, () => timed('local catalog write', () =>
+    handle.withExclusiveTransactionAsync(async (transaction) => {
+      if (!current()) throw new Error('Local music source changed');
+      await syncRows(transaction, 'songs', catalog.songs, reused);
+      await transaction.runAsync('DELETE FROM local_relinks WHERE EXISTS (SELECT 1 FROM songs WHERE id=old_id) OR NOT EXISTS (SELECT 1 FROM songs WHERE id=target)');
+      if (reused) for (const move of planLocalRenames(reused, catalog.songs)) {
+        await transaction.runAsync('INSERT OR REPLACE INTO local_relinks(old_id,target,stamp) VALUES(?,?,?)',
+          [move.from, move.target, move.stamp]);
+      }
+      await syncRows(transaction, 'albums', catalog.albums);
+      await syncRows(transaction, 'artists', catalog.artists);
+      await writeFolderPaths(transaction, catalog.songs.flatMap((song) => song.localUri
+        ? [{ path: dirOf(pathOfUri(song.localUri)), albumId: song.albumId }] : []), true);
+      await transaction.runAsync('INSERT OR IGNORE INTO local_folder_index(version) VALUES(1)');
+      await transaction.runAsync('DELETE FROM local_scan_resume');
+      if (!current()) throw new Error('Local music source changed');
     }),
-  );
+  ));
+}
+
+async function writeFolderPaths(handle: SQLite.SQLiteDatabase, locations: readonly { path: string; albumId?: string }[], complete = false) {
+  const paths = new Map<string, string | undefined>();
+  for (const { path, albumId } of locations) {
+    paths.set(path, paths.get(path) ?? albumId);
+    for (let folder = path; folder;) {
+      folder = dirOf(folder);
+      if (paths.has(folder)) break;
+      paths.set(folder, undefined);
+    }
+  }
+  if (complete) {
+    const oldPaths = await handle.getAllAsync<{ path: string; album_id: string | null }>('SELECT path, album_id FROM local_folders');
+    const removed: string[] = [];
+    for (const row of oldPaths) {
+      if (!paths.has(row.path)) removed.push(row.path);
+      else if ((paths.get(row.path) ?? null) === row.album_id) paths.delete(row.path);
+    }
+    await removeMissing(handle, 'local_folders', 'path', removed);
+  }
+  const entries = Array.from(paths);
+  for (let i = 0; i < entries.length; i += PER_INSERT) {
+    const part = entries.slice(i, i + PER_INSERT);
+    await handle.runAsync(`INSERT INTO local_folders(path, parent, name, name_key, album_id)
+      VALUES ${part.map(() => '(?,?,?,?,?)').join(',')}
+      ON CONFLICT(path) DO UPDATE SET album_id = ${complete ? 'excluded.album_id' : 'COALESCE(local_folders.album_id, excluded.album_id)'}`,
+    part.flatMap(([path, albumId]) => {
+      const name = baseOf(path);
+      // Preserve numeric order like "Disc 2" before "Disc 10" across SQL pages.
+      const nameKey = (norm(name) ?? '').replace(/\d+/g, (digits) => {
+        const significant = digits.replace(/^0+(?=\d)/, '');
+        return `0${String(significant.length).padStart(6, '0')}${significant}`;
+      });
+      return [path, path ? dirOf(path) : null, name, nameKey, albumId ?? null];
+    }));
+  }
+}
+
+const folderMigrations = new WeakMap<SQLite.SQLiteDatabase, Promise<void>>();
+
+/** Upgrade pre-index catalogs using only a bounded page of paths at a time. */
+async function withFolderIndex(src: Source): Promise<SQLite.SQLiteDatabase> {
+  const handle = await db(src.dir, src.name);
+  let migration = folderMigrations.get(handle);
+  if (!migration) {
+    migration = writeCatalog(handle, async () => {
+      if (await handle.getFirstAsync('SELECT version FROM local_folder_index WHERE version = 1')) return;
+      await handle.withExclusiveTransactionAsync(async (transaction) => {
+        if (await transaction.getFirstAsync('SELECT version FROM local_folder_index WHERE version = 1')) return;
+        let last = 0;
+        for (;;) {
+          const batch = await transaction.getAllAsync<{ rowid: number; uri: string | null; albumId: string | null }>(
+            "SELECT rowid, json_extract(data, '$.localUri') AS uri, album_id AS albumId FROM songs WHERE rowid > ? ORDER BY rowid LIMIT 400",
+            [last],
+          );
+          if (!batch.length) break;
+          const locations = batch.flatMap((row) => row.uri
+            ? [{ rowid: row.rowid, path: dirOf(pathOfUri(row.uri)), albumId: row.albumId ?? undefined }] : []);
+          if (locations.length) {
+            await transaction.runAsync(`WITH paths(song_row, path) AS
+              (VALUES ${locations.map(() => '(?, ?)').join(',')})
+              UPDATE songs SET folder_path = paths.path FROM paths WHERE songs.rowid = paths.song_row`,
+            locations.flatMap(({ rowid, path }) => [rowid, path]));
+            await writeFolderPaths(transaction, locations);
+          }
+          last = batch[batch.length - 1].rowid;
+        }
+        await transaction.runAsync('INSERT INTO local_folder_index(version) VALUES(1)');
+      });
+    });
+    folderMigrations.set(handle, migration);
+    void migration.catch(() => folderMigrations.delete(handle));
+  }
+  await migration;
+  return handle;
+}
+
+export async function folderRoot(src: Source): Promise<string> {
+  const handle = await withFolderIndex(src);
+  let path = '';
+  for (;;) {
+    if (await handle.getFirstAsync('SELECT 1 FROM songs WHERE folder_path = ? LIMIT 1', [path])) return path;
+    const children = await handle.getAllAsync<{ path: string }>(
+      'SELECT path FROM local_folders WHERE parent = ? LIMIT 2', [path]);
+    if (children.length !== 1) return path;
+    path = children[0].path;
+  }
+}
+
+const FOLDER_SONG_ORDER = 'COALESCE(disc, 1), track IS NULL, track, title COLLATE NOCASE, id';
+
+export async function folderSongs(src: Source, path: string, limit = -1, offset = 0): Promise<Song[]> {
+  const handle = await withFolderIndex(src);
+  return parsed<Song>(await handle.getAllAsync<{ data: string }>(
+    `SELECT data FROM songs WHERE folder_path = ? ORDER BY ${FOLDER_SONG_ORDER} LIMIT ? OFFSET ?`,
+    [path, limit, offset],
+  ));
+}
+
+export async function folderDescendantSongs(src: Source, path: string, limit: number, offset: number): Promise<Song[]> {
+  const handle = await withFolderIndex(src);
+  return parsed<Song>(await handle.getAllAsync<{ data: string }>(
+    `WITH RECURSIVE descendants(path) AS (
+      SELECT ? UNION ALL SELECT folder.path FROM local_folders folder JOIN descendants ON folder.parent = descendants.path
+    ) SELECT songs.data FROM descendants JOIN songs ON songs.folder_path = descendants.path
+    ORDER BY songs.folder_path, ${FOLDER_SONG_ORDER} LIMIT ? OFFSET ?`, [path, limit, offset],
+  ));
+}
+
+export async function localFolderPage(src: Source, path: string, offset: number, limit: number) {
+  const handle = await withFolderIndex(src);
+  const childCount = (await handle.getFirstAsync<{ n: number }>(
+    'SELECT COUNT(*) AS n FROM local_folders WHERE parent = ?', [path]))?.n ?? 0;
+  const children = offset < childCount ? await handle.getAllAsync<{ id: string; name: string; coverArt: string | null }>(
+    `SELECT path AS id, name, album_id AS coverArt FROM local_folders
+      WHERE parent = ? ORDER BY name_key, path LIMIT ? OFFSET ?`,
+    [path, limit, offset],
+  ) : [];
+  const space = limit + 1 - children.length;
+  const extraChild = offset + children.length < childCount;
+  const songs = extraChild ? [] : await folderSongs(src, path, space, Math.max(0, offset - childCount));
+  return {
+    dirs: children.map((child) => ({ ...child, coverArt: child.coverArt ?? undefined })),
+    songs: songs.slice(0, limit - children.length),
+    nextOffset: extraChild || songs.length === space ? offset + limit : undefined,
+  };
 }
 
 // ── Asking the database instead of the catalog ──────────────────────────────
@@ -350,12 +624,20 @@ export async function hasSongs(src: Source): Promise<boolean> {
 
 /** Every song's id and the date its file carried, which is all it takes to
  *  tell whether the files on the phone are still the ones that were scanned. */
-export async function songStamps(src: Source): Promise<Map<string, number>> {
+export async function songStamps(src: Source, includeUri = false): Promise<Map<string, FileStamp>> {
   const handle = await db(src.dir, src.name);
-  const rows = await handle.getAllAsync<{ id: string; added_at: number | null }>(
-    'SELECT id, added_at FROM songs',
-  );
-  return new Map(rows.map((r) => [r.id, r.added_at ?? 0]));
+  const result = new Map<string, FileStamp>();
+  let last = 0;
+  for (;;) {
+    const batch = await handle.getAllAsync<{ id: string; rowid: number; added_at: number | null; file_bytes: number | null; uri?: string }>(
+      `SELECT rowid, id, added_at, file_bytes ${includeUri ? ", json_extract(data, '$.localUri') AS uri" : ''}
+        FROM songs WHERE rowid > ? ORDER BY rowid LIMIT 1000`, [last]);
+    for (const row of batch) result.set(row.id, {
+      addedAt: row.added_at ?? 0, localFileBytes: row.file_bytes ?? undefined, localUri: row.uri,
+    });
+    if (batch.length < 1000) return result;
+    last = batch[batch.length - 1].rowid;
+  }
 }
 
 /** Where every song's file is, without the songs themselves. */
@@ -367,6 +649,19 @@ export async function songUris(
     "SELECT id, album_id, json_extract(data, '$.localUri') AS uri FROM songs",
   );
   return rows.flatMap((r) => (r.uri ? [{ id: r.id, uri: r.uri, albumId: r.album_id ?? undefined }] : []));
+}
+
+/** Existing catalogs only need a second pass for ambiguous or incomplete tags. */
+export async function songsForTagUpgrade(src: Source): Promise<Set<string>> {
+  const handle = await db(src.dir, src.name);
+  const rows = await handle.getAllAsync<{ id: string }>(
+    `SELECT id FROM songs WHERE
+      (COALESCE(artist, '') = '' AND json_extract(data, '$.localUri') LIKE '%.mp3')
+      OR (disc IS NULL AND album_id IN (
+        SELECT album_id FROM songs WHERE track IS NOT NULL GROUP BY album_id, track HAVING COUNT(*) > 1
+      ))`,
+  );
+  return new Set(rows.map((row) => row.id));
 }
 
 /** How many songs a catalog holds. */
@@ -422,7 +717,7 @@ export async function albumSongs(src: Source, albumId: string): Promise<Song[]> 
   const rows = await timed('local album songs', () =>
     handle.getAllAsync<{ data: string }>(
       `SELECT data FROM songs WHERE album_id = ?
-        ORDER BY disc IS NULL, disc, track IS NULL, track, title COLLATE NOCASE`,
+        ORDER BY COALESCE(disc, 1), track IS NULL, track, title COLLATE NOCASE, id`,
       [albumId],
     ),
   );
@@ -458,11 +753,11 @@ export async function artistAlbums<A>(src: Source, artistKey: string): Promise<A
 }
 
 const SONG_ORDER = {
-  title: 'title COLLATE NOCASE ASC',
-  newest: 'added_at DESC',
+  title: 'title COLLATE NOCASE ASC, COALESCE(scan_order, rowid)',
+  newest: 'added_at DESC, COALESCE(scan_order, rowid)',
   random: 'RANDOM()',
   // What the scan wrote, which is the library's own order.
-  server: 'rowid',
+  server: 'COALESCE(scan_order, rowid)',
 } as const;
 
 export type SongOrder = keyof typeof SONG_ORDER;
@@ -488,7 +783,7 @@ export async function songsPage(
 export async function songsByArtist(src: Source, artist: string, limit: number): Promise<Song[]> {
   const handle = await db(src.dir, src.name);
   const rows = await handle.getAllAsync<{ data: string }>(
-    'SELECT data FROM songs WHERE artist = ? ORDER BY rowid LIMIT ?',
+    'SELECT data FROM songs WHERE artist = ? ORDER BY COALESCE(scan_order, rowid) LIMIT ?',
     [artist, limit],
   );
   return parsed<Song>(rows);
@@ -524,8 +819,25 @@ async function byIds<T>(src: Source, table: string, ids: string[]): Promise<Map<
 
 /** Rows by id, as a map: the caller has the order it wants them in (a
  *  playlist's, the history's, the favourites') and SQL has none. */
-export function songsByIds(src: Source, ids: string[]): Promise<Map<string, Song>> {
-  return byIds<Song>(src, 'songs', ids);
+export async function songsByIds(src: Source, ids: string[]): Promise<Map<string, Song>> {
+  const out = await byIds<Song>(src, 'songs', ids);
+  // An old playlist or favorite may reference the same document under a
+  // different tree. Keep its saved ID but never use a URI from a revoked tree.
+  const missing = ids.filter(id => !out.has(id) && id.startsWith('local:content://'));
+  if (!missing.length) return out;
+  const handle = await db(src.dir, src.name);
+  for (let i = 0; i < missing.length; i += PARAM_CHUNK) {
+    const part = missing.slice(i, i + PARAM_CHUNK);
+    const found = await handle.getAllAsync<{ document_key: string; data: string }>(
+      `SELECT document_key, data FROM songs WHERE document_key IN (${part.map(() => '?').join(',')})`,
+      part.map(localDocumentKey));
+    const matches = new Map(found.map(row => [row.document_key, row.data]));
+    for (const id of part) {
+      const data = matches.get(localDocumentKey(id));
+      if (data) out.set(id, { ...JSON.parse(data), id });
+    }
+  }
+  return out;
 }
 
 export function albumsByIds<A>(src: Source, ids: string[]): Promise<Map<string, A>> {
@@ -595,4 +907,27 @@ export async function albumIdsOfMatchingSongs(
     albumIds: rows.map((r) => r.album_id).filter((id): id is string => !!id),
     artistKeys: rows.map((r) => r.artist_key).filter((k): k is string => !!k),
   };
+}
+
+
+/** Persist the intent with the scan so a crash between catalog and personal
+ * writes is recoverable. The old ID must remain absent at replay time. */
+export async function pendingLocalRelinks(src: Source) {
+  const handle = await db(src.dir, src.name);
+  const rows = await handle.getAllAsync<{ old_id: string; target: string; data: string; stamp: string }>(
+    'SELECT r.*,s.data FROM local_relinks r JOIN songs s ON s.id=r.target WHERE NOT EXISTS (SELECT 1 FROM songs WHERE id=r.old_id)');
+  return rows.flatMap(row => {
+    const song: Song = JSON.parse(row.data);
+    return song.id === row.target && localRecordingStamp(song) === row.stamp ? [{ from: row.old_id, song, stamp: row.stamp }] : [];
+  });
+}
+
+export async function finishLocalRelinks(src: Source, moves: Awaited<ReturnType<typeof pendingLocalRelinks>>, current: () => boolean) {
+  const handle = await db(src.dir, src.name);
+  await writeCatalog(handle, () => handle.withExclusiveTransactionAsync(async tx => {
+    for (const move of moves) {
+      if (!current()) throw new Error('Local music source changed');
+      await tx.runAsync('DELETE FROM local_relinks WHERE old_id=? AND target=? AND stamp=?', [move.from, move.song.id, move.stamp]);
+    }
+  }));
 }

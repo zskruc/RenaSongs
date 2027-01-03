@@ -82,12 +82,12 @@ import {
 const NO_SONGS: Song[] = [];
 
 export default function ArtistSongsScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, favorites } = useLocalSearchParams<{ id: string; favorites?: string }>();
   const profile = useAuthStore(profileScopeId);
-  return <ArtistSongs key={JSON.stringify([profile, id])} id={id} profile={profile} />;
+  return <ArtistSongs key={JSON.stringify([profile, id])} id={id} profile={profile} initialFavorites={favorites === '1'} />;
 }
 
-function ArtistSongs({ id, profile }: { id: string; profile: string }) {
+function ArtistSongs({ id, profile, initialFavorites }: { id: string; profile: string; initialFavorites: boolean }) {
   const dockScroll = useLiquidDockScrollHandler();
   // Repaints on a change of appearance or accent: a stack keeps this screen
   // mounted while you are on another one, out of reach of anything else.
@@ -160,7 +160,7 @@ function ArtistSongs({ id, profile }: { id: string; profile: string }) {
   });
 
   const all = songs ?? NO_SONGS;
-  const [onlyFavorites, setOnlyFavorites] = useState(false);
+  const [onlyFavorites, setOnlyFavorites] = useState(initialFavorites);
   const starred = useStarred(onlyFavorites);
   const visibleSongs = useMemo(() => {
     if (!onlyFavorites) return all;

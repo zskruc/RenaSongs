@@ -88,7 +88,7 @@ export default function DownloadManager() {
   const lang = useSettings((state) => state.language);
   const owner = useAuthStore((state) => state.auth);
   const offline = useAuthStore((state) => state.offline);
-  const task = useDownloads(useShallow((state) => ({ queue: state.queue, queuePaused: state.queuePaused, backgroundError: state.backgroundError,
+  const task = useDownloads(useShallow((state) => ({ library: state.libraryTask, queue: state.queue, queuePaused: state.queuePaused, backgroundError: state.backgroundError,
     pauseAll: state.pauseAll, resumeAll: state.resumeAll, cancelAll: state.cancelAll })));
   const scrollHandler = useLiquidDockScrollHandler();
   const bottomPadding = useScreenBottomPadding();
@@ -115,9 +115,12 @@ export default function DownloadManager() {
       <DownloadRow item={item} />
     </SettingsListItem>, [lastIndex]);
   const remaining = summary.active + summary.waiting + summary.paused;
-  const canResume = !!owner && !offline && (remaining > 0 || summary.failed > 0)
-    && (task.queuePaused || summary.paused > 0 || summary.failed > 0 || summary.active === 0);
-  const canPause = remaining > 0 && !task.queuePaused && (summary.active > 0 || summary.waiting > 0);
+  const libraryActive = task.library?.status === 'active';
+  const canResume = !!owner && !offline && (!!task.library && (!libraryActive || task.queuePaused)
+    || (remaining > 0 || summary.failed > 0)
+      && (task.queuePaused || summary.paused > 0 || summary.failed > 0 || summary.active === 0));
+  const canPause = !task.queuePaused && (libraryActive || summary.active > 0 || summary.waiting > 0);
+  const pageDone = task.library ? task.queue.filter((item) => item.groups.includes('whole-library') && item.status === 'completed').length : 0;
   const percent = Math.floor(summary.fraction * 100);
   const count = (value: number) => value.toLocaleString(lang);
   const completedText = t('{done} of {total} songs downloaded', { done: count(summary.completed), total: count(summary.total) });
@@ -139,7 +142,14 @@ export default function DownloadManager() {
         {Platform.OS === 'android' ? <Text style={settingsStyles.sectionDescription}>
           {t('Downloads continue with the screen locked or while you use other apps. Track or pause them from the download notification.')}
         </Text> : null}
-        <SettingsGroup title={t('Overall progress')}>
+        {task.library && <SettingsGroup title={t('Download entire library')}>
+          <SettingRow label={t('{done} of {total} songs downloaded', {
+            done: count(Math.min(task.library.total, task.library.completed + pageDone)), total: count(task.library.total),
+          })} description={task.library.status === 'space' ? t('Not enough space. Free up storage and try again.')
+            : task.library.status === 'retry' ? t('Tap Start all to retry unfinished downloads.')
+            : task.library.status === 'paused' ? t('Paused') : t('Downloading…')} />
+        </SettingsGroup>}
+        <SettingsGroup title={task.library ? t('Current batch') : t('Overall progress')}>
           <View style={styles.summaryCard}>
             <View style={styles.rowHeading}>
               <Text style={styles.heading}>{completedText}</Text>
@@ -165,7 +175,7 @@ export default function DownloadManager() {
             onPress={canPause && !busy ? () => run(task.pauseAll) : undefined} />
           <SettingRow label={t('Cancel all')} icon="close-circle-outline" destructive
             description={t('Stops unfinished downloads. Downloaded songs are kept.')}
-            onPress={remaining > 0 && !busy ? () => run(task.cancelAll) : undefined} />
+            onPress={(remaining > 0 || !!task.library) && !busy ? () => run(task.cancelAll) : undefined} />
         </SettingsGroup>
         {busy ? <View style={styles.working}>
           <ActivityIndicator size="small" color={colors.accent} />

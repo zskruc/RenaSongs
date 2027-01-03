@@ -9,7 +9,7 @@ import { Stack } from 'expo-router';
 import { NavigationBar } from 'expo-navigation-bar';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
-import { useEffect, useLayoutEffect, useMemo, useState, type ComponentProps } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { ActivityIndicator, AppState, Platform, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Freeze } from 'react-freeze';
@@ -58,6 +58,7 @@ import { playerModalAnimation } from '@/lib/amllPlayerTransition';
 import { buildPrimuseAlbumPalette } from '@/lib/primuseAlbumPalette';
 import { profileScopeId, useAuthStore } from '@/store/auth';
 import { usePodcastStorageMaintenance } from '@/hooks/usePodcastStorageMaintenance';
+import { useCatalogMaintenance } from '@/hooks/useCatalogMaintenance';
 import { usePodcastAutoRefresh } from '@/hooks/usePodcastAutoRefresh';
 import { useLocalAutoRefresh } from '@/hooks/useLocalAutoRefresh';
 import { useAutoDownloads } from '@/store/autoDownloads';
@@ -78,6 +79,7 @@ import { usePlayHistory } from '@/store/playHistory';
 import { initializePlaybackAdaptations } from '@/store/playbackAdaptations';
 import { PlaybackMetadataAssists } from '@/components/PlaybackMetadataAssists';
 import { useRecentSearches } from '@/store/recentSearches';
+import { syncHeadsetMultiTap } from '@/store/castMedia';
 import { APP_FONT_FAMILY, useSettings } from '@/store/settings';
 import { useSongCache } from '@/store/songCache';
 import { useSortPrefs } from '@/store/sortPrefs';
@@ -201,6 +203,8 @@ export default function RootLayout() {
   // bar, sheets, toast) repaints from here; the screens inside subscribe on
   // their own, because a stack keeps them mounted and out of this render.
   const palette = useTheme();
+  const headsetMultiTap = useSettings((s) => s.hydrated && s.headsetMultiTap);
+  useEffect(() => { syncHeadsetMultiTap(headsetMultiTap); }, [headsetMultiTap]);
   const playerPresentation = useSettings((state) => state.playerPresentation);
   const primuseAlbum = useSettings((state) => state.albumStyle === 'primuse');
   const primusePlaylist = useSettings((state) => state.playlistStyle === 'primuse');
@@ -231,8 +235,10 @@ export default function RootLayout() {
       ? 'offline'
       : '';
   const currentProfile = profileScopeId();
-  const queueRestore = useMemo(() => ({ profile: currentProfile, ready: ready && downloadsHydrated }),
-    [currentProfile, ready, downloadsHydrated]);
+  const launchProfile = useRef<string | null | undefined>(hydrating ? undefined : null);
+  const launchForeground = useRef(AppState.currentState !== 'background');
+  const queueRestore = useMemo(() => ({ profile: currentProfile, ready: ready && !hydrating && settingsLoaded && downloadsHydrated }),
+    [currentProfile, ready, hydrating, settingsLoaded, downloadsHydrated]);
   const [queueReadyRequest, setQueueReadyRequest] = useState<typeof queueRestore>();
 
 /**
@@ -326,12 +332,9 @@ export default function RootLayout() {
       : new Promise<void>((resolve) => setTimeout(() => {
         resolve(ownsProfile() ? startMirror() : undefined);
       }, MIRROR_DELAY_MS));
-    // Clearing out a mirror grown before there was a rule for what belongs in
-    // it. After the downloads, never before: an album whose songs are on disk
-    // is worth keeping, and until they're hydrated it doesn't look like it.
-    void Promise.all([downloadsReady, mirrorReady]).then(() => {
-      if (ownsProfile()) useLibraryMirror.getState().prune(useDownloads.getState());
-    }).catch(() => {});
+    // Pruning waits for a verified download index and an idle foreground
+    // session, independently of whether startup was able to finish.
+    void Promise.all([downloadsReady, mirrorReady]).catch(() => {});
     // The server may be a different one, so where it answers is asked again.
     checkAutoUrlNow();
     // Libraries: hydrates the saved filter and refreshes the server list.
@@ -345,21 +348,33 @@ export default function RootLayout() {
     return () => { active = false; };
   }, [hydrating, currentProfile]);
 
-  // On entering a profile (server or local), resumes the saved queue
-  // (without playing): first the device copy, then the server copy if not.
+  // Only the profile present when the session hydrates owns the launch.
+  // Later logins, profile changes and remounts restore paused as usual.
   // Never before the downloads are in memory: a server profile is ready as
   // soon as the session is restored, which is earlier, and offline a queue
   // loaded against an empty map looks like nothing in it was downloaded.
   useEffect(() => {
+    if (!hydrating && launchProfile.current === undefined) launchProfile.current = ready ? queueRestore.profile : null;
+    // Leaving during session hydration or queue loading cancels autoplay,
+    // even if the app comes back before the read completes.
+    const watcher = launchProfile.current !== null && launchForeground.current ? AppState.addEventListener('change', (state) => {
+      if (state !== 'active') launchForeground.current = false;
+    }) : undefined;
+    if (!queueRestore.ready || profileScopeId() !== queueRestore.profile) return () => watcher?.remove();
     let active = true;
-    if (queueRestore.ready) void usePlayerStore.getState().restoreQueue().then(() => {
+    const launchVisible = launchProfile.current === queueRestore.profile
+      ? () => active && launchForeground.current && AppState.currentState === 'active'
+      : undefined;
+    launchProfile.current = null;
+    void usePlayerStore.getState().restoreQueue(launchVisible).then(() => {
       if (active && profileScopeId() === queueRestore.profile) setQueueReadyRequest(queueRestore);
-    }).catch(() => {});
-    return () => { active = false; };
-  }, [queueRestore]);
+    }).catch(() => {}).finally(() => watcher?.remove());
+    return () => { active = false; watcher?.remove(); };
+  }, [hydrating, ready, queueRestore]);
   const maintenanceReady = !hydrating && ready && downloadsHydrated && podcastDownloadsHydrated
     && queueReadyRequest === queueRestore;
   usePodcastStorageMaintenance(maintenanceReady);
+  useCatalogMaintenance(maintenanceReady);
   usePodcastAutoRefresh(maintenanceReady);
   useLocalAutoRefresh(maintenanceReady);
   const navidromeProfile = auth?.serverType === 'navidrome';
@@ -469,6 +484,7 @@ export default function RootLayout() {
                 <Stack.Screen name="favorites" />
                 <Stack.Screen name="favorites-add" />
                 <Stack.Screen name="history" />
+                <Stack.Screen name="home-top-artists" />
                 <Stack.Screen name="lyric-poster" />
                 <Stack.Screen name="share-card" options={FULL_MODAL} />
                 <Stack.Screen name="settings/index" />
@@ -479,6 +495,7 @@ export default function RootLayout() {
                 <Stack.Screen name="settings/preferences-file" />
                 <Stack.Screen name="settings/page-layouts" />
                 <Stack.Screen name="settings/home-layout" />
+                <Stack.Screen name="settings/home-editor" />
                 <Stack.Screen name="settings/interface" />
                 <Stack.Screen name="settings/lyrics" />
                 <Stack.Screen name="settings/search" />
@@ -499,6 +516,7 @@ export default function RootLayout() {
                 <Stack.Screen name="settings/player" />
                 <Stack.Screen name="settings/player-menu" />
                 <Stack.Screen name="settings/customize-player" />
+                <Stack.Screen name="settings/player-layout" />
                 <Stack.Screen name="settings/lyrics-tools" />
                 <Stack.Screen name="settings/lyric-sources" />
                 <Stack.Screen name="settings/long-audio" />
@@ -510,6 +528,7 @@ export default function RootLayout() {
                 <Stack.Screen name="settings/glass" />
                 <Stack.Screen name="settings/home-chips" />
                 <Stack.Screen name="settings/home-sections" />
+                <Stack.Screen name="settings/home-playlist-groups" />
                 <Stack.Screen name="settings/music-tools" />
                 <Stack.Screen name="settings/wifi-transfer" />
                 <Stack.Screen name="settings/home-widgets" />
@@ -534,6 +553,7 @@ export default function RootLayout() {
                 <Stack.Screen name="metadata/batch" />
                 <Stack.Screen name="metadata/bulk" />
                 <Stack.Screen name="metadata/bulk-task" />
+                <Stack.Screen name="metadata/rules" />
                 <Stack.Screen name="metadata/sources" />
                 <Stack.Screen name="metadata/artwork" />
                 <Stack.Screen name="metadata/insight" />
@@ -550,6 +570,35 @@ export default function RootLayout() {
                 <Stack.Screen name="settings/scrobbling" />
                 <Stack.Screen name="settings/theme" />
                 <Stack.Screen name="settings/about" />
+                <Stack.Screen name="artist/songs/[id]" />
+                <Stack.Screen name="audiobooks" />
+                <Stack.Screen name="browse/songs" />
+                <Stack.Screen name="podcast-episode/[id]" />
+                <Stack.Screen name="podcast-favorites" />
+                <Stack.Screen name="podcast/[id]" />
+                <Stack.Screen name="podcasts" />
+                <Stack.Screen name="settings/audiobooks" />
+                <Stack.Screen name="settings/car" />
+                <Stack.Screen name="settings/diagnostics" />
+                <Stack.Screen name="settings/explore-sections" />
+                <Stack.Screen name="settings/greeting" />
+                <Stack.Screen name="settings/home-buttons" />
+                <Stack.Screen name="settings/home-title" />
+                <Stack.Screen name="settings/library-chips" />
+                <Stack.Screen name="settings/navigation-bar" />
+                <Stack.Screen name="settings/network" />
+                <Stack.Screen name="settings/player-buttons" />
+                <Stack.Screen name="settings/quick-grid" />
+                <Stack.Screen name="settings/song-lists" />
+                <Stack.Screen name="settings/whats-new" />
+                <Stack.Screen name="sonic-mix" />
+                <Stack.Screen name="settings/comments" />
+                <Stack.Screen name="song-comments" options={{
+                  presentation: 'formSheet', animation: 'default',
+                  sheetAllowedDetents: [0.5, 1], sheetInitialDetentIndex: 0,
+                  sheetGrabberVisible: true, sheetCornerRadius: 28,
+                  sheetElevation: 0, contentStyle: { backgroundColor: 'transparent' },
+                }} />
               </Stack.Protected>
               <Stack.Protected guard={offline && !auth && !offlineSource}>
                 <Stack.Screen name="offline" />

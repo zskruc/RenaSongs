@@ -30,6 +30,7 @@ function harness() {
     '@/lib/sourceSongMetadata': { sourceSong: (value: unknown) => value }, '@/lib/metadata/jobs': jobs,
     '@/lib/metadata/apply': { applyMetadataCandidate: async (...args: any[]) => { inside = true; if (applyGate) await applyGate; assert.equal(args[6], false); assert.ok(args[4].current()); writes.push(args); } },
     '@/lib/metadata/providers': { searchMetadata: async () => { calls++; return { candidates: [candidate], issues: [] }; }, resolveMetadataCandidateForFields: async () => candidate },
+    '@/lib/metadata/catalog': { metadataMissingFields: async (_song: unknown, fields: string[]) => fields },
     '@/lib/metadata/artwork': { fetchMetadataArtwork: async () => {} }, '@/lib/metadata/repository': repository, '@/lib/metadata/models': models, '@/lib/metadata/config': config,
     '@/lib/metadata/artworkRegistry': registry, '@/lib/metadata/runLock':runLock };
   const exports: Record<string, any> = {};

@@ -7,6 +7,7 @@
  * it was a scroll away for anyone who had not come looking for this.
  */
 
+import { SongListPreview, SongDetailsPreview } from '@/components/AppearancePreviews';
 import { DockScrollView } from '@/components/DockScrollView';
 import { SelectList, SettingsGroup, SettingsPage, settingsStyles, SwitchList } from '@/components/SettingsUI';
 import { useT } from '@/i18n';
@@ -40,6 +41,7 @@ export default function SongListsSettings() {
   return (
     <SettingsPage title={t('Song lists')}>
       <DockScrollView contentContainerStyle={settingsStyles.content}>
+        <SongListPreview />
         <SelectList<ListDensity> label={t('List density')} value={listDensity} onChange={setListDensity}
           options={[{ value: 'standard', label: t('Default') }, { value: 'spacious', label: t('Spacious') }]} />
         <SettingsGroup title={t('Song information')}>
@@ -69,6 +71,7 @@ export default function SongListsSettings() {
         />
         </SettingsGroup>
         <SettingsGroup title={t('Album and artist details')}>
+        <SongDetailsPreview />
         <SwitchList
           options={[
             {

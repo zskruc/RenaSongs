@@ -75,7 +75,9 @@ import { useVoltaArtistArtwork } from '@/hooks/useVoltaArtistArtwork';
 import { useArtistFrequentCandidates } from '@/hooks/useArtistFrequentCandidates';
 import { useArtistSongPreview } from '@/hooks/useArtistSongPreview';
 import { useDownloadMessage } from '@/hooks/useDownloadMessage';
-import { useFavoriteIds } from '@/hooks/useFavoriteIds';
+import { FavoriteFilterToggle } from '@/components/FavoriteFilterToggle';
+import { favoriteArtistPreview } from '@/lib/artistSongPreview';
+import { useFavoriteIds, useStarred } from '@/hooks/useFavoriteIds';
 import { useLiquidDockScrollHandler } from '@/hooks/useLiquidDock';
 import { songsLabel, useT } from '@/i18n';
 import { splitArtistAlbums } from '@/lib/artistAlbums';
@@ -126,6 +128,7 @@ export default function ArtistScreen() {
   // Repaints on a change of appearance or accent: a stack keeps this screen
   // mounted while you are on another one, out of reach of anything else.
   useTheme();
+  const likeGlyph = useSettings((s) => s.likeSymbolStyle === 'default' ? undefined : s.likeSymbolStyle);
   const appleMusic = useSettings((s) => s.uiStyle === 'appleMusic');
   const focused = useIsFocused();
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -230,8 +233,8 @@ export default function ArtistScreen() {
       : interpolate(scrollY.get(), [0, headerH * 0.55], [1, 0], Extrapolation.CLAMP),
   }));
   const imageStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: interpolate(scrollY.get(), [-headerH, 0, headerH],
-      [headerH / 2, 0, -headerH / 3], Extrapolation.CLAMP) }],
+    transform: [{ translateY: interpolate(scrollY.get(), [0, headerH],
+      [0, -headerH / 3], Extrapolation.CLAMP) }],
   }));
 
   const { data, isLoading, refetch } = useQuery({
@@ -310,13 +313,21 @@ export default function ArtistScreen() {
     () => splitArtistAlbums(data?.albums ?? [], appearsOn ?? []),
     [data?.albums, appearsOn],
   );
-  const allSongsPreview = useArtistSongPreview(id, albums,
-    focused && canFetch && !!data && !isAppearsOnPending);
-  const allSongsPlayback = useRef<{ artistId: string; name: string; songs: Song[] } | null>(null);
+  const [favoritesArtist, setFavoritesArtist] = useState<string>();
+  const onlyFavorites = favoritesArtist === id;
+  const favorites = useStarred(onlyFavorites && focused && canFetch);
+  const preview = useArtistSongPreview(id, albums,
+    !onlyFavorites && focused && canFetch && !!data && !isAppearsOnPending);
+  const previewFavorites = useMemo(() => onlyFavorites
+    ? favoriteArtistPreview(favorites.data?.songs ?? [], albums) : [], [albums, onlyFavorites, favorites.data]);
+  const allSongsPreview = onlyFavorites ? {
+    songs: previewFavorites, isPending: favorites.isPending, isError: favorites.isError, refetch: favorites.refetch,
+  } : preview;
+  const allSongsPlayback = useRef<{ artistId: string; name: string; songs: Song[]; onlyFavorites: boolean } | null>(null);
   useLayoutEffect(() => {
-    allSongsPlayback.current = focused ? { artistId: id, name: name ?? '', songs: allSongsPreview.songs } : null;
+    allSongsPlayback.current = focused ? { artistId: id, name: name ?? '', songs: allSongsPreview.songs, onlyFavorites } : null;
     return () => { allSongsPlayback.current = null; };
-  }, [focused, id, name, allSongsPreview.songs]);
+  }, [focused, id, name, allSongsPreview.songs, onlyFavorites]);
 
   if (isLoading) {
     return (
@@ -546,13 +557,14 @@ export default function ArtistScreen() {
             </GlassPressable>
             <FavoriteButton id={data.artist.id} type="artist"
               starred={favArtistIds ? favArtistIds.has(data.artist.id) : !!data.artist.starred}
-              glyph="star" size={25} style={[voltaStyles.roundAction, { backgroundColor: artistPalette.controlFill }]} />
+              glyph={likeGlyph ?? 'star'} size={25} style={[voltaStyles.roundAction, { backgroundColor: artistPalette.controlFill }]} />
           </View>
         ) : (
         <View style={styles.actions}>
           <FavoriteButton
             id={data.artist.id}
             type="artist"
+            glyph={likeGlyph}
             starred={favArtistIds ? favArtistIds.has(data.artist.id) : !!data.artist.starred}
             size={30}
           />
@@ -701,12 +713,17 @@ export default function ArtistScreen() {
 
         {albums.length > 0 ? (
           <View style={styles.section}>
-            <Link href={`/artist/songs/${id}`} asChild>
-              <Pressable style={styles.sectionHeader} accessibilityRole="button" accessibilityLabel={t('All songs')}>
-                <Text style={[styles.sectionHeaderTitle, appleMusic && voltaStyles.sectionHeaderTitle, appleText]}>{t('All songs')}</Text>
-                <Icon name="chevron-forward" size={22} color={appleMusic ? artistPalette.textSecondary : colors.textSecondary} />
-              </Pressable>
-            </Link>
+            <View style={styles.sectionHeader}>
+              <Link href={{ pathname: '/artist/songs/[id]', params: { id, favorites: onlyFavorites ? '1' : '0' } }} asChild>
+                <Pressable style={{ flexDirection: 'row', alignItems: 'center', gap: 4, flex: 1 }} accessibilityRole="button">
+                  <Text style={[styles.sectionHeaderTitle, appleMusic && voltaStyles.sectionHeaderTitle, appleText, { flexShrink: 1 }]}>
+                    {onlyFavorites ? t('Favorite songs') : t('All songs')}
+                  </Text>
+                  <Icon name="chevron-forward" size={22} color={appleMusic ? artistPalette.textSecondary : colors.textSecondary} />
+                </Pressable>
+              </Link>
+              <FavoriteFilterToggle enabled={onlyFavorites} onToggle={() => setFavoritesArtist(onlyFavorites ? undefined : id)} />
+            </View>
             <View style={styles.popularRows}>
               <View style={[styles.popularPanel, {
                 backgroundColor: appleMusic ? 'rgba(255,255,255,0.09)' : colors.surface,
@@ -726,7 +743,7 @@ export default function ArtistScreen() {
                         const latest = allSongsPlayback.current;
                         if (latest?.artistId !== id) return;
                         const position = latest.songs.findIndex((candidate) => candidate.id === song.id);
-                        if (position >= 0) void playQueue(latest.songs, position, latest.name, `/artist/${id}`);
+                        if (position >= 0) void playQueue(latest.songs, position, latest.name, `/artist/${id}`, { restrictToSource: latest.onlyFavorites });
                       }} />
                   </View>
                 ))}
@@ -734,7 +751,7 @@ export default function ArtistScreen() {
                   <View style={styles.previewStatus}>
                     {isAppearsOnPending || allSongsPreview.isPending ? <ActivityIndicator color={appleMusic ? artistPalette.text : colors.textSecondary} /> : (
                       <Pressable onPress={() => void allSongsPreview.refetch()}>
-                        <Text style={[styles.previewStatusText, appleSecondary]}>{allSongsPreview.isError ? t("Couldn't load songs.") : t('No songs here yet')}</Text>
+                        <Text style={[styles.previewStatusText, appleSecondary]}>{allSongsPreview.isError ? t("Couldn't load songs.") : onlyFavorites ? t('No favorites yet') : t('No songs here yet')}</Text>
                       </Pressable>
                     )}
                   </View>
@@ -957,7 +974,7 @@ export default function ArtistScreen() {
                   openMetadataTarget({ kind: 'artist', id: data.artist.id, title: data.artist.name, songs: [] }); router.push('/metadata');
                 });
               }}>
-                <Icon name="search-outline" size={24} color={colors.text} /><Text style={styles.actionText}>{t('Metadata and local artwork')}</Text>
+                <Icon name="color-wand-outline" size={24} color={colors.text} /><Text style={styles.actionText}>{t('Metadata & scraping')}</Text>
               </MenuMorphItem>
               <MenuMorphItem style={styles.action} onPress={() => {
                 if (!metadataOwner() || metadataOpening.current || !metadataPage.current.focused || metadataPage.current.id !== id) return;

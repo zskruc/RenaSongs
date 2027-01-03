@@ -10,6 +10,7 @@ import android.content.Context
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -28,6 +29,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -92,7 +98,11 @@ private fun restingCatalogThumb(): Modifier = Modifier.drawBackdrop(
 
 /** Uses the existing consumer rather than allocating another screen capturer. */
 abstract class LiquidGlassInteractiveControl(context: Context, appContext: AppContext) : LiquidGlassView(context, appContext) {
-  override val pointerEvents: PointerEvents = PointerEvents.AUTO
+  // RN treats any positive child id as a React tag. Compose's generated id
+  // can coincide with a mounted link on the screen underneath this one.
+  // End RN/RNGH hit testing at our actual React tag. Android still dispatches
+  // every touch to Compose below, including drags and cancellations.
+  final override val pointerEvents: PointerEvents = PointerEvents.BOX_ONLY
   // Resting white thumbs have no sampled source. Clearing their display list
   // during somebody else's capture would only force a redundant restore.
   override val suppressDuringBackdropCapture: Boolean get() = glassEnabled && super.suppressDuringBackdropCapture
@@ -235,6 +245,7 @@ class LiquidGlassSliderView(context: Context, appContext: AppContext) : LiquidGl
       dark = dark,
       enabled = interactive,
       steps = range.accessibilitySteps,
+      step = range.step,
       onInteraction = { pressed ->
         samplingInteraction(pressed)
         if (pressed) {
@@ -359,6 +370,7 @@ private fun CatalogLiquidSlider(
   dark: Boolean,
   enabled: Boolean,
   steps: Int,
+  step: Float,
   onInteraction: (Boolean) -> Unit,
   onCancel: () -> Unit,
   modifier: Modifier = Modifier
@@ -368,20 +380,29 @@ private fun CatalogLiquidSlider(
   val accentColor = activeTrackTintColor ?: if (!dark) Color(0xFF0088FF) else Color(0xFF0091FF)
   val trackColor = if (!dark) Color(0xFF787878).copy(0.2f) else Color(0xFF787880).copy(0.36f)
   val trackBackdrop = rememberLayerBackdrop()
+  val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
+  fun adjust(target: Float): Boolean {
+    if (!enabled) return false
+    onInteraction(true)
+    onValueChange(normalizeValue(target.coerceIn(valueRange)))
+    onInteraction(false)
+    return true
+  }
   BoxWithConstraints(modifier.fillMaxWidth().semantics {
     progressBarRangeInfo = ProgressBarRangeInfo(value(), valueRange, steps)
     if (!enabled) disabled()
-    setProgress {
-      if (enabled) {
-        onInteraction(true)
-        onValueChange(normalizeValue(it.coerceIn(valueRange)))
-        onInteraction(false)
-        true
-      } else false
+    setProgress { adjust(it) }
+  }.onKeyEvent { event ->
+    if (!enabled || event.type != KeyEventType.KeyDown) return@onKeyEvent false
+    val direction = when (event.key) {
+      Key.DirectionRight -> if (isLtr) 1 else -1
+      Key.DirectionLeft -> if (isLtr) -1 else 1
+      else -> return@onKeyEvent false
     }
-  }, contentAlignment = Alignment.CenterStart) {
+    val delta = if (step > 0f) step else (valueRange.endInclusive - valueRange.start) / 20f
+    adjust(value() + direction * delta)
+  }.focusable(enabled), contentAlignment = Alignment.CenterStart) {
     val trackWidth = constraints.maxWidth.coerceAtLeast(1)
-    val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
     val scope = rememberCoroutineScope()
     val dragTarget = remember(valueRange, enabled) { CatalogSliderDragAccumulator(valueRange) }
     val drag = remember(scope, valueRange, enabled) {

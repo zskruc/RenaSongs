@@ -6,7 +6,7 @@
  * Requires the Kotlin compiler jars already cached by the Android build.
  */
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -111,6 +111,9 @@ writeFileSync(fixturePath, fixture);
 const gradleCache = join(process.env.GRADLE_USER_HOME ?? join(process.env.HOME, '.gradle'),
   'caches/modules-2/files-2.1');
 function cachedJar(group, artifact, version) {
+  // The extractor harness prepares these exact compiler jars on clean runners.
+  const shared = join(root, 'node_modules/.cache/native-harness/m2', artifact + '-' + version + '.jar');
+  if (existsSync(shared)) return shared;
   const base = join(gradleCache, group, artifact, version);
   for (const hash of readdirSync(base)) {
     const name = readdirSync(join(base, hash)).find((file) => file === `${artifact}-${version}.jar`);

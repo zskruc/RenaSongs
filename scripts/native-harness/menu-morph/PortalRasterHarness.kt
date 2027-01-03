@@ -14,6 +14,19 @@ fun main() {
   var maximum = 0L
   verify(!raster.update(RectF(0f, 0f, 100f, 100f), null, window, 0f), "Unreserved filters must not allocate from a moving first frame")
   verify(raster.reserve(1200f, 2400f, window.width(), window.height(), true), "First session reservation was lost")
+  verify(raster.width <= 512 && raster.height <= 1024 && raster.scale > .32f,
+    "QHD grouped portal must stay within the smaller filter allocation while retaining detail")
+  val landscape = GlassPortalRaster(density)
+  landscape.reserve(2400f, 1200f, 2964f, 1440f, true)
+  verify(landscape.height <= 512 && landscape.width <= 1024, "Landscape filter must use the same allocation")
+  val player = GlassPortalRaster(density)
+  verify(player.reserve(1170f, 2328f, 1440f, 2820f), "Player reservation missing")
+  verify(player.width in 510..512 && player.height in 1000..1024,
+    "Single-button player must avoid the large transient foreground allocation")
+  verify(!player.reserve(1170f, 2328f, 1440f, 2820f), "Player raster changed between samples")
+  val largeSquare = GlassPortalRaster(density)
+  largeSquare.reserve(1400f, 1400f, 1440f, 1440f)
+  verify(largeSquare.width >= 848 && largeSquare.height >= 848, "Distant allocation bucket softened square menu")
   val fixedWidth = raster.width
   val fixedHeight = raster.height
   val fixedScale = raster.scale.toRawBits()

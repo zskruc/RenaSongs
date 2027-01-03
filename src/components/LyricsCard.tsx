@@ -1,3 +1,11 @@
+import { useIsFocused } from 'expo-router';
+import { useLyricToolTarget } from '@/store/lyricToolTarget';
+import { useLyricArtworkTint } from '@/hooks/useLyricArtworkTint';
+import { useLyricTranslations } from '@/hooks/useLyricTranslations';
+import { InterludeDots, LyricOrigin, LyricTimeline } from './LyricIndicators';
+import { companionFontSize, lineAccent, lyricGap, type LyricAppearance } from '@/lib/lyricAppearance';
+import { simulateLyricWords } from '@/lib/lyricSimulation';
+import { isSpokenContent } from '@/lib/currentContentKind';
 import { TranslationAttribution } from './TranslationAttribution';
 /**
  * Spotify/Apple Music style lyrics for the player: card below the controls
@@ -20,12 +28,15 @@ import Animated, {
   useAnimatedReaction,
   useAnimatedRef,
   useAnimatedStyle,
+  useDerivedValue,
+  useReducedMotion,
   useScrollViewOffset,
   useSharedValue,
   type SharedValue,
+  withSequence,
   withTiming,
 } from 'react-native-reanimated';
-import { scheduleOnRN } from 'react-native-worklets';
+import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 
 import { COVER, songCoverUrl } from '@/api/data';
 import { useCoverRadius } from '@/components/Cover';
@@ -36,7 +47,7 @@ import { useLyricDisplayMode } from '@/hooks/useLyricDisplay';
 import { lyricCompanions, type LyricDisplayMode } from '@/lib/lyricDocuments';
 import { type LyricLine, type LyricWord } from '@/api/subsonic';
 import { useDominantColor } from '@/hooks/useDominantColor';
-import { useLyrics } from '@/hooks/useLyrics';
+import { usePlaybackLyrics } from '@/hooks/usePlaybackLyrics';
 import { useT } from '@/i18n';
 import { lyricBlurRadius } from '@/lib/lyricMotion';
 import { retainedLyricFocus } from '@/lib/lyricLifecycle';
@@ -53,13 +64,14 @@ import {
   type LyricsWeight,
   useSettings,
 } from '@/store/settings';
-import { colors, fontSize, radius, spacing, themed, useTheme } from '@/theme';
+import { colors, fontSize, radius, spacing, themed, useTheme, useThemeMode } from '@/theme';
 import { motion } from '@/theme/motion';
 
 export function LyricsCard() {
   const t = useT();
+  const focused = useIsFocused();
   const song = usePlayerStore(currentSong);
-  const { data } = useLyrics(song ?? undefined);
+  const { data, origin } = usePlaybackLyrics(song ?? undefined, focused);
   // Same setting as the full screen; without color, neutral gray (surface)
   // so the card still stands out from the player background.
   // Its own setting (no blurred-cover option): `bg` doubles as the solid
@@ -80,14 +92,14 @@ export function LyricsCard() {
       <Text style={styles.title}>{t('Lyrics')}</Text>
       <View style={styles.body}>
         {data.synced ? (
-          <SyncedLyricsView translationProvider={data.translationProvider} lines={data.lines} nested fadeColor={bg} />
+          <SyncedLyricsView active={focused} origin={origin} translationProvider={data.translationProvider} lines={data.lines} nested fadeColor={bg} />
         ) : (
           <ScrollView
             nestedScrollEnabled
             showsVerticalScrollIndicator={false}
             contentContainerStyle={[styles.content, centered && styles.contentCentered]}
           >
-            <PlainLyrics style={lineStyle} lyrics={data} />
+            <PlainLyrics active={focused} style={lineStyle} lyrics={data} />
           </ScrollView>
         )}
       </View>
@@ -114,8 +126,9 @@ export function LyricsCard() {
 export function CoverLyrics({ size, onClose }: { size: number; onClose: () => void }) {
   const t = useT();
   const corner = useCoverRadius(size);
+  const focused = useIsFocused();
   const song = usePlayerStore(currentSong);
-  const { data, isLoading } = useLyrics(song ?? undefined);
+  const { data, isLoading, origin } = usePlaybackLyrics(song ?? undefined, focused);
   const lineStyle = useLyricsLineStyle();
   const centered = useSettings((s) => s.lyricsAlign) === 'center';
 
@@ -129,14 +142,14 @@ export function CoverLyrics({ size, onClose }: { size: number; onClose: () => vo
             <ActivityIndicator color={colors.text} />
           </View>
         ) : data?.synced ? (
-          <SyncedLyricsView translationProvider={data.translationProvider} lines={data.lines} nested />
+          <SyncedLyricsView active={focused} origin={origin} translationProvider={data.translationProvider} lines={data.lines} nested />
         ) : data ? (
           <ScrollView
             nestedScrollEnabled
             showsVerticalScrollIndicator={false}
             contentContainerStyle={[styles.content, centered && styles.contentCentered]}
           >
-            <PlainLyrics style={lineStyle} lyrics={data} />
+            <PlainLyrics active={focused} style={lineStyle} lyrics={data} />
           </ScrollView>
         ) : (
           <View style={styles.coverStatus}>
@@ -165,7 +178,9 @@ export function CoverLyrics({ size, onClose }: { size: number; onClose: () => vo
  * seeks to that point in the song.
  */
 export function SyncedLyricsView({
-  lines,
+  lines: originalLines,
+  origin,
+  mismatch,
   translationProvider,
   large,
   nested,
@@ -177,6 +192,8 @@ export function SyncedLyricsView({
   shareSong,
 }: {
   lines: LyricLine[];
+  origin?: string;
+  mismatch?: boolean;
   translationProvider?: 'google-mlkit';
   /** Large typography (full screen). */
   large?: boolean;
@@ -184,7 +201,7 @@ export function SyncedLyricsView({
   nested?: boolean;
   /** Color to which the top/bottom edges fade (the background). */
   fadeColor?: string;
-  /** White, left-aligned lyrics for the player's animated dark backdrop. */
+  /** High-contrast lyric style for the player's animated dark backdrop. */
   appearance?: 'default' | 'amll';
   /** Active-line top as a fraction of this viewport, independent of layout orientation. */
   focusAnchor?: number;
@@ -199,15 +216,33 @@ export function SyncedLyricsView({
   const toast = useToast((state) => state.show);
   const displayMode = useLyricDisplayMode();
   const amll = appearance === 'amll';
+  const prefs = useSettings(s => s.lyricAppearance);
+  const theme = useTheme(), mode = useThemeMode();
+  const artwork = useLyricArtworkTint(prefs.colorMode === 'artwork', amll || mode === 'dark');
+  const ink = amll ? '#FFFFFF' : theme.text;
+  const accent = lineAccent(prefs, artwork, ink);
+  const reduce = useReducedMotion();
+  const transition = reduce ? 'standard' : prefs.motion;
+  const song = usePlayerStore(currentSong);
+  const spoken = isSpokenContent(song);
+  const translated = useLyricTranslations(originalLines, active && !spoken);
+  const duration = song?.duration ?? 0;
+  const lines = useMemo(() => {
+    if (spoken && !prefs.spokenWords) return originalLines.map(line => ({ ...line, words: undefined, romanizationWords: undefined }));
+    return prefs.simulate && !spoken ? simulateLyricWords(translated, duration) : translated;
+  }, [originalLines, translated, duration, spoken, prefs.simulate, prefs.spokenWords]);
   // The line, not the position: the position moves twice a second and the
   // line every few, and only a new line has anything to redraw.
-  const wordTimed = lines.some((line) => line.words && line.words.length > 0);
+  const showReading = displayMode === 'both' || displayMode === 'romanization';
+  const wordTimed = useMemo(() => lines.some((line) => line.words?.length || (showReading && line.romanizationWords?.length)),
+    [lines, showReading]);
   const currentRef = useRef(-1);
   const activeRef = useRef(active);
   const current = usePlayerStore((s) => {
     // Retain the upstream line-only subscription and the PR's word pre-roll.
     return retainedLyricFocus(lines, s.positionSec, wordTimed, active, currentRef.current);
   });
+  const gap = !spoken && prefs.interlude ? lyricGap(lines, current, prefs.alwaysInterlude) : null;
   const seekTo = usePlayerStore((s) => s.seekTo);
   const scrollRef = useAnimatedRef<Animated.ScrollView>();
   // Real scroll position (regardless of who moved it: user or auto-scroll).
@@ -217,6 +252,7 @@ export function SyncedLyricsView({
   // motion" it snaps abruptly) and while running, the ScrollView swallows taps
   // on the lines.
   const targetY = useSharedValue(0);
+  const rowFocus = useSharedValue<LyricRowFocus>({ index: current, selecting: false, active });
   const offsets = useRef<{ y: number; h: number }[]>([]);
   // Per-row flags change only at viewport boundaries; no scroll-driven JS renders.
   const blurVisibility = useMemo(() => Array.from({ length: lines.length }, () => makeMutable(false)), [lines.length]);
@@ -254,6 +290,15 @@ export function SyncedLyricsView({
   const resumeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [viewH, setViewH] = useState(0);
   const [browsing, setBrowsing] = useState(false);
+  const resumeFollow = useCallback(() => {
+    if (!activeRef.current || !userScroll.current) return;
+    if (resumeTimer.current) clearTimeout(resumeTimer.current);
+    resumeTimer.current = setTimeout(() => {
+      if (!activeRef.current) return;
+      userScroll.current = false;
+      setBrowsing(false);
+    }, 3000);
+  }, []);
   const shareId = shareSong?.id;
   const profile = useAuthStore((state) => shareId === undefined ? null : state.auth);
   const offline = useAuthStore((state) => shareId === undefined ? false : state.offline);
@@ -316,9 +361,11 @@ export function SyncedLyricsView({
   const anchor = focusAnchor !== undefined && Number.isFinite(focusAnchor)
     ? Math.max(0, Math.min(1, focusAnchor)) : amll ? 0.1 : large ? 0.42 : 0.3;
   const size = useSettings((s) => s.lyricsSize);
+  const lineSpacing = useSettings((s) => s.lyricsSpacing);
   const weight = useSettings((s) => s.lyricsWeight);
   const alignment = useSettings((s) => s.lyricsAlign);
-  const centered = !amll && alignment === 'center';
+  const centered = alignment === 'center';
+  const right = alignment === 'right';
   const blurInactiveLyrics = useSettings((s) => s.blurInactiveLyrics);
   const blurEnabled = Platform.OS === 'android' && blurInactiveLyrics && !browsing && !picking;
 
@@ -402,10 +449,10 @@ export function SyncedLyricsView({
       pickLine(index, false);
       return;
     }
-    if (selectionKey && !ownsSelection()) return;
+    if (!prefs.tapToSeek || (selectionKey && !ownsSelection())) return;
     const start = lines[index]?.start;
     if (start !== undefined) onLineTap(start / 1000);
-  }, [lineAt, lines, onLineTap, ownsSelection, pickLine, selectionKey]);
+  }, [lineAt, lines, onLineTap, ownsSelection, pickLine, selectionKey, prefs.tapToSeek]);
   const handleHold = useCallback((yInView: number) => {
     pickLine(lineAt(yInView), true);
   }, [lineAt, pickLine]);
@@ -418,7 +465,7 @@ export function SyncedLyricsView({
   }, [lines, ownsSelection, picked, shareSong, t, toast]);
 
   const tap = Gesture.Tap()
-    .enabled(active)
+    .enabled(active && (prefs.tapToSeek || picking))
     .maxDuration(300)
     // eslint-disable-next-line react-hooks/refs -- RNGH invokes this after a native gesture; the callback reads the committed activity gate then.
     .onEnd((e, success) => {
@@ -433,37 +480,38 @@ export function SyncedLyricsView({
 
   useLayoutEffect(() => {
     if (!active) {
-      cancelAnimation(targetY);
       if (resumeTimer.current) clearTimeout(resumeTimer.current);
       resumeTimer.current = null;
       userScroll.current = false;
-      return;
     }
-    if (current < 0 || viewH === 0 || userScroll.current || picking) return;
-    const m = offsets.current[current];
-    if (m === undefined) return;
-    const dest = Math.max(0, m.y - viewH * anchor);
-    cancelAnimation(targetY);
-    placedFor.current = current;
-    // We start from the real position (the user may have scrolled) and animate
-    // ourselves: same path on any device, regardless of whether the system
-    // ignores animations. Opening part way through a song is the same journey
-    // as any other, taken as soon as there is somewhere to go rather than at
-    // the next line.
-    targetY.set(liveY.get());
-    targetY.set(withTiming(dest, {
-      duration: motion.duration.scroll,
-      easing: motion.easing.move,
-      reduceMotion: motion.reduceMotion.essential,
-    }));
-    return () => cancelAnimation(targetY);
-  }, [current, viewH, anchor, targetY, liveY, placed, active, picking]);
+    const measurement = active && !picking && !browsing && viewH > 0 && !userScroll.current ? offsets.current[current] : undefined;
+    const destination = measurement === undefined ? undefined : Math.max(0, measurement.y - viewH * anchor);
+    if (destination !== undefined) placedFor.current = current;
+    scheduleOnUI(() => {
+      'worklet';
+      // Row focus and auto-scroll start from the same UI transaction. If a
+      // measurement arrives later, scroll then without replaying the focus.
+      const previous = rowFocus.get();
+      if (previous.index !== current || previous.selecting !== picking || previous.active !== active) {
+        rowFocus.set({ index: current, selecting: picking, active });
+      }
+      cancelAnimation(targetY);
+      if (destination === undefined) return;
+      targetY.set(liveY.get());
+      targetY.set(withTiming(destination, {
+        duration: motion.duration.scroll,
+        easing: motion.easing.move,
+        reduceMotion: motion.reduceMotion.essential,
+      }));
+    });
+  }, [current, viewH, anchor, targetY, liveY, rowFocus, placed, active, picking, browsing]);
 
   useEffect(
     () => () => {
+      cancelAnimation(targetY);
       if (resumeTimer.current) clearTimeout(resumeTimer.current);
     },
-    [],
+    [targetY],
   );
 
   const fadeH = amll ? Math.min(64, viewH > 0 ? viewH * 0.18 : 64) : large ? 56 : 36;
@@ -485,18 +533,13 @@ export function SyncedLyricsView({
           cancelAnimation(targetY);
           if (resumeTimer.current) clearTimeout(resumeTimer.current);
         }}
-        onScrollEndDrag={() => {
-          if (!activeRef.current || picking) return;
-          resumeTimer.current = setTimeout(() => {
-            if (!activeRef.current) return;
-            userScroll.current = false;
-            setBrowsing(false);
-          }, 3000);
-        }}
+        onScrollEndDrag={resumeFollow}
+        onMomentumScrollEnd={resumeFollow}
         contentContainerStyle={[
           styles.content,
           amll && styles.amllContent,
           centered && styles.contentCentered,
+          right && styles.contentRight,
           // Padding so the first/last line can rest at the anchor (center)
           // instead of being stuck at the top/bottom. Full screen only.
           (large || amll) && viewH > 0 ? { paddingTop: viewH * anchor, paddingBottom: viewH * (1 - anchor) } : null,
@@ -512,8 +555,10 @@ export function SyncedLyricsView({
             romanization={line.romanization}
             displayMode={displayMode}
             words={line.words}
-            warmWords={active && !picking && !!line.words?.length && i === current + 1}
+            romanizationWords={showReading ? line.romanizationWords : undefined}
+            warmWords={active && !picking && i === current + 1 && !!(line.words?.length || (showReading && line.romanizationWords?.length))}
             highlighted={!picking && i === current}
+            rowFocus={rowFocus}
             selecting={picking}
             selected={picked?.has(i) === true}
             selectLineLabel={selectionKey && line.value.trim() ? selectLineLabel : undefined}
@@ -524,8 +569,13 @@ export function SyncedLyricsView({
             blurVisible={blurVisibility[i]}
             large={large}
             size={size}
+            lineSpacing={lineSpacing}
             weight={weight}
             centered={centered}
+            right={right}
+            prefs={prefs}
+            transition={transition}
+            accent={accent}
             appearance={appearance}
             onMeasure={onMeasure}
           />
@@ -536,7 +586,16 @@ export function SyncedLyricsView({
 
   return (
     <View style={styles.wrap}>
-      <TranslationAttribution provider={translationProvider} />
+      {mismatch && large && !picking && <Pressable accessibilityRole="button" disabled={!active} onPress={() => {
+        if (!song || currentSong(usePlayerStore.getState())?.id !== song.id) return;
+        useLyricToolTarget.getState().open(song);
+        pushOnce('/settings/lyric-sources');
+      }} style={styles.warning}>
+        <Icon name="time-outline" size={17} color={ink} />
+        <Text style={{color: ink, flexShrink:1}}>{t('Lyrics may belong to another version')}</Text>
+        <Icon name="chevron-forward" size={15} color={ink} />
+      </Pressable>}
+      <TranslationAttribution provider={translated !== originalLines ? 'google-mlkit' : translationProvider} />
       {amll && Platform.OS !== 'web' ? (
         <MaskedView
           style={styles.wrap}
@@ -566,6 +625,12 @@ export function SyncedLyricsView({
           />
         </>
       ) : null}
+      {active && browsing && !picking && prefs.timeline &&
+        <LyricTimeline rows={measuredRows} offset={liveY} height={viewH} lines={lines} seek={onLineTap} />}
+      {!picking && !browsing && large && (prefs.sourceBadge || gap) && <View pointerEvents="none" style={styles.legend}>
+        {prefs.sourceBadge && <LyricOrigin origin={origin} ink={ink} />}
+        {active && gap && <InterludeDots gap={gap} ink={accent} />}
+      </View>}
       {picking && (
         <View style={styles.selectionBar}>
           <Pressable hitSlop={8} accessibilityRole="button" accessibilityLabel={t('Cancel')}
@@ -586,6 +651,17 @@ export function SyncedLyricsView({
   );
 }
 
+interface LyricRowFocus {
+  index: number;
+  selecting: boolean;
+  active: boolean;
+}
+
+function inactiveLyricOpacity(amll: boolean, past: boolean, selecting: boolean): number {
+  'worklet';
+  return selecting ? 0.76 : amll ? past ? 0.32 : 0.42 : past ? 0.36 : 0.46;
+}
+
 /** A lyric line with animated focus. */
 const LyricRow = memo(({
   index,
@@ -594,8 +670,10 @@ const LyricRow = memo(({
   romanization,
   displayMode,
   words,
+  romanizationWords,
   warmWords,
   highlighted,
+  rowFocus,
   selecting,
   selected,
   selectLineLabel,
@@ -606,8 +684,10 @@ const LyricRow = memo(({
   blurVisible,
   large,
   size,
+  lineSpacing,
   weight,
   centered,
+  right, prefs, transition, accent,
   appearance = 'default',
   onMeasure,
 }: {
@@ -617,8 +697,10 @@ const LyricRow = memo(({
   romanization?: string;
   displayMode: LyricDisplayMode;
   words?: LyricWord[];
+  romanizationWords?: LyricWord[];
   warmWords: boolean;
   highlighted: boolean;
+  rowFocus: SharedValue<LyricRowFocus>;
   selecting: boolean;
   selected: boolean;
   selectLineLabel?: string;
@@ -632,8 +714,13 @@ const LyricRow = memo(({
   blurVisible: SharedValue<boolean>;
   large?: boolean;
   size: LyricsSize;
+  lineSpacing: number;
   weight: LyricsWeight;
   centered: boolean;
+  right: boolean;
+  prefs: LyricAppearance;
+  transition: LyricAppearance['motion'];
+  accent: string;
   appearance?: 'default' | 'amll';
   onMeasure: (index: number, y: number, h: number) => void;
 }) => {
@@ -643,31 +730,53 @@ const LyricRow = memo(({
   // Primuse's line takeover coordinates scale and opacity with auto-scroll.
   // Blur takes a gentler path because Android's filter is visually stronger
   // and a fast change reads as the completed line suddenly losing focus.
+  const drift = useSharedValue(0);
   const focus = useSharedValue(highlighted ? 1 : 0);
-  const inactiveOpacity = selecting ? 0.76 : amll ? past ? 0.32 : 0.42 : past ? 0.36 : 0.46;
-  const dim = useSharedValue(highlighted ? 1 : inactiveOpacity);
+  const dim = useSharedValue(highlighted ? 1 : inactiveLyricOpacity(amll, past, selecting));
   const blur = useSharedValue(blurRadius);
   const targetBlur = useSharedValue(blurRadius);
-  useLayoutEffect(() => {
+  useAnimatedReaction(
+    () => {
+      const state = rowFocus.get();
+      const selected = !state.selecting && index === state.index;
+      return {
+        active: state.active,
+        distance: transition === 'cascade' ? index - state.index : 0,
+        focus: selected ? 1 : 0,
+        opacity: selected ? 1 : inactiveLyricOpacity(amll, index < state.index, state.selecting),
+      };
+    },
+    (next, previous) => {
+      if (!next.active) {
+        cancelAnimation(focus);
+        cancelAnimation(drift);
+        cancelAnimation(dim);
+        return;
+      }
+      const timing = {
+        duration: motion.duration.scroll,
+        easing: motion.easing.move,
+        reduceMotion: motion.reduceMotion.essential,
+      };
+      // Offset the nearest lines slightly behind the common scroll, on the UI
+      // thread. Do not animate all rows of a transcript or cascade on a seek.
+      if (previous?.active && next.distance !== previous.distance &&
+          Math.abs(next.distance - previous.distance) === 1 && Math.abs(next.distance) <= 5 && blurVisible.get()) {
+        const lag = Math.sign(previous.distance - next.distance) * Math.min(22, 5 + 4 * Math.abs(next.distance));
+        drift.set(withSequence(
+          withTiming(lag, { ...timing, duration: timing.duration * 0.32 }),
+          withTiming(0, { ...timing, duration: timing.duration * 0.68 + 35 * Math.abs(next.distance) }),
+        ));
+      } else if (!previous?.active || next.distance !== previous.distance) drift.set(0);
+      if (next.focus !== previous?.focus || !previous?.active) focus.set(withTiming(next.focus, timing));
+      if (next.opacity !== previous?.opacity || !previous?.active) dim.set(withTiming(next.opacity, timing));
+    },
+  );
+  useLayoutEffect(() => () => {
     cancelAnimation(focus);
-    if (!active) return;
-    focus.value = withTiming(highlighted ? 1 : 0, {
-      duration: motion.duration.scroll,
-      easing: motion.easing.move,
-      reduceMotion: motion.reduceMotion.essential,
-    });
-    return () => cancelAnimation(focus);
-  }, [active, highlighted, focus]);
-  useLayoutEffect(() => {
     cancelAnimation(dim);
-    if (!active) return;
-    dim.value = withTiming(highlighted ? 1 : inactiveOpacity, {
-      duration: motion.duration.scroll,
-      easing: motion.easing.move,
-      reduceMotion: motion.reduceMotion.essential,
-    });
-    return () => cancelAnimation(dim);
-  }, [active, highlighted, inactiveOpacity, dim]);
+    cancelAnimation(drift);
+  }, [focus, dim, drift]);
   useLayoutEffect(() => { targetBlur.set(blurRadius); }, [targetBlur, blurRadius]);
   useLayoutEffect(() => () => cancelAnimation(blur), [blur]);
   useAnimatedReaction(
@@ -690,17 +799,27 @@ const LyricRow = memo(({
   );
   // The growth (8%) is compensated by the right margin of `content` so the
   // active line, scaling from the left, doesn't overflow the edge.
-  const anim = useAnimatedStyle(() => {
+  const anim = useAnimatedStyle(() => ({
+    opacity: dim.value,
+    transform: [
+      { translateY: transition === 'cascade' ? drift.value : 0 },
+      { scale: 1 + focus.value * (amll ? 0.04 : 0.08) + (transition === 'pulse' ? 0.055 * Math.sin(focus.value * Math.PI) : 0) },
+    ],
+  }));
+  // Avoid rebuilding native blur effects at every display tick. Only a
+  // perceptible change invalidates the filter, leaving scale/opacity free to
+  // follow the display clock. Preserve the authored radius at both endpoints.
+  const blurStep = useDerivedValue(() => {
+    if (!blurVisible.value) return 0;
     const radius = blur.value;
-    return {
-      opacity: dim.value,
-      transform: [{ scale: 1 + focus.value * (amll ? 0.04 : 0.08) }],
-      // All presentations keep the same visible-row transition, including its
-      // fade to clear. Release only rows outside the actual viewport budget.
-      filter: blurVisible.value && radius > 0.01 ? [{ blur: radius }] : [],
-    };
+    return radius === targetBlur.value ? radius : Math.round(radius * 16) / 16;
   });
-  const lineStyle = amll ? amllLyricsLineStyle(size, weight) : lyricsLineStyle(large, size, weight, centered);
+  const depth = useAnimatedStyle(() => ({
+    filter: blurStep.value > 0.01 ? [{ blur: blurStep.value }] : [],
+  }));
+  const lineStyle = amll
+    ? amllLyricsLineStyle(size, weight, lineSpacing)
+    : lyricsLineStyle(large, size, weight, centered, lineSpacing);
   const flattened = StyleSheet.flatten<TextStyle>(lineStyle);
   const wordTextStyle = useMemo<TextStyle>(() => ({
     fontFamily: flattened.fontFamily,
@@ -714,8 +833,17 @@ const LyricRow = memo(({
   const paddingVertical = typeof flattened.paddingVertical === 'number'
     ? flattened.paddingVertical
     : 0;
-  const companions = lyricCompanions({ value: text, translation, romanization }, displayMode);
-  const companionSize = Math.max(13, Math.round((flattened.fontSize ?? 24) * 0.57));
+  const reading = prefs.readingOnly && (displayMode === 'both' || displayMode === 'romanization') && !!romanization?.trim();
+  const primary = reading ? romanization!.trim() : text;
+  const primaryWords = reading ? romanizationWords : words;
+  const companions = lyricCompanions({ value: primary, translation, romanization }, displayMode);
+  const ink = amll ? '#FFFFFF' : colors.text;
+  const primaryColor = highlighted ? accent : ink;
+  const gradientEnd = highlighted && prefs.colorMode === 'gradient' ? prefs.gradientEnd : undefined;
+  const textAlign = right ? 'right' : centered ? 'center' : 'left';
+  const companionSize = companionFontSize(flattened.fontSize ?? 24, size, prefs.translationScale);
+  const companionStyle = useMemo<TextStyle>(() => ({ fontSize: companionSize, lineHeight: Math.round(companionSize * 1.45),
+    fontWeight: '400', textAlign }), [textAlign, companionSize]);
 
   return (
     <View
@@ -729,25 +857,42 @@ const LyricRow = memo(({
       accessibilityState={selecting ? { selected } : undefined}
       onLayout={(e) => onMeasure(index, e.nativeEvent.layout.y, e.nativeEvent.layout.height)}
     >
-      <Animated.View style={[centered ? styles.centerOrigin : styles.leftOrigin, anim]}>
-        {words && words.length > 0 ? (
+      <Animated.View style={[centered ? styles.centerOrigin : right ? styles.rightOrigin : styles.leftOrigin, anim, depth]}>
+        {primaryWords && primaryWords.length > 0 ? (
           <KaraokeWords
-            words={words}
+            words={primaryWords}
+            right={right}
+            gradientEnd={gradientEnd}
             highlighted={highlighted}
             warm={warmWords}
             active={active}
             centered={centered}
             textStyle={wordTextStyle}
-            activeColor={amll ? '#FFFFFF' : colors.text}
+            activeColor={primaryColor}
             inactiveColor={selecting ? (amll ? '#FFFFFF' : colors.text) : amll ? '#FFFFFF66' : `${colors.text}6B`}
             paddingVertical={paddingVertical}
           />
         ) : (
-          <Text style={lineStyle}><LyricFontText text={text} /></Text>
+          gradientEnd ? <MaskedView accessible accessibilityLabel={primary} maskElement={
+            <Text style={[lineStyle, {textAlign, color:'#000000'}]}><LyricFontText text={primary} /></Text>}>
+            <LinearGradient colors={[primaryColor, gradientEnd]} start={{x:0,y:0.5}} end={{x:1,y:0.5}}>
+              <Text accessible={false} style={[lineStyle, {textAlign, opacity:0}]}><LyricFontText text={primary} /></Text>
+            </LinearGradient>
+          </MaskedView> : <Text style={[lineStyle, {textAlign, color:primaryColor}]}><LyricFontText text={primary} /></Text>
         )}
-        {companions.map((value, at) => <Text key={at} style={{ color: amll ? '#FFFFFFD9' : colors.textSecondary,
-          fontSize: companionSize, lineHeight: Math.round(companionSize * 1.45), fontWeight: '400',
-          textAlign: centered ? 'center' : 'left', paddingBottom: at === companions.length - 1 ? paddingVertical : 2 }}><LyricFontText text={value} /></Text>)}
+        {companions.map((value, at) => {
+          const paddingBottom = at === companions.length - 1 ? paddingVertical : 2;
+          if (romanizationWords?.length && value === romanization?.trim()) {
+            return <View key={at} style={{ paddingBottom }}>
+              <KaraokeWords right={right} words={romanizationWords} highlighted={highlighted} warm={warmWords}
+                active={active} centered={centered} textStyle={companionStyle} paddingVertical={0}
+                activeColor={amll ? '#FFFFFF' : colors.text}
+                inactiveColor={amll ? '#FFFFFF66' : `${colors.text}6B`} />
+            </View>;
+          }
+          return <Text key={at} style={[companionStyle, { color: amll ? '#FFFFFFD9' : colors.textSecondary, paddingBottom }]}>
+            <LyricFontText text={value} /></Text>;
+        })}
       </Animated.View>
     </View>
   );
@@ -773,7 +918,8 @@ export function useLyricsLineStyle(large?: boolean) {
   const size = useSettings((s) => s.lyricsSize);
   const weight = useSettings((s) => s.lyricsWeight);
   const centered = useSettings((s) => s.lyricsAlign) === 'center';
-  return lyricsLineStyle(large, size, weight, centered);
+  const lineSpacing = useSettings((s) => s.lyricsSpacing);
+  return lyricsLineStyle(large, size, weight, centered, lineSpacing);
 }
 
 function lyricsLineStyle(
@@ -781,6 +927,7 @@ function lyricsLineStyle(
   size: LyricsSize,
   weight: LyricsWeight,
   centered: boolean,
+  lineSpacing: number,
 ) {
   // The setting is expressed in full-screen points. Compact surfaces retain
   // the old 20:28 ratio, so the default is visually unchanged while every
@@ -788,7 +935,7 @@ function lyricsLineStyle(
   const textSize = large
     ? size
     : Math.max(16, Math.round((size * 20) / LYRICS_SIZE_DEFAULT));
-  const lineHeight = Math.round(textSize * (large ? 10 / 7 : 1.5));
+  const lineHeight = Math.round(textSize * (large ? 10 / 7 : 1.5) + lineSpacing * (large ? 1 : 0.75));
   return [
     lyricsStyles.line,
     large && lyricsStyles.lineLarge,
@@ -797,14 +944,14 @@ function lyricsLineStyle(
   ];
 }
 
-function amllLyricsLineStyle(size: LyricsSize, weight: LyricsWeight): TextStyle {
+function amllLyricsLineStyle(size: LyricsSize, weight: LyricsWeight, lineSpacing: number): TextStyle {
   // Retain relative size/weight choices while giving this full-player style
   // its own 34dp/semibold baseline. The other lyrics surfaces stay unchanged.
   const textSize = Math.round(size * 34 / LYRICS_SIZE_DEFAULT);
   return {
     color: '#FFFFFF',
     fontSize: textSize,
-    lineHeight: Math.round(textSize * 1.25),
+    lineHeight: Math.round(textSize * 1.25) + lineSpacing,
     fontWeight: weight === '500' ? '600' : weight,
     paddingVertical: Math.round(textSize * 0.35),
     textAlign: 'left',
@@ -836,6 +983,10 @@ const styles = themed((colors) => ({
   amllContent: { paddingRight: '5%' },
   maskSolid: { flex: 1, backgroundColor: '#000000' },
   leftOrigin: { transformOrigin: 'left center' },
+  warning: { flexDirection:'row', gap:6, minHeight:44, alignItems:'center' },
+  legend: { position:'absolute', left:0, right:0, bottom:0, flexDirection:'row', alignItems:'center', gap:12, minHeight:18 },
+  rightOrigin: { transformOrigin:'right center' },
+  contentRight: { paddingLeft:'10%', paddingRight:0 },
   centerOrigin: { transformOrigin: 'center center' },
   // Centred, the 8% growth spills to both sides, so the margin is split.
   contentCentered: { paddingRight: '5%', paddingLeft: '5%' },

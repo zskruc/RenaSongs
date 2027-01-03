@@ -8,7 +8,12 @@ export { metadataImageHeader } from './imageHeader';
 
 const MAX_BYTES = 20 * 1024 * 1024;
 const directory = (operation: ScrapeOperation) => `${FileSystem.documentDirectory}metadata-artwork/${hashKey(operation.scope.profile)}/${hashKey(operation.scope.source)}/`;
-async function finishArtwork(temporary: string, kind: MetadataKind, id: string, operation: ScrapeOperation, comparison?: { expected: MetadataArtwork | undefined }, beforeCommit?: () => Promise<void>): Promise<MetadataArtwork> {
+function retireArtwork(previous: MetadataArtwork | undefined, operation: ScrapeOperation) {
+  const root = directory(operation);
+  if (!previous?.uri?.startsWith(root) || !/^[a-z0-9_-]+\.(?:gif|png|jpe?g|webp|avif|heic)$/i.test(previous.uri.slice(root.length))) return;
+  void FileSystem.deleteAsync(previous.uri, { idempotent: true }).catch(() => {});
+}
+async function finishArtwork(temporary: string, kind: MetadataKind, id: string, operation: ScrapeOperation, comparison?: { expected: MetadataArtwork | undefined }, beforeCommit?: () => Promise<void>, embedded = false, preservePrevious = false): Promise<MetadataArtwork> {
   metadataCheck(operation); const info = await FileSystem.getInfoAsync(temporary); metadataCheck(operation);
   if (!info.exists || info.isDirectory || !info.size || info.size > MAX_BYTES) throw new Error('Image must be smaller than 20 MiB');
   const prefix = await FileSystem.readAsStringAsync(temporary, { encoding: FileSystem.EncodingType.Base64, position: 0, length: Math.min(65536, info.size) }); metadataCheck(operation);
@@ -17,17 +22,35 @@ async function finishArtwork(temporary: string, kind: MetadataKind, id: string, 
   const previous = comparison ? comparison.expected : await readMetadataRecord<MetadataArtwork>('artwork', `${kind}:${id}`, operation);
   const uri = `${directory(operation)}${kind}-${hashKey(id)}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}.${header!.extension}`;
   await FileSystem.makeDirectoryAsync(directory(operation), { intermediates: true }); metadataCheck(operation);
-  await FileSystem.copyAsync({ from: temporary, to: uri });
+  let committed = false;
   try {
-    metadataCheck(operation); const value = { uri, bytes: info.size, mime: header!.mime, updatedAt: Date.now() };
+    await FileSystem.copyAsync({ from: temporary, to: uri });
+    metadataCheck(operation); const value: MetadataArtwork = { uri, bytes: info.size, mime: header!.mime, updatedAt: Date.now(), ...(embedded ? { embedded: true } : {}) };
     if (beforeCommit) await beforeCommit(); metadataCheck(operation);
-    await saveMetadataRecord('artwork', `${kind}:${id}`, value, operation, { expected: previous });
-    if (previous?.uri.startsWith(directory(operation))) void FileSystem.deleteAsync(previous.uri, { idempotent: true }).catch(() => {});
+    await saveMetadataRecord('artwork', `${kind}:${id}`, value, operation, {
+      expected: previous, notify: !embedded, didCommit: () => { committed = true; },
+    });
     return value;
-  } catch (error) { void FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {}); throw error; }
+  } finally {
+    // A cancelled caller still receives cancellation after COMMIT. The database
+    // already owns the new file at that point, even when the screen has gone.
+    if (committed) { if (!preservePrevious) retireArtwork(previous, operation); }
+    else void FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
+  }
 }
-export async function savePickedMetadataArtwork(uri: string, kind: MetadataKind, id: string, operation: ScrapeOperation): Promise<MetadataArtwork> {
-  if (!/^(file|content):/i.test(uri)) throw new Error('Choose a local image'); return finishArtwork(uri, kind, id, operation);
+export async function saveEmbeddedMetadataArtwork(base64: string, kind: MetadataKind, id: string, operation: ScrapeOperation, preservePrevious = false): Promise<boolean> {
+  const expected = await readMetadataRecord<MetadataArtwork>('artwork', `${kind}:${id}`, operation);
+  if (expected && !expected.embedded || !FileSystem.cacheDirectory || base64.length > Math.ceil(MAX_BYTES / 3) * 4) return false;
+  const temporary = `${FileSystem.cacheDirectory}embedded-art-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}.tmp`;
+  try {
+    metadataCheck(operation);
+    await FileSystem.writeAsStringAsync(temporary, base64, { encoding: FileSystem.EncodingType.Base64 });
+    await finishArtwork(temporary, kind, id, operation, { expected }, undefined, true, preservePrevious);
+    return true;
+  } finally { await FileSystem.deleteAsync(temporary, { idempotent: true }).catch(() => {}); }
+}
+export async function savePickedMetadataArtwork(uri: string, kind: MetadataKind, id: string, operation: ScrapeOperation, preservePrevious = false): Promise<MetadataArtwork> {
+  if (!/^(file|content):/i.test(uri)) throw new Error('Choose a local image'); return finishArtwork(uri, kind, id, operation, undefined, undefined, false, preservePrevious);
 }
 export async function fetchMetadataArtwork(url: string, kind: MetadataKind, id: string, operation: ScrapeOperation, beforeCommit?: () => Promise<void>): Promise<MetadataArtwork> {
   metadataCheck(operation); if (isManualOffline() || !metadataUrl(url)) throw new Error('Artwork is unavailable offline');
@@ -53,6 +76,7 @@ export async function fetchMetadataArtwork(url: string, kind: MetadataKind, id: 
 }
 export async function restoreMetadataArtwork(kind: MetadataKind, id: string, operation: ScrapeOperation): Promise<void> {
   const previous = await readMetadataRecord<MetadataArtwork>('artwork', `${kind}:${id}`, operation);
-  await saveMetadataRecord('artwork', `${kind}:${id}`, undefined, operation);
-  if (previous?.uri.startsWith(directory(operation))) void FileSystem.deleteAsync(previous.uri, { idempotent: true }).catch(() => {});
+  await saveMetadataRecord('artwork', `${kind}:${id}`, undefined, operation, {
+    expected: previous, didCommit: () => retireArtwork(previous, operation),
+  });
 }

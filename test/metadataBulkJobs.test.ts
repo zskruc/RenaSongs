@@ -40,3 +40,36 @@ test('durable queue records original identity rather than displayed local metada
 test('a concurrent manual edit CAS conflict waits for review rather than entering automatic failed retries',async()=>{const h=harness();try{const d=dependencies(songs(1)),job=await h.create();d.deps.apply=async()=>{throw Error('Local metadata changed. Review again.');};const done=await h.worker.runBulkMetadataJob(job.id,h.op(),d.deps);assert.equal(done.counts.needsReview,1);assert.equal(done.counts.failed,0);assert.equal(done.counts.applied,0);await h.db.retryBulkFailures(job.id,h.op());assert.equal((await h.db.readBulkJobItems(job.id,0,25,h.op()))[0].status,'review');}finally{await h.dispose();}});
 
 test('terminal queue rows release duplicated full lyrics while pending/failed retry keeps the complete document',async()=>{const h=harness();try{const d=dependencies(songs(4)),job=await h.create({kind:'all'},['lyrics'],false),document={synced:false,lines:[{value:'x'.repeat(10000)}]},complete=new Set<string>();d.deps.missingFields=async(song:any,fields:any)=>complete.has(song.id)?[]:fields;d.deps.find=async(song:any)=>{const candidate={id:'p:'+song.id,externalId:song.id,provider:'itunes',fields:{title:'Updated'},confident:song.id!=='s2',lyrics:document,lyricsSource:{provider:'lrclib',externalId:'42'}};if(song.id==='s3')complete.add(song.id);return song.id==='s2'?{review:candidate}:{candidate};};let pendingWasComplete=false;d.deps.apply=async(item:any)=>{if(item.song.id==='s0'){const raw=[...h.raws.values()][0],row=raw.prepare('SELECT data FROM metadata_bulk_items WHERE song_id=?').get('s0') as {data:string};pendingWasComplete=JSON.parse(row.data).candidate.lyrics.lines[0].value===document.lines[0].value;throw Error('temporary write failure');}};await h.worker.runBulkMetadataJob(job.id,h.op(),d.deps);assert.equal(pendingWasComplete,true);const raw=[...h.raws.values()][0],rows=raw.prepare('SELECT song_id,status,data FROM metadata_bulk_items ORDER BY ordinal').all() as {song_id:string;status:string;data:string}[];assert.deepEqual(rows.map(row=>row.status),['failed','done','review','skipped']);for(const row of rows){const item=JSON.parse(row.data);assert.equal(item.candidate.lyricsSource.externalId,'42');if(row.status==='failed')assert.equal(item.candidate.lyrics.lines[0].value,document.lines[0].value);else assert.equal(item.candidate.lyrics,undefined);}await h.db.retryBulkFailures(job.id,h.op());assert.equal((await h.db.nextBulkJobItem(job.id,h.op())).candidate.lyrics.lines[0].value,document.lines[0].value);}finally{await h.dispose();}});
+
+test('a saved bulk job keeps its own rules and rechecks protected fields before applying', async () => {
+  const h = harness();
+  try {
+    const d = dependencies(songs(1));
+    const settings = { ...models.DEFAULT_METADATA_SETTINGS, rules: {
+      title: { mode: 'overwrite' }, artist: { mode: 'skip' }, cover: { mode: 'fillMissing' },
+      lyrics: { mode: 'inherit', preferredSource: 'amll' },
+    } };
+    const fields = ['title', 'artist', 'cover', 'lyrics'];
+    const job = await h.db.createBulkJob({ kind: 'all' }, 'Rules', fields, false, settings, [], h.op());
+    settings.rules.title.mode = 'skip';
+    await h.close();
+    const stored = await h.db.loadBulkJob(job.id, h.op());
+    assert.equal(stored.settings.rules.lyrics.preferredSource, 'amll');
+    assert.equal(stored.settings.rules.title.mode, 'overwrite');
+    const checks: string[][] = [], applied: string[][] = [];
+    d.deps.missingFields = async (_song: unknown, preserve: string[]) => {
+      checks.push([...preserve]);
+      return checks.length === 1 ? ['cover'] : [];
+    };
+    d.deps.apply = async (_item: unknown, _song: unknown, _candidate: unknown, chosen: string[]) => { applied.push([...chosen]); };
+    const done = await h.worker.runBulkMetadataJob(job.id, h.op(), d.deps);
+    assert.equal(done.counts.applied, 1);
+    assert.deepEqual(checks, [['cover', 'lyrics'], ['cover']]);
+    assert.deepEqual(applied, [['title']]);
+    const missing = await h.db.createBulkJob({ kind: 'missing' }, 'Fill only', fields, true, stored.settings, [], h.op());
+    const filled = await h.worker.runBulkMetadataJob(missing.id, h.op(), d.deps);
+    assert.equal(filled.counts.skipped, 1);
+    assert.deepEqual(checks.at(-1), ['title', 'cover', 'lyrics']);
+    assert.equal(d.finds, 1);
+  } finally { await h.dispose(); }
+});

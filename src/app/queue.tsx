@@ -61,6 +61,7 @@ const autoscroll = reorderAutoscroll(Platform.OS, 'nativeFabricUIManager' in glo
 const QUEUE_TITLE_LINE = 21;
 const QUEUE_ARTIST_LINE = 16;
 const QUEUE_HEADER_LINE = 18;
+const noSectionHeader = () => null;
 
 type RequeueAction = 'next' | 'end';
 
@@ -112,6 +113,7 @@ const QueueRow = memo(function QueueRow({
   artworkSize = 44,
   rowPadding = spacing.sm,
   fixed = false,
+  keepOrder = false,
   openRequeue,
 }: {
   item: Song;
@@ -124,6 +126,7 @@ const QueueRow = memo(function QueueRow({
   artworkSize?: number;
   rowPadding?: number;
   fixed?: boolean;
+  keepOrder?: boolean;
   openRequeue: (run: (action: RequeueAction) => void) => void;
 }) {
   const showListArtwork = useSettings((s) => s.showListArtwork);
@@ -152,8 +155,11 @@ const QueueRow = memo(function QueueRow({
     const undo = await usePlayerStore.getState().removeAt(absIndex);
     if (undo && savedQueueScope() === scope) toast(t('Removed from queue'), { label: t('Undo'), run: undo });
   };
-  const canRequeue = () => previous && !dragging && ownsRow()
-    && absIndex < usePlayerStore.getState().index && useSettings.getState().showPlayedInQueue;
+  const canRequeue = () => {
+    const settings = useSettings.getState();
+    return previous && !dragging && ownsRow() && absIndex < usePlayerStore.getState().index
+      && (settings.queueKeepsOrder || settings.showPlayedInQueue);
+  };
   const requeue = (action: RequeueAction) => {
     if (!canRequeue()) return;
     const player = usePlayerStore.getState();
@@ -163,9 +169,10 @@ const QueueRow = memo(function QueueRow({
   };
   const beginReorder = () => { if (!fixed && ownsRow()) { haptic('medium'); drag(); } };
   const row = (
-    <Animated.View style={[styles.row, { paddingVertical: rowPadding }, height !== undefined && { minHeight: height }, state === 'previous' && styles.previous]}>
+    <Animated.View style={[styles.row, { paddingVertical: rowPadding }, height !== undefined && { minHeight: height }, previous && !keepOrder && styles.previous]}>
       <Pressable
         style={styles.main}
+        accessibilityState={{ selected: current }}
         accessibilityActions={previous && !dragging ? [
           { name: 'next', label: t('Play next') },
           { name: 'end', label: t('Add to queue') },
@@ -275,7 +282,8 @@ export default function QueueScreen() {
   // button would sit against the edge.
   const topPad = insets.top > 0 ? insets.top : 12;
 
-  const showPrevious = useSettings((s) => s.showPlayedInQueue);
+  const keepOrder = useSettings((s) => s.queueKeepsOrder);
+  const showPrevious = useSettings((s) => s.queueKeepsOrder || s.showPlayedInQueue);
   const showArtwork = useSettings((s) => s.showListArtwork);
   const showExplicit = useSettings((s) => s.showExplicitTag);
   const { fontScale } = useWindowDimensions();
@@ -358,12 +366,16 @@ export default function QueueScreen() {
     }
     return contextHeader;
   }, [contextHeader, index, queue, start, t]);
+  // The one-column layout uses the actual traversal order, including
+  // duplicate songs. Advancing playback changes row state, never the cells.
+  const heading = keepOrder ? noSectionHeader : headerFor;
   const [layoutVersion, redraw] = useState(0);
   // A clipped or heading-only drop can leave the order unchanged. Sending the
   // same cells as new data still resets the native list's temporary layout.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const items = useMemo(() => queueItems(queue, start, rowKeys, headerFor), [queue, start, rowKeys, headerFor, layoutVersion]);
-  const openingIndex = showPrevious && current ? Math.max(0, items.findIndex((item) => item.absIndex === index)) : 0;
+  const items = useMemo(() => queueItems(queue, start, rowKeys, heading), [queue, start, rowKeys, heading, layoutVersion]);
+  const openingIndex = !showPrevious || !current ? 0
+    : keepOrder ? index : Math.max(0, items.findIndex((item) => item.absIndex === index));
 
   // Supply a full scroll extent so a far current row can be reached on the
   // first imperative scroll. Nominal body heights are shared with the cells;
@@ -383,7 +395,7 @@ export default function QueueScreen() {
   }, [artworkSize, items, queueFontScale, rowPadding, showArtwork, showExplicit, showPrevious]);
 
   const { listKey, positioning, registerRow, ...openingPosition } = useQueueOpeningPosition<QueueItem>(
-    focused, openingIndex, current ? items.length : 0, cellLayouts,
+    focused, openingIndex, current ? items.length : 0, cellLayouts, keepOrder,
   );
   // Worklet callbacks may arrive after navigation has closed this list.
   // Keep them scoped to this opening, even if the queue has already reopened.
@@ -395,7 +407,8 @@ export default function QueueScreen() {
 
     // Indices refer to the visible slice recorded when the drag began.
     const active = usePlayerStore.getState();
-    const showPlayed = useSettings.getState().showPlayedInQueue;
+    const settings = useSettings.getState();
+    const showPlayed = settings.queueKeepsOrder || settings.showPlayedInQueue;
     const liveStart = showPlayed ? 0 : active.index;
     if (target.queueId !== active.savedQueueId || target.start !== liveStart ||
       target.scope !== savedQueueScope() || !sameQueueOrder(target.queue, active.queue)) return;
@@ -543,6 +556,7 @@ export default function QueueScreen() {
                   rowPadding={rowPadding}
                   state={abs === index ? 'current' : abs < index ? 'previous' : 'upcoming'}
                   fixed={!showPrevious && abs === index}
+                  keepOrder={keepOrder}
                   openRequeue={openRequeue}
                 /> : <SectionHeader title={item.title} gap={item.gap} />}
               </View>
@@ -621,6 +635,16 @@ export default function QueueScreen() {
       <SheetModal openRef={menuRef}>
         {(close) => (
           <>
+            <MenuMorphItem
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: keepOrder }}
+              style={({ pressed }) => [styles.action, pressed && { opacity: 0.6 }]}
+              onPress={() => close.select(() => {
+                if (scope === savedQueueScope()) useSettings.getState().setQueueKeepsOrder(!keepOrder);
+              })}>
+              <Icon name={keepOrder ? 'checkmark-circle' : 'ellipse-outline'} size={24} color={keepOrder ? accent : colors.text} />
+              <Text style={styles.actionText}>{t('Keep queue in order')}</Text>
+            </MenuMorphItem>
             {queue.length > 0 ? (
               <MenuMorphItem
                 style={({ pressed }) => [styles.action, pressed && { opacity: 0.6 }]}

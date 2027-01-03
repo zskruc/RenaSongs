@@ -115,8 +115,14 @@ assert.ok(material.includes('menuFieldShape ?: menuMorphShape ?: restingGlassSha
   material.includes('highlight.copy(style = menuFieldOptics!!.highlightStyle(highlight.style, epoch.scale, ::menuCommittedOpticalOrigin))') &&
   material.includes('menuFieldOptics?.drawPressLight('),
   'Union path clipping, lens, highlight and press light must share the same geometry; a bounding rounded rectangle is insufficient');
-assert.ok(optics.includes('texture.update(field)') && optics.includes('texture.bind(shader)') &&
-  optics.includes('field !== lastField') && optics.includes('texture.update(null)') &&
+const texture = read('menumotion/GlassFieldTexture.kt');
+assert.ok(portal.includes('if (hasSource || rowsVisible) texture.update(field)') &&
+  portal.indexOf('texture.update(field)') < portal.indexOf('if (!rowsVisible && !sourceVisible) return') &&
+  host.includes('outline.smoothedField, foregroundPortal?.texture') &&
+  material.includes('menuFieldOptics?.update(frame, fieldOriginX, fieldOriginY, true, field, texture)') &&
+  optics.includes('frameTexture?.bind(shader)') && optics.includes('frameTexture = null') &&
+  !optics.includes('GlassFieldTexture()') && !optics.includes('texture.update(') &&
+  texture.includes('if (field !== value) generation = Long.MIN_VALUE') &&
   optics.includes('coordinates.localOriginX, coordinates.localOriginY') &&
   optics.includes('"offset", -coordinates.padding, -coordinates.padding') &&
   shaders.includes('(coord + offset) / rasterScale + nodeOrigin') &&
@@ -153,11 +159,21 @@ assert.ok(shaders.includes('float intensity = pow(abs(d), falloff);') &&
   'Field optics must retain the existing angular highlight and color recipe, not import another material tint/fill model');
 assert.ok(host.includes('sourceFillPaint.color = color') &&
   host.includes('menuGroupSourceFillAlpha(color, progress)') &&
-  host.includes('drawSourceFill(canvas, liveFrame.contentProgress, true)') &&
+  host.includes('drawSourceFill(canvas, liveFrame.contentProgress, rasterClip)') &&
   host.includes('GlassMorphTuning(null,') && host.includes('.48'),
   'The actual source ARGB fill must keep its original endpoint and use the demo-specific group absorb timing, without coupling glyph reveal');
 const drawFrame = host.slice(host.indexOf('internal fun drawWindowFrame('), host.indexOf('private fun drawSourceFill('));
-assert.ok(drawFrame.indexOf('drawSourceFill(canvas, liveFrame.contentProgress, true)') < drawFrame.indexOf('drawMenuWindowPressLight(') &&
+const shared = drawFrame.slice(drawFrame.indexOf('canvas.clipPath(outline.path)'), drawFrame.indexOf('canvas.restoreToCount(save)'));
+assert.equal(drawFrame.match(/canvas\.clipPath\(outline\.path\)/g)?.length, 1,
+  'The backdrop, original source fill, field light and settled rows must share a single outline clip');
+assert.ok(shared.includes('drawChild(canvas, material, drawingTime)') &&
+  shared.includes('drawSourceFill(canvas, liveFrame.contentProgress, rasterClip)') &&
+  shared.includes('drawMenuWindowPressLight(') && shared.includes('if (settled) drawRows(canvas)') &&
+  drawFrame.indexOf('canvas.restoreToCount(save)') < drawFrame.indexOf('portal.draw('),
+  'Keep stationary rows in the material clip and release it before warping the toolbar glyphs');
+assert.match(drawFrame, /else if \(portal == null\) \{\s*if \(!settled\) \{[^}]*canvas\.clipPath\(contentClip\)[^}]*drawRows\(canvas\)/,
+  'Only moving rows on the unwarped fallback need their own incoming-card mask');
+assert.ok(drawFrame.indexOf('drawSourceFill(canvas, liveFrame.contentProgress, rasterClip)') < drawFrame.indexOf('drawMenuWindowPressLight(') &&
   drawFrame.indexOf('drawMenuWindowPressLight(') < drawFrame.indexOf('portal.draw(') &&
   material.includes('width, height, 1f, Offset(screenLeft, screenTop)') &&
   material.includes('menuPressY, menuPressGlow, menuPressTrigger') &&
@@ -194,7 +210,7 @@ assert.ok(finishHandoff.includes('if (!sourceHandoff.finish(ticket, activeSessio
 const terminal = host.slice(host.indexOf('private fun drawTerminalSource('), host.indexOf('private fun updateSourcePose('));
 assert.ok(drawFrame.includes('if (sourceHandoff.pending) drawTerminalSource(canvas)') &&
   terminal.includes('liveFrame.copyFrom(motion.frame)') && terminal.includes('updateSourcePose(liveFrame)') &&
-  terminal.includes('drawSourceFill(canvas, 0f, false)') && terminal.includes('groupForeground?.draw(canvas)'),
+  terminal.includes('drawSourceFill(canvas, 0f)') && terminal.includes('groupForeground?.draw(canvas)'),
   'The pending window owner must retain the whole terminal source with its current jelly pose until the original source is committed');
 assert.doesNotMatch(terminal, /(?:clipPath\(|drawRows\(|portal\.draw\(|drawChild\()/,
   'Terminal source handoff must not be cut into the incoming circle or retain menu material/rows/portal warp');
@@ -251,7 +267,7 @@ assert.ok(complete.includes('if (open) queueHandoffPatchPreparation()') &&
   'Small raw-patch preparation is once after settled open; stale delayed work, quick close, detach and reopen must not install a patch into another presentation');
 assert.ok(beginHandoff.indexOf('isMenuHandoffPatchCurrent(patch, this)') < beginHandoff.indexOf('patch.beginHandoff()') &&
   beginHandoff.indexOf('patch.beginHandoff()') < beginHandoff.indexOf('snapshot.restoreSourceForHandoff') &&
-  terminal.indexOf('patch.draw(canvas, target.left, target.top, sourceFillBounds, liveFrame.sourceRadius)') < terminal.indexOf('drawSourceFill(canvas, 0f, false)') &&
+  terminal.indexOf('patch.draw(canvas, target.left, target.top, sourceFillBounds, liveFrame.sourceRadius)') < terminal.indexOf('drawSourceFill(canvas, 0f)') &&
   terminal.includes('preparedHandoffPatch = null'),
   'Only an exact pre-return patch may lock for handoff; terminal draws raw background before unchanged source fill/glyphs and rejects invalidated patches');
 const atomicAvailable = host.slice(host.indexOf('private fun atomicSourceHandoffAvailable('), host.indexOf('private fun tryBeginAtomicSourceHandoff('));
@@ -294,3 +310,23 @@ assert.ok(finishHandoff.includes('atomicSourceHandoff?.cancel()') &&
   owner.includes('if (!suppressed && !atomicHandoffHidden) visibility = VISIBLE'),
   'Reopen/detach/disposal must revoke the coordinator callback; capture restoration cannot resurrect the Dialog source hidden by an atomic handoff');
 console.log('Whole-toolbar source contract passed (explicit group/through, independent tracks/optics, bounded fallback patch and dual-root atomic handoff lifecycle; actual compositor presentation still requires device pixels).');
+
+// The same Gaussian path must not be applied again at full window size.
+assert.ok(drawFrame.includes('!settled && canvas.isHardwareAccelerated') &&
+  drawFrame.includes('if (sourceHasGlass) materialView.clipsToolbarMaterial else materialView.clipsMenuMaterial') &&
+  drawFrame.includes('if (!rasterClip) canvas.clipPath(outline.path)'));
+assert.ok(material.includes('menuHasGroupedSource && menuFieldShape != null'));
+assert.match(host, /if \(localClip\) \{[^}]*canvas\.clipRect\(sourceFillBounds\.left - 1f,[^)]*sourceFillBounds\.bottom \+ 1f\)\s*canvas\.clipPath\(outline\.path\)/);
+assert.ok(shaders.includes('float coverage = clamp(.5 - sdf / aa, 0.0, 1.0)'));
+assert.ok(material.includes('!menuHasGroupedSource && menuRaster.animationScale < 1f && isHardwareAccelerated'));
+assert.ok(material.includes('path.offset(fieldOriginX, fieldOriginY, menuWindowClip)'));
+assert.ok(material.includes('menuClipMatrix.postScale(epoch.scale, epoch.scale)'));
+assert.ok(material.includes('if (canvas.clipPath(menuRasterClip)) drawContent()'));
+
+assert.ok(material.includes('if (drawsFieldStroke()) null else baseHighlight') &&
+  material.includes('if (withHighlight && drawsFieldStroke())') &&
+  optics.includes('GlassPortalBlur.sigma(highlight.blurRadius.value * density)') &&
+  optics.includes('highlight.style.color.alpha * highlight.alpha') &&
+  shaders.includes('strokeCdf((stroke.x - distancePx) / stroke.y)') &&
+  shaders.includes('strokeCdf((-stroke.x - distancePx) / stroke.y)'),
+  'Motion highlight must use one shared field stroke or the original highlight, never both');

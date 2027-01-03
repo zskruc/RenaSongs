@@ -11,6 +11,7 @@ import { lyricCatalogSong, lyricIndexText, lyricMatchQuery, lyricRecordingKey, p
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS lyric_documents(song_id TEXT NOT NULL, recording TEXT NOT NULL, source TEXT NOT NULL,
   kind TEXT NOT NULL, label TEXT, data TEXT NOT NULL, PRIMARY KEY(song_id,recording,source));
+CREATE TABLE IF NOT EXISTS lyric_restore(ticket TEXT NOT NULL, song_id TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(ticket,song_id));
 CREATE TABLE IF NOT EXISTS lyric_choices(song_id TEXT PRIMARY KEY, recording TEXT NOT NULL, source TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS lyric_search_songs(song_id TEXT PRIMARY KEY, recording TEXT NOT NULL, song TEXT NOT NULL, body TEXT NOT NULL);
 CREATE VIRTUAL TABLE IF NOT EXISTS lyric_search USING fts5(song_id UNINDEXED, tokens, tokenize='unicode61');
@@ -104,6 +105,85 @@ export async function selectLyricCandidate(profile: string, song: Song, candidat
     check(current);
   }));
 }
+/** Only explicit selections are portable. A shared ID alone is insufficient. */
+export async function* selectedLyricPages(profile: string, current: () => boolean) {
+  check(current); const value = await db(profile); check(current);
+  let cursor = '';
+  for (;;) {
+    const rows = await value.getAllAsync<{ song_id: string; recording: string; source: string; kind: LyricCandidateKind; label: string | null; data: string }>(
+      `SELECT c.song_id,c.recording,c.source,d.kind,d.label,d.data FROM lyric_choices c
+       LEFT JOIN lyric_documents d USING(song_id,recording,source)
+       WHERE c.song_id > ? ORDER BY c.song_id LIMIT 12`, cursor);
+    check(current);
+    if (!rows.length) break;
+    yield rows.map(row => ({ recording: row.recording, candidate: { id: row.source, kind: row.kind,
+      label: row.label ?? undefined, lyrics: JSON.parse(row.data) as SongLyrics } }));
+    cursor = rows[rows.length - 1].song_id;
+    check(current);
+  }
+}
+
+/** Capture the previous document, explicit selection and search body inside
+ * the transaction that changes them. Reapplying undo after interruption is safe. */
+export async function importSelectedLyrics(profile: string, choices: import('./backup/choices').SavedChoice[],
+  songs: Map<string, Song>, current: () => boolean, ticket: string): Promise<number> {
+  const { lyricIdentity, validateChoices } = await import('./backup/choices');
+  check(current); const value = await db(profile); let imported = 0;
+  const valid = validateChoices(choices);
+  await serial(value, () => value.withExclusiveTransactionAsync(async tx => {
+    check(current);
+    for (const { recording, candidate } of valid) {
+      const song = songs.get(lyricIdentity(recording).id);
+      if (!song || lyricRecordingKey(song) !== recording) continue;
+      const before = {
+        source: candidate.id, recording,
+        choice: await tx.getFirstAsync('SELECT recording,source FROM lyric_choices WHERE song_id=?', song.id),
+        previous: await tx.getFirstAsync('SELECT kind,label,data FROM lyric_documents WHERE song_id=? AND recording=? AND source=?',
+          song.id, recording, candidate.id),
+        search: await tx.getFirstAsync('SELECT recording,song,body FROM lyric_search_songs WHERE song_id=?', song.id),
+      };
+      check(current);
+      await tx.runAsync('INSERT INTO lyric_restore(ticket,song_id,data) VALUES(?,?,?)', ticket, song.id, JSON.stringify(before));
+      await tx.runAsync('INSERT OR REPLACE INTO lyric_documents(song_id,recording,source,kind,label,data) VALUES(?,?,?,?,?,?)',
+        song.id, recording, candidate.id, candidate.kind, candidate.label ?? null, JSON.stringify(candidate.lyrics));
+      await tx.runAsync('INSERT OR REPLACE INTO lyric_choices(song_id,recording,source) VALUES(?,?,?)', song.id, recording, candidate.id);
+      await indexWith(tx, song, candidate.lyrics); imported++; check(current);
+    }
+  }));
+  return imported;
+}
+
+export async function finishLyricRestore(profile: string, ticket: string, current: () => boolean, undo: boolean) {
+  check(current); const value = await db(profile);
+  await serial(value, () => value.withExclusiveTransactionAsync(async tx => {
+    check(current);
+    if (undo) {
+      let cursor = '';
+      for (;;) {
+        const rows = await tx.getAllAsync<{ song_id: string; data: string }>(
+          'SELECT song_id,data FROM lyric_restore WHERE ticket=? AND song_id>? ORDER BY song_id LIMIT 12', ticket, cursor);
+        if (!rows.length) break;
+        for (const { song_id: id, data } of rows) {
+          const { source, recording, choice, previous, search } = JSON.parse(data);
+          await tx.runAsync('DELETE FROM lyric_choices WHERE song_id=?', id);
+          if (choice) await tx.runAsync('INSERT INTO lyric_choices(song_id,recording,source) VALUES(?,?,?)', id, choice.recording, choice.source);
+          await tx.runAsync('DELETE FROM lyric_documents WHERE song_id=? AND recording=? AND source=?', id, recording, source);
+          if (previous) await tx.runAsync('INSERT INTO lyric_documents(song_id,recording,source,kind,label,data) VALUES(?,?,?,?,?,?)',
+            id, recording, source, previous.kind, previous.label, previous.data);
+          await tx.runAsync('DELETE FROM lyric_search_songs WHERE song_id=?', id);
+          await tx.runAsync('DELETE FROM lyric_search WHERE song_id=?', id);
+          if (search) {
+            await tx.runAsync('INSERT INTO lyric_search_songs(song_id,recording,song,body) VALUES(?,?,?,?)', id, search.recording, search.song, search.body);
+            await tx.runAsync('INSERT INTO lyric_search(song_id,tokens) VALUES(?,?)', id, lyricIndexText(search.body));
+          }
+          cursor = id; check(current);
+        }
+      }
+    }
+    await tx.runAsync('DELETE FROM lyric_restore WHERE ticket=?', ticket); check(current);
+  }));
+}
+
 /** Backfill old saved lyrics in small pages. Caller yields between pages and
  * may stop on blur/profile change. No file reads or network requests occur. */
 export async function indexSavedLyricsPage(profile: string, current = () => true): Promise<boolean> {
@@ -177,4 +257,30 @@ export async function indexDownloadedLyricsPage(profile: string, dir: string, cu
     if (rows.length) await value.runAsync('INSERT OR REPLACE INTO lyric_download_migration(id,cursor) VALUES(1,?)', rows[rows.length - 1].cursor);
     return rows.length === 20;
   });
+}
+
+/** After a proven catalog move, copy the explicit choice to its replacement.
+ * Original documents survive rollback, and a newer choice always wins. */
+export async function relinkSelectedLyrics(profile: string, moves: readonly { from: string; song: Song }[], current: () => boolean) {
+  check(current);
+  const value = await db(profile);
+  await serial(value, () => value.withExclusiveTransactionAsync(async tx => {
+    for (const { from, song } of moves) {
+      check(current);
+      const old = lyricRecordingKey({ ...song, id: from }), recording = lyricRecordingKey(song);
+      const row = await tx.getFirstAsync<{ source: string; kind: string; label: string | null; data: string }>(
+        'SELECT d.source,d.kind,d.label,d.data FROM lyric_documents d JOIN lyric_choices c USING(song_id,recording,source)'
+        + ' WHERE d.song_id=? AND d.recording=? AND NOT EXISTS(SELECT 1 FROM lyric_choices WHERE song_id=?)', from, old, song.id);
+      if (!row) continue;
+      let lyrics: unknown;
+      try { lyrics = JSON.parse(row.data); } catch { continue; }
+      if (!validLyricDocument(lyrics)) continue;
+      const inserted = await tx.runAsync('INSERT OR IGNORE INTO lyric_documents(song_id,recording,source,kind,label,data) VALUES(?,?,?,?,?,?)',
+        song.id, recording, row.source, row.kind, row.label, row.data);
+      if (!inserted.changes) continue;
+      await tx.runAsync('INSERT INTO lyric_choices(song_id,recording,source) VALUES(?,?,?)', song.id, recording, row.source);
+      await indexWith(tx, song, lyrics);
+    }
+    check(current);
+  }));
 }

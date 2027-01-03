@@ -32,6 +32,9 @@ import { markPodcastManyPlayed } from '@/lib/podcastProgress';
 import Icon from './Icon';
 import { SheetModal } from './SheetModal';
 
+import { useLastPlayed } from '@/store/lastPlayed';
+import { useRecentSearches } from '@/store/recentSearches';
+
 type Extras = PlayerExtras & { sleep?: boolean };
 type Target = { channel: PodcastChannel; episode?: PodcastEpisode; owner: string; auth: SubsonicAuth | null; extras?: Extras };
 let opener: ((channel: PodcastChannel, episode?: PodcastEpisode, extras?: Extras) => void) | undefined;
@@ -189,8 +192,14 @@ export function PodcastMenuSheet() {
       confirmLabel={t(confirmation?.remove ? 'Unsubscribe' : 'Delete')} destructive onCancel={() => setConfirmation(null)} onConfirm={() => {
         const value = confirmation; setConfirmation(null); if (!value || !current(value.target)) return;
         perform(value.target, async () => {
-          if (value.remove) await removeChannel(value.target.channel.id);
-          else {
+          if (value.remove) {
+            const id = value.target.channel.id;
+            await removeChannel(id);
+            if (!current(value.target)) return;
+            const href = '/podcast/' + id;
+            await Promise.all([useLastPlayed.getState().forget(href), useRecentSearches.getState().hydrate()]);
+            if (current(value.target)) useRecentSearches.getState().forgetHref(href);
+          } else {
             const ready = value.target.episode ? [value.target.episode] : await listAllEpisodes(value.target.channel.id);
             if (current(value.target)) await removeEpisodeDownloads(ready.map((item) => item.id));
           }

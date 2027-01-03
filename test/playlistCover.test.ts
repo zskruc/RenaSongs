@@ -1,3 +1,4 @@
+import { libraryPages } from './helpers/libraryPages';
 import * as playlistMembership from '../src/lib/playlistMembership';
 import { completeDownloadedPlaylists } from '../src/lib/downloadedPlaylists';
 import assert from 'node:assert/strict';
@@ -17,7 +18,8 @@ function compile(path: string, imports: Record<string, unknown>) {
   const exports: Record<string, any> = {};
   runInNewContext(ts.transpileModule(readFileSync(new URL(path, import.meta.url), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  }).outputText, { exports, __DEV__: false, require(name: string) { const customization = defaultCustomizationBoundary(name); if (customization) return customization;
+  }).outputText, { exports, __DEV__: false, require(name: string) { if (name === './libraryPages') return libraryPages(imports);
+      const customization = defaultCustomizationBoundary(name); if (customization) return customization;
     assert.ok(Object.hasOwn(imports, name), name); return imports[name];
   } });
   return exports;

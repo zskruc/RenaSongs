@@ -1,3 +1,5 @@
+import { displayedCount } from '@/lib/catalog/playlistCounts';
+import { usePlaylistDisplayCounts } from '@/store/libraryMirror';
 /** Album and song search on the server. */
 import { GlassBackdrop, GlassPressable } from '@/components/glass';
 import Icon from '@/components/Icon';
@@ -228,6 +230,7 @@ export default function SearchScreen() {
   const isFetching = canSend && (!queryMatches || (filter === 'lyrics' ? lyricSearch.isFetching : queryFetching));
   const isError = canSend && queryMatches && (filter === 'lyrics' ? lyricSearch.isError && !lyricSearch.data : queryError && !data);
 
+  const counts = usePlaylistDisplayCounts();
   const openMediaMenu = useMediaMenu((s) => s.open);
   // search3 returns songs, albums and artists; match playlists against both
   // their name and the songs found in their saved tracklists.
@@ -371,6 +374,7 @@ export default function SearchScreen() {
               // was spent closing it and the second one was the one that
               // opened the artist.
               keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
             >
               {data.artists.map((artist) => (
                 <Link key={artist.id} href={`/artist/${artist.id}`} asChild>
@@ -409,6 +413,7 @@ export default function SearchScreen() {
               contentContainerStyle={styles.albumRow}
               // Its own, like the row of artists above it.
               keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
             >
               {data.albums.map((album) => (
                 <AlbumCard
@@ -472,9 +477,9 @@ export default function SearchScreen() {
                     </Text>
                     {song ? (
                       <Text style={styles.recentSub} numberOfLines={1}>{t('Contains “{title}”', { title: song.title })}</Text>
-                    ) : p.songCount != null ? (
+                    ) : displayedCount(p, counts) != null ? (
                       <Text style={styles.recentSub}>
-                        {songsLabel(p.songCount, lang)}
+                        {songsLabel(displayedCount(p, counts) ?? 0, lang)}
                       </Text>
                     ) : null}
                   </View>
@@ -604,6 +609,7 @@ export default function SearchScreen() {
           { paddingBottom: bottomPad, paddingHorizontal: pagePad },
         ]}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
       >
         {showRecent ? (
           <View style={styles.section}>

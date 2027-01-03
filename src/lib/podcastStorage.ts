@@ -9,7 +9,7 @@ import { podcastStorageLeaseVersion, protectedPodcastStorageChannels } from './p
 export { protectPodcastStorageChannel } from './podcastStorageLease';
 
 export type PodcastStorageCategory = 'audio' | 'covers' | 'catalog';
-export interface PodcastStorageOptions { expectedProfile?: string; signal?: AbortSignal; current?: () => boolean }
+export interface PodcastStorageOptions { catalogLimitMb?: number; expectedProfile?: string; signal?: AbortSignal; current?: () => boolean }
 export interface PodcastStorageUsage {
   audioBytes: number; coverBytes: number; catalogBytes: number; totalBytes: number;
   audioCount: number; coverCount: number; channelCount: number; episodeCount: number;
@@ -193,14 +193,18 @@ async function clearCovers(own: Owner, deps: Dependencies, result: PodcastStorag
     if (++index % 24 === 0) { await yieldControl(); own.check(); }
   }
 }
-async function clearCatalog(olderThan: number, own: Owner, deps: Dependencies, result: PodcastStorageClearResult) {
+async function clearCatalog(olderThan: number, own: Owner, deps: Dependencies, result: PodcastStorageClearResult, excessBytes?: number) {
   own.check(); const state = deps.snapshot(), version = state.version;
   const current = () => own.current() && version === podcastStorageLeaseVersion()
     && [...deps.snapshot().channels].every((id) => state.channels.has(id));
   const pruned = await Db.prunePreviewCatalog(own.scope, olderThan, [...state.channels],
-    current);
+    current, excessBytes);
   own.check(); result.removedRecords += pruned.removedChannels + pruned.removedEpisodes;
+  // Be conservative about aliased art paths, even for an old catalog.
+  const liveArt = pruned.removedArtFiles.length
+    ? new Set((await Db.listPodcastArtReferences(own.scope, own.current)).map(row => row.file)) : new Set<string>();
   for (const file of pruned.removedArtFiles) {
+    if (liveArt.has(file)) continue;
     own.check(); if (!path(own.scope, 'art', file)) continue;
     if (!current()) { result.skippedInUse++; continue; }
     try { const item = await info(file); own.check();
@@ -256,6 +260,28 @@ export async function clearPodcastStorage(category: PodcastStorageCategory, opti
     own.check(); invalidate(); return result;
   });
 }
+/** Only evict reproducible previews, oldest first. The database can
+ * remain above the target if saved material accounts for the excess. */
+async function trimCatalog(mb: number | undefined, own: Owner, deps: Dependencies, result: PodcastStorageClearResult) {
+  const { auth, offline } = useAuthStore.getState();
+  if (!mb || !Number.isSafeInteger(mb) || mb < 1 || (auth && offline)) return;
+  const stats = await Db.podcastStorageStats(own.scope, own.current);
+  own.check();
+  const over = stats.databaseLiveBytes - mb * 1024 ** 2;
+  if (over > 0) await clearCatalog(Date.now() - 3_600_000, own, deps, result, over);
+}
+
+export async function trimPodcastCatalogBudget(options: PodcastStorageOptions) {
+  const own = owner(options);
+  return serialized(own.scope, async () => {
+    const deps = await dependencies(own), result = emptyResult();
+    await trimCatalog(options.catalogLimitMb, own, deps, result);
+    own.check();
+    if (result.removedRecords) invalidate();
+    return result;
+  });
+}
+
 export function runPodcastMaintenance(options: PodcastStorageOptions = {}): Promise<PodcastStorageClearResult> {
   const own = owner(options), previous = flights.get(own.scope); if (previous) return previous;
   const work = serialized(own.scope, async () => {
@@ -270,6 +296,7 @@ export function runPodcastMaintenance(options: PodcastStorageOptions = {}): Prom
       if (index % 24 === 23) { await yieldControl(); own.check(); }
     }
     await clearCatalog(now - PREVIEW_AGE, own, deps, result);
+    await trimCatalog(options.catalogLimitMb, own, deps, result);
     await clearCovers(own, deps, result, true);
     own.check(); await Db.completeMaintenance(own.scope, now, Date.now(), own.current); own.check(); invalidate(); return result;
   }).finally(() => { if (flights.get(own.scope) === work) flights.delete(own.scope); });

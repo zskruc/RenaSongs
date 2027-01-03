@@ -1,3 +1,4 @@
+import { NavigationPreview, SwipePreview } from '@/components/AppearancePreviews';
 import { useRouter } from 'expo-router';
 import { DockScrollView } from '@/components/DockScrollView';
 import { canBlurBars } from '@/components/BarBlur';
@@ -20,11 +21,12 @@ export default function InterfaceSettings() {
     { value: 'favorite' as const, label: t('Add to favorites') }, { value: 'menu' as const, label: t('More options') },
   ];
   return <SettingsPage title={t('Navigation & gestures')}><DockScrollView contentContainerStyle={settingsStyles.content}>
+    <NavigationPreview />
     <SettingsGroup title={t('Navigation')}>
       <SelectList<DefaultTab> label={t('Open the app on')} value={defaultTab} onChange={setDefaultTab} options={[
         { value: 'index', label: t('Home') }, { value: 'search', label: t('Search') }, { value: 'explore', label: t('Explore') }, { value: 'library', label: t('Your library') },
       ]} />
-      <SettingRow label={t('Navigation bar')} description={t('Tab order and visible destinations')} chevron onPress={() => router.push('/settings/navigation-bar')} />
+      <SettingRow icon="ellipsis-horizontal-circle-outline" label={t('Navigation bar')} description={t('Tab order and visible destinations')} chevron onPress={() => router.push('/settings/navigation-bar')} />
       <SwitchList options={[
         { label: t('Always show the navigation bar'), value: alwaysShowTabs, onChange: setAlwaysShowTabs },
         { label: t('Show tab names'), value: showTabLabels, onChange: setShowTabLabels },
@@ -32,6 +34,7 @@ export default function InterfaceSettings() {
       ]} />
     </SettingsGroup>
     <SettingsGroup title={t('List gestures')}>
+      <SwipePreview />
       <SelectList<SwipeAction> label={t('Swipe right')} value={swipeAction} onChange={setSwipeAction} options={swipeOptions} />
       <SelectList<SwipeAction> label={t('Swipe left')} value={swipeLeftAction} onChange={setSwipeLeftAction} options={swipeOptions} />
       <SwitchList options={[{ label: t('Haptic feedback'), value: hapticsEnabled, onChange: (value) => { setHapticsEnabled(value); if (value) haptic('medium'); } }]} />

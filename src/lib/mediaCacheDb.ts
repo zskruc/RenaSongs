@@ -10,6 +10,7 @@ import { MEDIA_CACHE_KINDS, emptyMediaCacheStats, newMediaCacheJob,
 
 const DIR = FileSystem.documentDirectory + 'library-mirror/';
 const handles = new Map<string, Promise<SQLite.SQLiteDatabase>>();
+export const openedMediaCacheDb = (profile: string) => handles.get(profile);
 const SCHEMA = `
 PRAGMA journal_mode=WAL;
 PRAGMA journal_size_limit=524288;
@@ -50,6 +51,9 @@ export async function mediaCacheDatabase(profile: string): Promise<SQLite.SQLite
     // let SQLite close its own FTS statements. Exclusive transactions inherit
     // this option on their short-lived connections as well.
     const value = await SQLite.openDatabaseAsync(`media-cache-${profile}.db`, { finalizeUnusedStatementsBeforeClosing: false }, DIR.replace(/^file:\/\//, ''));
+    if (await value.getFirstAsync('SELECT 1 FROM sqlite_master LIMIT 1') === null) {
+      await value.execAsync('PRAGMA auto_vacuum=INCREMENTAL');
+    }
     await value.execAsync(SCHEMA); return value;
   })().catch((error) => { if (handles.get(profile) === pending) handles.delete(profile); throw error; });
   handles.set(profile, pending); return pending;

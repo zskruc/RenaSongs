@@ -18,6 +18,7 @@ import { create } from 'zustand';
 
 import type { Song, SubsonicAuth } from '@/api/backend';
 import { hashKey } from '@/lib/localLibrary';
+import { whenIdle } from '@/lib/idle';
 import { bump, netTally } from '@/lib/perfLog';
 import { primaryUrl } from '@/lib/serverUrls';
 import * as Db from '@/lib/songCacheDb';
@@ -90,6 +91,12 @@ let keep = new Set<string>();
 let running = false;
 /** Bumped by `clear`, so a fetch that outlived it doesn't write into the void. */
 let generation = 0;
+const drafts = new Set<string>();
+let sequence = 0;
+const clearing = new Set<string>();
+// run() admits one writer at a time. clear() must also cover the small
+// interval between a native INSERT starting and its JS completion callback.
+let publishing: { dir: string; id: string; uri: string; done: Promise<void> } | undefined;
 
 function cacheable(song: Song): boolean {
   return (
@@ -120,10 +127,16 @@ async function fetchOne(song: Song, target: Target): Promise<void> {
   if (freeBytes() < MIN_FREE_BYTES) return;
   const dir = songCacheDir(auth);
   const gen = generation;
+  if (clearing.has(dir) || dir !== loadedDir) return;
   const { url, ext, bitRate } = fileUrlFor(auth, song, target.bitRate, target.format);
   await FileSystem.makeDirectoryAsync(`${dir}files/`, { intermediates: true }).catch(() => {});
-  const file = `${dir}files/${hashKey(song.id)}.${ext}`;
+  if (gen !== generation || dir !== activeDir()) return;
+  const file = `${dir}files/${hashKey(song.id)}-${Date.now()}${++sequence}.${ext}`;
+  let committed = false;
+  drafts.add(file);
   try {
+    await Db.beginDraft(dir, file);
+    if (gen !== generation || dir !== activeDir()) throw new Error('stale');
     const res = await FileSystem.downloadAsync(url, file);
     netTally('stream.view (cache)', Number(header(res.headers, 'content-length')) || 0);
     if (res.status !== 200 || isErrorBody(res.headers)) throw new Error(`HTTP ${res.status}`);
@@ -138,7 +151,7 @@ async function fetchOne(song: Song, target: Target): Promise<void> {
       throw new Error('stale');
     }
     const now = Date.now();
-    await Db.insert(dir, {
+    const done = Db.insert(dir, {
       id: song.id,
       uri: file,
       bytes,
@@ -147,6 +160,9 @@ async function fetchOne(song: Song, target: Target): Promise<void> {
       cachedAt: now,
       song: plain(song),
     });
+    publishing = { dir, id: song.id, uri: file, done };
+    try { await done; } finally { publishing = undefined; }
+    committed = true;
     if (activeDir() !== dir || gen !== generation) return;
     useSongCache.setState((st) => ({
       entries: { ...st.entries, [song.id]: { uri: file, bytes, bitRate, playedAt: now } },
@@ -154,8 +170,12 @@ async function fetchOne(song: Song, target: Target): Promise<void> {
     bump('cache · stored a song');
     await useSongCache.getState().trim();
   } catch {
-    await FileSystem.deleteAsync(file, { idempotent: true }).catch(() => {});
-    bump('cache · failed to store a song');
+    // Eviction may have failed after the new row committed. Only the
+    // journal can distinguish a draft from a published cache file.
+    bump(committed ? 'cache · deferred trim' : 'cache · failed to store a song');
+  } finally {
+    drafts.delete(file);
+    if (!committed) void Db.reclaim(dir, uri => !drafts.has(uri)).catch(() => {});
   }
 }
 
@@ -181,17 +201,26 @@ export const useSongCache = create<SongCacheState>((set, get) => ({
     const dir = activeDir();
     // The last profile's: two accounts of one server share their song ids.
     if (dir !== loadedDir) set({ entries: {} });
-    loadedDir = dir;
-    let entries: Record<string, CacheEntry> = {};
-    if (dir && (await FileSystem.getInfoAsync(dir).catch(() => null))?.exists) {
+    loadedDir = null;
+    const entries: Record<string, CacheEntry> = {};
+    if (dir) {
       try {
-        for (const { id, ...rest } of await Db.allRows(dir)) entries[id] = rest;
+        if ((await FileSystem.getInfoAsync(dir)).exists) {
+          if (run !== hydrateRun || dir !== activeDir()) return;
+          for (const { id, ...rest } of await Db.allRows(dir)) entries[id] = rest;
+        }
       } catch {
-        entries = {};
+        return;
       }
     }
     if (run !== hydrateRun || dir !== activeDir()) return;
+    loadedDir = dir;
     set({ entries });
+    if (dir) whenIdle(() => {
+      if (run === hydrateRun && dir === activeDir()) {
+        void Db.reclaim(dir, uri => run === hydrateRun && !drafts.has(uri)).catch(() => {});
+      }
+    });
   },
 
   want: (songs, targetFor) => {
@@ -230,26 +259,48 @@ export const useSongCache = create<SongCacheState>((set, get) => ({
     const dir = activeDir();
     const entries = get().entries;
     const gone = ids.filter((id) => entries[id]);
-    if (!dir || gone.length === 0) return;
+    if (!dir || dir !== loadedDir || gone.length === 0) return;
+    const owner = generation;
+    const current = () => dir === activeDir() && generation === owner;
+    try {
+      await Db.remove(dir, gone.map(id => ({ id, uri: entries[id].uri })), current);
+    } catch (error) {
+      if (current()) await get().hydrate();
+      throw error;
+    }
+    if (!current()) return;
     set((st) => {
       const next = { ...st.entries };
-      for (const id of gone) delete next[id];
+      for (const id of gone) if (next[id]?.uri === entries[id].uri) delete next[id];
       return { entries: next };
     });
-    await Db.remove(dir, gone).catch(() => {});
-    for (const id of gone) {
-      await FileSystem.deleteAsync(entries[id].uri, { idempotent: true }).catch(() => {});
+    if (await Db.reclaim(dir, uri => current() && !drafts.has(uri), Infinity)) {
+      throw new Error('Cache file removal pending');
     }
   },
 
   clear: async () => {
     const dir = activeDir();
+    if (!dir || dir !== loadedDir || clearing.has(dir)) throw new Error('Cache not ready');
+    clearing.add(dir);
     wanted = [];
-    generation++;
-    set({ entries: {} });
-    if (!dir) return;
-    await Db.closeCacheDb(dir);
-    await FileSystem.deleteAsync(dir, { idempotent: true }).catch(() => {});
+    hydrateRun++;
+    const owner = ++generation;
+    const current = () => dir === activeDir() && owner === generation;
+    const pending = publishing?.dir === dir ? publishing : undefined;
+    try {
+      if (pending) {
+        await pending.done;
+        if (!current()) throw new Error('Cache owner changed');
+        await Db.remove(dir, [{ id: pending.id, uri: pending.uri }], current);
+        if (!current()) throw new Error('Cache owner changed');
+      }
+      await get().remove(Object.keys(get().entries));
+      if (pending && await Db.reclaim(dir, uri => current() && !drafts.has(uri), Infinity)) {
+        throw new Error('Cache file removal pending');
+      }
+      if (!current()) throw new Error('Cache owner changed');
+    } finally { clearing.delete(dir); }
   },
 
   list: async () => {
@@ -311,5 +362,5 @@ useDownloads.subscribe((s, prev) => {
   const entries = useSongCache.getState().entries;
   const dups: string[] = [];
   for (const id in entries) if (s.files[id]) dups.push(id);
-  if (dups.length > 0) void useSongCache.getState().remove(dups);
+  if (dups.length > 0) void useSongCache.getState().remove(dups).catch(() => {});
 });

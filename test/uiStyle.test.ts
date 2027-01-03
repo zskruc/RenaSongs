@@ -3,6 +3,7 @@ import { registerHooks } from 'node:module';
 import { beforeEach, test } from 'node:test';
 
 import { isAppleMusicStyle, normalizeAlbumStyle, normalizePlaylistStyle, normalizeUiStyle } from '@/lib/uiStyle';
+import { DEFAULT_PLAYER_LAYOUT, PLAYER_LAYOUT_PRESETS } from '@/lib/playerControlLayout';
 
 // Exercise the real settings store, replacing platform I/O and theme effects.
 const storage = { profile: 'one', items: new Map<string, string>(), lookCalls: [] as string[] };
@@ -28,7 +29,7 @@ const hook = registerHooks({ resolve(specifier, context, next) {
   const stub = specifier === './auth' && context.parentURL?.endsWith('/store/settings.ts') ? auth : stubs.get(specifier);
   return stub ? { url: `data:text/javascript,${encodeURIComponent(stub)}`, shortCircuit: true } : next(specifier, context);
 } });
-const { useSettings, exportedSettings } = await import('@/store/settings');
+const { useSettings, exportedSettings, resetPlayerAppearance } = await import('@/store/settings');
 hook.deregister();
 
 beforeEach(async () => {
@@ -36,6 +37,48 @@ beforeEach(async () => {
   storage.profile = 'one';
   await useSettings.getState().hydrate();
   storage.lookCalls.length = 0;
+});
+
+test('player layout survives restart, export and import without changing classic controls or theme', async () => {
+  const settings = useSettings.getState();
+  settings.setPlayerButtonsLayout('centered');
+  const before = exportedSettings();
+  const layout = {
+    cover: PLAYER_LAYOUT_PRESETS.extended, lyrics: PLAYER_LAYOUT_PRESETS.minimal,
+    showLyricBar: true, showAlbum: true, volumeBelow: true,
+  };
+  settings.setPlayerLayout(layout);
+  assert.deepEqual(exportedSettings(), { ...before, playerLayout: layout });
+  assert.deepEqual(storage.lookCalls, []);
+  await settings.hydrate();
+  assert.deepEqual(useSettings.getState().playerLayout, layout);
+  const saved = exportedSettings();
+  storage.profile = 'two';
+  settings.setPlayerLayout(DEFAULT_PLAYER_LAYOUT);
+  assert.equal(storage.items.has('resonus.settings.two'), false);
+  await settings.hydrate();
+  assert.deepEqual(useSettings.getState().playerLayout, DEFAULT_PLAYER_LAYOUT);
+  settings.importSettings(saved);
+  assert.deepEqual(useSettings.getState().playerLayout, layout);
+  resetPlayerAppearance();
+  await settings.hydrate();
+  assert.deepEqual(useSettings.getState().playerLayout, DEFAULT_PLAYER_LAYOUT);
+  storage.profile = 'one';
+  await settings.hydrate();
+  assert.deepEqual(exportedSettings(), saved);
+});
+
+test('editor writes and imports share layout validation, older backups follow the original player', () => {
+  const settings = useSettings.getState();
+  const malformed = { cover: { bar: ['queue', 'queue', 'missing', 'favorite'] }, lyrics: false };
+  const expected = { ...DEFAULT_PLAYER_LAYOUT, cover: { ...DEFAULT_PLAYER_LAYOUT.cover, bar: ['queue'] } };
+  (settings.setPlayerLayout as (value: unknown) => void)(malformed);
+  assert.deepEqual(useSettings.getState().playerLayout, expected);
+  settings.importSettings({ playerLayout: malformed });
+  assert.deepEqual(exportedSettings().playerLayout, expected);
+  settings.importSettings({ playerButtonsLayout: 'centered' });
+  assert.deepEqual(useSettings.getState().playerLayout, DEFAULT_PLAYER_LAYOUT);
+  assert.equal(useSettings.getState().playerButtonsLayout, 'centered');
 });
 
 test('old profiles and unknown style values keep the original Spotify layout', async () => {
@@ -228,4 +271,45 @@ test('switching the playlist layout changes only its preference and normalizes p
   (settings.setPlaylistStyle as (value: unknown) => void)({ unexpected: 'compact' });
   assert.deepEqual(exportedSettings(), before);
   assert.deepEqual(storage.lookCalls, []);
+});
+
+test('artist name display is opt-in, saved per profile and reversible through settings import or reset', async () => {
+  const settings = useSettings.getState();
+  const before = exportedSettings();
+  assert.equal(settings.artistNameDisplay.enabled, false);
+  const display = { enabled: true, separators: [';', '/'], protectedNames: ['AC/DC'], joiner: ' · ' };
+  settings.setArtistNameDisplay({ ...display, separators: [';', ' ; ', '/'] });
+  await settings.hydrate();
+  assert.deepEqual(exportedSettings(), { ...before, artistNameDisplay: display });
+  const file = JSON.parse(JSON.stringify(exportedSettings()));
+  storage.profile = 'two';
+  await settings.hydrate();
+  assert.equal(useSettings.getState().artistNameDisplay.enabled, false);
+  settings.importSettings(file);
+  assert.deepEqual(useSettings.getState().artistNameDisplay, display);
+  settings.resetToDefaults();
+  assert.deepEqual(useSettings.getState().artistNameDisplay, before.artistNameDisplay);
+  settings.importSettings({ artistNameDisplay: { ...display, joiner: '\n' } });
+  assert.equal(useSettings.getState().artistNameDisplay.enabled, false);
+  storage.profile = 'one';
+  await settings.hydrate();
+  assert.deepEqual(exportedSettings(), file);
+});
+
+test('artwork panels persist per profile, reset with the player and migrate disabled', async () => {
+  const settings = useSettings.getState();
+  assert.equal(settings.playerCarousel.enabled, false);
+  const panels = { enabled: true, strip: false, pages: ['sound', 'player', 'lyrics'] as ('sound' | 'player' | 'lyrics')[], hidden: ['speed' as const] };
+  settings.setPlayerCarousel(panels);
+  await settings.hydrate();
+  assert.deepEqual(useSettings.getState().playerCarousel, panels);
+  storage.profile = 'two';
+  await settings.hydrate();
+  assert.equal(useSettings.getState().playerCarousel.enabled, false);
+  storage.profile = 'one';
+  await settings.hydrate();
+  assert.deepEqual(useSettings.getState().playerCarousel, panels);
+  resetPlayerAppearance();
+  assert.equal(useSettings.getState().playerCarousel.enabled, false);
+  assert.deepEqual(useSettings.getState().playerCarousel.hidden, []);
 });

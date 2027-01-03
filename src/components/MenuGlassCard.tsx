@@ -1,4 +1,4 @@
-import { createContext, forwardRef, type ComponentProps, type ReactNode, useCallback, useContext, useLayoutEffect, useState, useSyncExternalStore } from 'react';
+import { createContext, forwardRef, memo, type ComponentProps, type ReactNode, useCallback, useContext, useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { type LayoutChangeEvent, Pressable, StyleSheet, Text, View, type ViewProps, useWindowDimensions } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated from 'react-native-reanimated';
@@ -22,13 +22,12 @@ export const MENU_GLASS_RADIUS = 28;
 export const menuGlassScrimColor = (dark: boolean) => dark ? 'rgba(0,0,0,0.18)' : 'rgba(0,0,0,0.10)';
 const MenuCloseContext = createContext<((after: () => void) => void) | null>(null);
 const AnimatedMenuMorph = Animated.createAnimatedComponent(MenuMorphView);
+const CardBackdrop = memo(MenuGlassBackdrop);
 
 /** Fixed Yoga layout, separate native material/content tracks. Native motion
  * begins after attachment/pre-draw instead of racing creation of a Modal. */
-export function MenuMorphSurface({ children, style, radius = MENU_GLASS_RADIUS, motion, onLayout, menuDragEnabled = true, ...props }:
-  Omit<ViewProps, 'style'> & { style?: AnimatedViewStyle; radius?: number; motion?: MenuMorphController; menuDragEnabled?: boolean }) {
-  const fallback = useBottomSheetAnim(!motion, undefined, 'card');
-  const controller = motion ?? fallback.motion;
+export function MenuMorphSurface({ children, style, radius = MENU_GLASS_RADIUS, motion: controller, onLayout, menuDragEnabled = true, ...props }:
+  Omit<ViewProps, 'style'> & { style?: AnimatedViewStyle; radius?: number; motion: MenuMorphController; menuDragEnabled?: boolean }) {
   const [items] = useState(() => new MenuItemRegistry());
   const menuRows = useSyncExternalStore(items.subscribe, items.getSnapshot, items.getSnapshot);
   useLayoutEffect(() => { items.setSession(controller.sessionId, controller.open); }, [items, controller.sessionId, controller.open]);
@@ -42,7 +41,7 @@ export function MenuMorphSurface({ children, style, radius = MENU_GLASS_RADIUS, 
     sourceRect={controller.sourceRect} onMotionStart={controller.onMotionStart} onMotionComplete={controller.onMotionComplete}
     menuRows={menuRows} menuDragEnabled={menuDragEnabled} onMenuSelect={onMenuSelect}
     onLayout={(event) => { controller.onLayoutReady(); onLayout?.(event); }}>
-    <MenuGlassBackdrop radius={radius} />
+    <CardBackdrop radius={radius} />
     <View collapsable={false} style={{ flexShrink: 1, minHeight: 0, alignSelf: 'stretch' }}>{children}</View>
   </AnimatedMenuMorph></MenuItemsContext.Provider>;
 }
@@ -60,8 +59,7 @@ export const MenuGlassPanel = forwardRef<View, ViewProps & { radius?: number }>(
   );
 });
 
-/** One bounded surface for a menu's details, with the same material and anchor. */
-export function MenuGlassCardFrame({ children, onClose, backdropStyle, cardStyle, onLayout, maxWidth = 312, motion, menuDragEnabled }: {
+type CardProps = {
   children: ReactNode;
   onClose: () => void;
   backdropStyle?: AnimatedViewStyle;
@@ -70,15 +68,29 @@ export function MenuGlassCardFrame({ children, onClose, backdropStyle, cardStyle
   maxWidth?: number;
   motion?: MenuMorphController;
   menuDragEnabled?: boolean;
-}) {
-  useTheme();
+};
+
+/** A controlled modal already has a clock, scrim and completion owner. Mount
+ * the automatic controller only for standalone callers. */
+export function MenuGlassCardFrame(props: CardProps) {
+  return props.motion
+    ? <MenuCardLayout {...props} motion={props.motion} />
+    : <AutomaticMenuCard {...props} />;
+}
+
+function AutomaticMenuCard(props: CardProps) {
+  const automatic = useBottomSheetAnim(true, props.onClose, 'card');
+  return <MenuCardLayout {...props} motion={automatic.motion} dismiss={automatic.dismiss}
+    backdropStyle={props.backdropStyle ?? automatic.backdropStyle} />;
+}
+
+function MenuCardLayout({ children, onClose, backdropStyle, cardStyle, onLayout, maxWidth = 312, motion, menuDragEnabled, dismiss }:
+  CardProps & { motion: MenuMorphController; dismiss?: (after: () => void) => void }) {
   const dark = useThemeMode() === 'dark';
   const t = useT();
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
-  const automatic = useBottomSheetAnim(!motion, onClose, 'card');
-  const controller = motion ?? automatic.motion;
-  const close = () => motion ? onClose() : automatic.dismiss(onClose);
+  const close = () => dismiss ? dismiss(onClose) : onClose();
   // A Dialog window can resize for the keyboard independently of the Activity.
   const [bounds, setBounds] = useState<{ width: number; height: number } | null>(null);
   const width = bounds?.width ?? window.width;
@@ -92,14 +104,20 @@ export function MenuGlassCardFrame({ children, onClose, backdropStyle, cardStyle
       onStartShouldSetResponderCapture={(event) => { captureMenuTouchStart(event); return false; }}
       onMoveShouldSetResponderCapture={(event) => { captureMenuTouchMove(event); return false; }} onLayout={(event) => {
       const { width: nextWidth, height: nextHeight } = event.nativeEvent.layout;
-      setBounds((old) => old?.width === nextWidth && old.height === nextHeight ? old : { width: nextWidth, height: nextHeight });
+      // A full-size Dialog can report slightly different float precision
+      // from Dimensions. Only a real resize needs another layout commit.
+      if (Math.abs(window.width - nextWidth) < 0.01 && Math.abs(window.height - nextHeight) < 0.01) {
+        setBounds(null);
+      } else {
+        setBounds((old) => old?.width === nextWidth && old.height === nextHeight ? old : { width: nextWidth, height: nextHeight });
+      }
     }}>
       <Animated.View nativeID="resonus-menu-scrim" collapsable={false}
-        style={[StyleSheet.absoluteFill, { backgroundColor: menuGlassScrimColor(dark) }, backdropStyle ?? automatic.backdropStyle]}>
+        style={[StyleSheet.absoluteFill, { backgroundColor: menuGlassScrimColor(dark) }, backdropStyle]}>
         <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityRole="button" accessibilityLabel={t('Close')} />
       </Animated.View>
-      <MenuCloseContext.Provider value={motion ? null : automatic.dismiss}>
-        <MenuMorphSurface accessibilityViewIsModal onLayout={onLayout} motion={controller} menuDragEnabled={menuDragEnabled}
+      <MenuCloseContext.Provider value={dismiss ?? null}>
+        <MenuMorphSurface accessibilityViewIsModal onLayout={onLayout} motion={motion} menuDragEnabled={menuDragEnabled}
           style={[styles.card, { top, right: 16 + insets.right, width: cardWidth, maxHeight }, cardStyle]}>
           {children}
         </MenuMorphSurface>

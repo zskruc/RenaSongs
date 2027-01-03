@@ -112,7 +112,7 @@ function summariesReader() {
   runInNewContext(compile(fn.getText(ast)), { exports: api, guardDownloadedRead: h.read, useAuthStore: h.auth,
     auth: () => h.auth.getState().auth, isOffline: () => offline, profileScopeId: () => h.auth.getState().auth.id,
     Subsonic: { getPlaylists: (owner: unknown) => { assert.equal(owner, h.first); return gate.promise; } },
-    useLibraryMirror: { getState: () => ({ savePlaylists: () => writes.push('mirror') }) },
+    useLibraryMirror: { getState: () => ({ preparePlaylistCounts: () => undefined, savePlaylists: () => writes.push('mirror') }) },
     useLastPlayed: { getState: () => ({ forgetMissing: () => writes.push('history') }) },
     prefetchPlaylistDetails: async () => { writes.push('prefetch'); },
   });

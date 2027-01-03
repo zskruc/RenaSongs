@@ -32,7 +32,8 @@ function harness() {
   const Db = Object.fromEntries(['allAlbums', 'allArtists', 'allSongs'].map((method) => [method, (dir: string) => {
     const result = deferred<any[]>(); reads.push({ method, dir, result }); return result.promise;
   }]));
-  runInNewContext(code, { exports: api, useAuthStore: auth, ROOT_DIR: 'file:///downloads/',
+  const AppState = { currentState: 'active' };
+  runInNewContext(code, { AppState, exports: api, useAuthStore: auth, ROOT_DIR: 'file:///downloads/',
     hashKey: (value: string) => value, primaryUrl: (owner: { serverUrl: string }) => owner.serverUrl,
     timed: (_label: string, work: () => unknown) => work(), Db,
     normKey: (value: string) => value.toLowerCase(), UNKNOWN_ARTIST: 'Unknown', tg: (value: string) => value,
@@ -47,7 +48,7 @@ function harness() {
     ]);
   }
   const songsData = (dir: string, label: string, round = 0) => reads.filter((read) => read.dir === dir && read.method === 'allSongs')[round].result.resolve([{ id: label }]);
-  return { api, covers, reads, current, shelfData, songsData,
+  return { AppState, api, covers, reads, current, shelfData, songsData,
     switchTo: (serverUrl: string) => { auth.setState({ auth: { serverUrl, username: 'u' } }); return current(); } };
 }
 
@@ -118,7 +119,7 @@ function hydrationHarness(initialFiles: Record<string, string> = {}) {
   }).outputText;
   const reads: { dir: string; result: ReturnType<typeof deferred<Record<string, string>>> }[] = [];
   const timers: { fn: () => void; ms: number }[] = [], notes: string[] = [];
-  const store = createStore(() => ({ files: initialFiles, hydrated: false, dlBitRates: {} }));
+  const store = createStore(() => ({ files: initialFiles, hydrated: false, catalogReady: false, dlBitRates: {} }));
   let owner: string | null = 'A';
   const api: { cancel?: () => void; hydrate?: () => Promise<void> } = {};
   runInNewContext(binary, {
@@ -155,6 +156,7 @@ test('initial download-index failure waits once and uses the recovered catalog',
   h.reads[1].result.resolve(files);
   await pending;
   assert.equal(h.state().files, files);
+  assert.equal(h.state().catalogReady, true);
   assert.equal(h.state().hydrated, true);
   assert.deepEqual(h.notes, ['downloads hydrate: catalog read failed (attempt 1/2)']);
 });
@@ -170,6 +172,7 @@ test('two download-index failures release startup, retain the known index and om
   assert.equal(h.reads.length, 2);
   assert.equal(h.state().hydrated, true);
   assert.equal(h.state().files, known);
+  assert.equal(h.state().catalogReady, false);
   assert.equal(h.timers.length, 1);
   assert.deepEqual(h.notes, [1, 2].map((i) => `downloads hydrate: catalog read failed (attempt ${i}/2)`));
 });
@@ -185,4 +188,17 @@ test('an account switch during the retry wait retires the read, even when return
   assert.deepEqual(h.reads.map((read) => read.dir), ['A', 'A']);
   assert.equal(h.state().hydrated, true);
   assert.equal(h.state().files, genuineEmpty);
+});
+
+test('a late read can satisfy its caller without retaining a full catalog after backgrounding', async () => {
+  const h = harness(), dir = h.current(), first = h.api.catalog();
+  h.shelfData(dir, 'cached'); await tick();
+  h.AppState.currentState = 'background';
+  h.songsData(dir, 'old');
+  assert.equal((await first).songs[0].id, 'old');
+  h.AppState.currentState = 'active';
+  const next = h.api.catalog(); await tick();
+  h.songsData(dir, 'new', 1);
+  assert.equal((await next).songs[0].id, 'new');
+  assert.equal(h.reads.length, 4, 'only the songs are read again');
 });

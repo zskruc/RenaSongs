@@ -7,6 +7,7 @@ import ts from 'typescript';
 import { MenuRequestScope } from '@/lib/menuRequest';
 import { MenuMorphSession } from '@/lib/menuMorph';
 import { MenuItemRegistry } from '@/lib/menuItems';
+import { MAX_PITCH_SEMITONES } from '@/lib/trackTuning';
 
 type Element = { type: any; key?: string; props: Record<string, any> };
 type Scope = { slots: any[]; cursor: number };
@@ -20,7 +21,8 @@ function harness(kind: 'speed' | 'actions' | 'hook' | 'edges' = 'actions') {
   let current!: Scope;
   const scopes = new Map<string, Scope>(), effects: (() => void)[] = [];
   const endings: ((finished: boolean) => void)[] = [], rn: (() => void)[] = [];
-  const calls = { closed: 0, after: 0, selected: 0, defaultClose: 0, speed: 1 };
+  const calls = { controllers: 0, closed: 0, after: 0, selected: 0, defaultClose: 0, speed: 1,
+    tuning: null as { rate: number; semitones: number } | null };
   const edgeArgs: unknown[][] = [];
   const openRef = { current: () => {} };
   const hook: { current?: any } = {};
@@ -50,6 +52,7 @@ function harness(kind: 'speed' | 'actions' | 'hook' | 'edges' = 'actions') {
     },
     useContext: (context: { current: unknown }) => context.current,
     useSyncExternalStore: (_subscribe: unknown, getSnapshot: () => unknown) => getSnapshot(),
+    useMemo: memo,
     useCallback: (callback: unknown, deps: unknown[]) => memo(() => callback, deps),
     useEffect: (create: () => unknown, deps: unknown[]) => {
       const state = slot(() => ({ deps: undefined as unknown[] | undefined, cleanup: undefined as any }));
@@ -78,11 +81,11 @@ function harness(kind: 'speed' | 'actions' | 'hook' | 'edges' = 'actions') {
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 20, right: 0, bottom: 20, left: 0 }) },
     '@/components/Icon': { __esModule: true, default: 'Icon' },
     '@/components/glass': { GlassPressable: 'GlassPressable' }, '@/components/MenuGlassBackdrop': { MenuGlassBackdrop: 'Glass' },
-    '@/components/SettingsUI': { SwitchList: 'SwitchList' },
+    '@/components/SettingsUI': { SwitchList: 'SwitchList', SliderRow: 'SliderRow' },
     '@/components/MenuMorphItem': { MenuMorphItem: 'Pressable', MenuItemsContext: react.createContext(null) },
     '@/lib/menuItems': { MenuItemRegistry },
     '@/lib/menuRequest': { MenuRequestScope }, '@/i18n': { useT: () => (value: string) => value },
-    '@/lib/menuMorph': { MenuMorphSession },
+    '@/lib/menuMorph': { MenuMorphSession: class extends MenuMorphSession { constructor() { super(); calls.controllers++; } } },
     '@/lib/frameDiagnostics': { recordMenuFramePhase() {} },
     '@/lib/menuOrigin': { takeMenuOrigin: () => null, captureMenuTouchStart() {}, captureMenuTouchMove() {} },
     '../../modules/liquid-glass': { isMenuMorphAvailable: true, MenuMorphView: 'MenuMorph' },
@@ -90,12 +93,23 @@ function harness(kind: 'speed' | 'actions' | 'hook' | 'edges' = 'actions') {
       spacing: { sm: 8 }, radius: { lg: 14 }, fontSize: { md: 16 } },
     '@/theme/motion': { SHEET_IN: { duration: 240 }, SHEET_OUT: { duration: 160 }, motion: { reduceMotion: { essential: 0 } } },
     '@/lib/spokenPlayback': { SPOKEN_PLAYBACK_SPEEDS: [] },
+    '@/lib/trackTuning': { MAX_PITCH_SEMITONES },
     '@/store/equalizer': { useEqualizer: () => false },
+    '@/store/jukebox': { useJukebox: (select: (state: object) => unknown) => select({ active: false }) },
+    '@/store/settings': { useSettings: (select: (state: object) => unknown) => select({}) },
     '@/store/podcastPreferences': { usePodcastPreferences: (selector: (value: object) => unknown) => selector({ values: {} }) },
     '@/store/toast': { useToast: () => () => {} },
+    '@/store/upnp': { useUpnp: (select: (state: object) => unknown) => select({ connected: false }) },
     '@/store/player': { PLAYBACK_SPEEDS: [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2],
-      currentSong: () => null, spokenSettingsKey: () => undefined,
-      usePlayerStore: (select: (value: object) => unknown) => select({ speed: calls.speed, setSpeed: (value: number) => { calls.speed = value; } }) },
+      currentSong: () => ({ id: 'song' }), spokenSettingsKey: () => undefined,
+      canTuneCurrentTrack: () => true, currentTrackTuning: () => calls.tuning,
+      usePlayerStore: (select: (value: object) => unknown) => select({
+        speed: calls.speed, setSpeed: (value: number) => { calls.speed = value; },
+        setTrackTuning: (id: string, value: Partial<NonNullable<typeof calls.tuning>> | null) => {
+          assert.equal(id, 'song');
+          calls.tuning = value ? { rate: calls.speed, semitones: 0, ...calls.tuning, ...value } : null;
+        },
+      }) },
   };
   function load(file: string) {
     const output = ts.transpileModule(readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8'), {
@@ -128,6 +142,9 @@ function harness(kind: 'speed' | 'actions' | 'hook' | 'edges' = 'actions') {
       jsx('Pressable', { testID: 'select-option', onPress: () => close.select(() => { calls.selected++; }) }),
     ] }),
   });
+  // An imperative toolbar open only updates the modal. Recreate its parent
+  // render prop explicitly when simulating changed playlist data.
+  let actionOwner = kind === 'actions' ? root() : undefined;
   let tree: any;
   const render = () => {
     function visit(node: any, path: string): any {
@@ -149,7 +166,7 @@ function harness(kind: 'speed' | 'actions' | 'hook' | 'edges' = 'actions') {
       }
       return { ...node, props: { ...node.props, children: visit(node.props.children, `${path}.children`) } };
     }
-    do { dirty = false; tree = visit(root(), 'root'); while (effects.length) effects.shift()!(); } while (dirty);
+    do { dirty = false; tree = visit(actionOwner ?? root(), 'root'); while (effects.length) effects.shift()!(); } while (dirty);
     return tree;
   };
   const find = (type: string, predicate: (props: any) => boolean = () => true): Element[] => {
@@ -161,12 +178,52 @@ function harness(kind: 'speed' | 'actions' | 'hook' | 'edges' = 'actions') {
     return visit(tree);
   };
   render(); if (kind !== 'hook' && kind !== 'edges') { openRef.current(); render(); }
-  return { calls, hook, find, render, openRef, endings, edgeArgs,
+  return { refreshOwner: () => { actionOwner = root(); render(); }, hasPendingRender: () => dirty, calls, hook, find, render, openRef, endings, edgeArgs,
     press(type: string, predicate?: (props: any) => boolean) { const item = find(type, predicate)[0]; assert.ok(item); item.props.onPress(pressEvent()); render(); },
     finish() { render(); for (const done of endings.splice(0)) done(true); while (rn.length) rn.shift()!(); render(); },
     visible: () => find('Modal')[0]?.props.visible,
   };
 }
+
+test('a motion-only commit keeps menu row handlers but fresh data and a new session replace them', () => {
+  const h = harness();
+  const button = () => h.find('Pressable', (props) => props.testID === 'after-option')[0].props.onPress;
+  const original = button();
+  h.render();
+  assert.equal(button(), original);
+  h.refreshOwner();
+  const updated = button();
+  assert.notEqual(updated, original);
+  h.press('Pressable', (props) => props.testID === 'plain-option');
+  assert.equal(button(), updated, 'keep rendered rows during shrink and rebound');
+  h.finish();
+  assert.equal(h.find('Pressable', (props) => props.testID === 'after-option').length, 0);
+  h.openRef.current(); h.render();
+  assert.notEqual(button(), updated);
+  updated(); h.finish();
+  assert.equal(h.calls.after, 0, 'callbacks from a previous session must stay inert');
+  assert.equal(h.visible(), true);
+});
+
+test('a controlled sheet and a standalone card each allocate just one motion controller', () => {
+  for (const kind of ['actions', 'speed', 'edges'] as const) {
+    const h = harness(kind);
+    assert.equal(h.calls.controllers, 1);
+    const resize = (width: number, height: number) =>
+      h.find('GestureRoot')[0].props.onLayout({ nativeEvent: { layout: { width, height } } });
+    resize(400, 800);
+    assert.equal(h.hasPendingRender(), false, 'initial full-size layout must not trigger a second render');
+    resize(400, 460);
+    assert.equal(h.hasPendingRender(), true, 'keyboard resize must still update layout');
+    h.render();
+    resize(400, 460);
+    assert.equal(h.hasPendingRender(), false);
+    resize(400, 800);
+    assert.equal(h.hasPendingRender(), true, 'restore full height after the keyboard closes');
+    h.render();
+    assert.equal(h.calls.controllers, 1);
+  }
+});
 
 test('the actual SpeedSheet X accepts a native press event and closes without executing it', () => {
   const h = harness('speed'); assert.equal(h.visible(), true);
@@ -220,6 +277,20 @@ test('changing actual playback speed retains the card until an explicit close', 
   const h = harness('speed'); h.press('Pressable', (props) => props.children?.props.children === '1.5×'); h.render();
   assert.equal(h.calls.speed, 1.5); assert.equal(h.visible(), true); assert.equal(h.endings.length, 0);
   h.press('GlassPressable', (props) => props.accessibilityLabel === 'Close'); h.finish(); assert.equal(h.visible(), false);
+});
+
+test('only-this-song directs rate and pitch changes to the current track while leaving the common speed alone', () => {
+  const h = harness('speed');
+  const temporary = () => h.find('SwitchList')[0].props.options[0];
+  temporary().onChange(true); h.render();
+  h.press('Pressable', (props) => props.children?.props.children === '0.75×'); h.render();
+  h.find('SliderRow')[0].props.onChange(4); h.render();
+  assert.deepEqual(h.calls.tuning, { rate: 0.75, semitones: 4 });
+  assert.equal(h.calls.speed, 1);
+  assert.equal(h.visible(), true);
+  temporary().onChange(false); h.render();
+  assert.equal(h.calls.tuning, null);
+  assert.equal(h.find('SliderRow').length, 0);
 });
 
 test('SheetModal applies safe selections immediately once while retaining its native window for exit', () => {

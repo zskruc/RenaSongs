@@ -18,11 +18,12 @@ export async function exportLocalPodcastBackup(owner = personalOwner()): Promise
   const progress = await readListeningExtra<LocalPodcastProgressMap>('local-podcast-progress-v1', scope, owns); owner.check();
   return validateLocalPodcastBackup({ version: 1, source: scope.source, progress: progress ?? {} });
 }
-export async function restoreLocalPodcastBackup(raw: unknown, owner = personalOwner()): Promise<void> {
+export async function restoreLocalPodcastBackup(raw: unknown, owner = personalOwner(), replace = false): Promise<void> {
   const value = validateLocalPodcastBackup(raw), scope = customizationScope(), owns = captureCustomizationOwner(scope, owner.current); owner.check();
   if (scope.profile !== owner.profile || value.source !== scope.source) throw new Error('Restore local podcast progress only to the same library source');
   await flushLocalPodcastProgress(); owner.check(); invalidateLocalPodcastProgress();
   await updateListeningExtra<LocalPodcastProgressMap>('local-podcast-progress-v1', (previous) => {
+    if (replace) return value.progress;
     const merged = validateLocalPodcastProgress(previous);
     for (const [id, entry] of Object.entries(value.progress)) if (!merged[id] || entry.updatedAt > merged[id].updatedAt) merged[id] = entry;
     return validateLocalPodcastProgress(merged);

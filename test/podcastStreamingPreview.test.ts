@@ -92,7 +92,7 @@ function harness() {
     'expo/fetch': { fetch: async (url: string, options: any) => {
       requests.push({ url, ...options }); const next = responses.shift(); assert.ok(next, 'unexpected extra request'); return next.value;
     } },
-    './netGate': { assertCanRequest() { if (manual()) throw new Error('Offline'); }, isManualOffline: manual, OfflineError: class extends Error {} },
+    '@/store/networkType': { noNetwork: async () => false }, './netGate': { assertCanRequest() { if (manual()) throw new Error('Offline'); }, isManualOffline: manual, OfflineError: class extends Error {} },
     '@/store/auth': { profileScopeId: () => auth.getState().auth.username, useAuthStore: auth },
     '@/lib/localLibrary': { hashKey: hash },
     '@/store/podcastDownloads': { usePodcastDownloads: { getState: () => ({ download: async (...values: any[]) => { downloaded.push(values); }, deleteShow: async () => {} }) } },

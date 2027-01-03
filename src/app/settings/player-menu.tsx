@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { PlayerMenuPreview } from '@/components/PlayerSettingsPreviews';
 import { DockScrollView } from '@/components/DockScrollView';
 import { SelectList, SettingRow, SettingsGroup, SettingsPage, SwitchList,
   settingsStyles } from '@/components/SettingsUI';
@@ -18,6 +19,7 @@ export default function PlayerMenuSettings() {
   });
 
   return <SettingsPage title={t('Customize player menu')}>
+    {hydrated && <PlayerMenuPreview kind={kind} hidden={hidden} />}
     <DockScrollView contentContainerStyle={settingsStyles.content}>
       <SettingsGroup>
         <SelectList

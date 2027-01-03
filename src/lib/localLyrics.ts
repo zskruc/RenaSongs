@@ -1,5 +1,5 @@
 /**
- * Lyrics for local/offline music, in order of preference:
+ * Lyrics for local/offline music, in default order of preference:
  *
  * 1. `.ttml` or `.lrc` file next to the audio file (same name), in that order
  *    as Navidrome reads them. Also covers downloads: when downloading a song
@@ -14,7 +14,8 @@ import { fetch } from 'expo/fetch';
 import Constants from 'expo-constants';
 import * as FileSystem from 'expo-file-system/legacy';
 
-import { type Song, type SongLyrics } from '@/api/subsonic';
+import type { Song, SongLyrics } from '@/api/subsonic';
+import type { LyricFilePriority } from '@/store/settings';
 import { hashKey, readTags } from './localLibrary';
 import { clipCueLyrics } from './cue';
 import { parseLrc } from './lrc';
@@ -58,44 +59,71 @@ async function readTextIfExists(uri: string, bounded = false): Promise<string | 
   }
 }
 
-/** Reads on-device lyrics only: sibling `.ttml`, `.lrc`, then embedded USLT. */
-async function getFileLyrics(song: Song): Promise<SongLyrics | null> {
-  const uri = song.localUri;
-  if (!uri) return null;
-  // 1) .ttml next to the audio file, ahead of the .lrc: with both there, it is
-  // the one timed word by word (#165).
-  const ttmlUri = siblingUri(uri, '.ttml');
-  const ttmlText = ttmlUri ? await readTextIfExists(ttmlUri) : null;
-  const fromTtml = ttmlText ? parseTtml(ttmlText) : null;
-  if (fromTtml) return clipCueLyrics(song, fromTtml);
+type FileOrigin = 'ttml' | 'lrc' | 'embedded';
+const FILE_ORDER: Record<LyricFilePriority, readonly FileOrigin[]> = {
+  auto: ['ttml', 'lrc', 'embedded'],
+  timing: ['ttml', 'lrc', 'embedded'],
+  lrc: ['lrc', 'ttml', 'embedded'],
+  embedded: ['embedded', 'ttml', 'lrc'],
+};
 
-  // 2) .lrc next to the audio file.
-  const lrcUri = siblingLrcUri(uri);
-  const lrcText = lrcUri ? await readTextIfExists(lrcUri) : null;
-  const fromFile = lrcText ? parseLrc(lrcText) : null;
-  if (fromFile) return clipCueLyrics(song, fromFile);
-
-  // 3) Embedded USLT (may contain LRC-style timestamps inside).
-  const tags = await readTags(uri);
-  return clipCueLyrics(song, tags?.lyrics ? parseLrc(tags.lyrics) : null);
+async function readFileSource(song: Song, uri: string, origin: FileOrigin, bounded = false): Promise<SongLyrics | null> {
+  let lyrics: SongLyrics | null;
+  if (origin === 'embedded') {
+    const tags = await readTags(uri).catch(() => null);
+    lyrics = tags?.lyrics ? parseLrc(tags.lyrics) : null;
+  } else {
+    const file = siblingUri(uri, `.${origin}`);
+    const text = file ? await readTextIfExists(file, bounded) : null;
+    lyrics = text ? (origin === 'ttml' ? parseTtml(text) : parseLrc(text)) : null;
+  }
+  // Score only the requested CUE track. Its start must be subtracted exactly once.
+  return clipCueLyrics(song, lyrics);
 }
 
-/** The source picker reads the three real file sources separately, not just
- * the first match. The normal playback path above keeps its early return. */
+/** An enhanced line with one timestamp around the entire text is still line-timed. */
+function timingRank(lyrics: SongLyrics): number {
+  if (!lyrics.synced) return 0;
+  for (const { words } of lyrics.lines) {
+    if (!words || words.length < 2) continue;
+    let first = -1;
+    for (const word of words) {
+      if (!word.value.trim() || !Number.isFinite(word.start)) continue;
+      if (first < 0) first = word.start;
+      else if (word.start > first) return 2;
+    }
+  }
+  return 1;
+}
+
+/** Default and file-first orders stop at the first match. Timing mode only
+ * reads as far as the first word-timed source, keeping default order for ties. */
+async function getFileLyrics(song: Song, priority: LyricFilePriority): Promise<SongLyrics | null> {
+  if (!song.localUri) return null;
+  let best: SongLyrics | null = null;
+  let bestRank = -1;
+  for (const origin of FILE_ORDER[priority]) {
+    const lyrics = await readFileSource(song, song.localUri, origin);
+    if (!lyrics) continue;
+    const rank = priority === 'timing' ? timingRank(lyrics) : 2;
+    if (rank <= bestRank) continue;
+    best = Object.defineProperty(lyrics, 'origin', { value: origin });
+    bestRank = rank;
+    if (rank === 2) break;
+  }
+  return best;
+}
+
+/** The source picker reads every real file separately, independent of playback preference. */
 export async function getOnDeviceLyricCandidates(song: Song, current = () => true): Promise<LyricCandidate[]> {
   if (!song.localUri) return [];
   const candidates: LyricCandidate[] = [];
-  for (const [ext, kind, parse] of [['.ttml', 'sidecar-ttml', parseTtml], ['.lrc', 'sidecar-lrc', parseLrc]] as const) {
-    const uri = siblingUri(song.localUri, ext);
-    const text = uri ? await readTextIfExists(uri, true) : null;
+  for (const origin of FILE_ORDER.auto) {
+    const lyrics = await readFileSource(song, song.localUri, origin, true);
     if (!current()) throw new Error('Lyrics request stopped');
-    const lyrics = clipCueLyrics(song, text ? parse(text) : null);
+    const kind = origin === 'embedded' ? origin : `sidecar-${origin}` as const;
     if (lyrics) candidates.push({ id: kind, kind, lyrics });
   }
-  const tags = await readTags(song.localUri);
-  if (!current()) throw new Error('Lyrics request stopped');
-  const embedded = clipCueLyrics(song, tags?.lyrics ? parseLrc(tags.lyrics) : null);
-  if (embedded) candidates.push({ id: 'embedded', kind: 'embedded', lyrics: embedded });
   return candidates;
 }
 
@@ -129,21 +157,27 @@ export async function findLrclibCandidates(song: Song, options: { stillCurrent: 
 
 /**
  * Local/offline lyrics. Normally on-device first with LRCLIB as fallback; with
- * `preferOnline` the order flips (LRCLIB first, on-device as fallback). LRCLIB
- * is only used when `allowOnline` is set.
+ * `preferOnline` the default order flips. Explicit file preferences try the
+ * device first. LRCLIB is only used when `allowOnline` is set.
  */
 export async function getLocalLyrics(
   song: Song,
   allowOnline: boolean,
   preferOnline = false,
+  priority: LyricFilePriority = 'auto',
 ): Promise<SongLyrics | null> {
-  if (allowOnline && preferOnline) {
-    return (await getOnlineLyrics(song)) ?? (await getFileLyrics(song));
+  if (allowOnline && preferOnline && priority === 'auto') {
+    return (await getOnlineLyrics(song)) ?? (await getFileLyrics(song, priority));
   }
-  const fromFile = await getFileLyrics(song);
-  if (fromFile) return clipCueLyrics(song, fromFile);
+  const fromFile = await getFileLyrics(song, priority);
+  if (fromFile) return fromFile;
   if (allowOnline) return getOnlineLyrics(song);
   return null;
+}
+
+function lrclibLyrics(text: string): SongLyrics | null {
+  const lyrics = parseLrc(text);
+  return lyrics && Object.defineProperty(lyrics, 'origin', { value: 'lrclib' });
 }
 
 /**
@@ -156,7 +190,7 @@ export async function getOnlineLyrics(song: Song, options: { strict?: boolean; s
   const file = `${LRCLIB_CACHE_DIR}v2_${hashKey(JSON.stringify([song.id, song.artist, song.title, song.album, song.duration]))}.lrc`;
   const cached = await readTextIfExists(file);
   if (options.stillCurrent && !options.stillCurrent()) throw new Error('Lyrics request stopped');
-  if (cached) return parseLrc(cached);
+  if (cached) return lrclibLyrics(cached);
   const text = await fetchLrclib(song, options);
   if (!text) return null;
   if (options.stillCurrent && !options.stillCurrent()) throw new Error('Lyrics request stopped');
@@ -169,7 +203,7 @@ export async function getOnlineLyrics(song: Song, options: { strict?: boolean; s
   } catch {
     // Without cache we still work; it would just repeat the request.
   }
-  return parseLrc(text);
+  return lrclibLyrics(text);
 }
 
 interface LrclibResult {

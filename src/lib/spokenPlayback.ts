@@ -11,3 +11,23 @@ export function spokenPlaybackKey(song: Song | null | undefined, kind: Listening
   const owner = song.albumId || (song.album ? JSON.stringify([song.album, song.albumArtist ?? song.artist]) : song.id);
   return JSON.stringify([kind, song.albumId ? 'album' : song.album ? 'tag' : 'track', owner]);
 }
+
+// Delay and rewind in seconds. Log interpolation makes short breaks matter
+// without turning a long break into an unbounded seek.
+const REWIND_STEPS = [[5, 0], [15, 2], [60, 5], [600, 15], [3600, 30], [28800, 120], [259200, 300]] as const;
+
+export function spokenResumePosition(position: number, awaySec: number, limitSec: number, floor: number, slept: boolean) {
+  if (!Number.isFinite(position) || position <= 0 || !Number.isFinite(limitSec) || limitSec <= 0
+    || !Number.isFinite(awaySec) || awaySec < 0) return position;
+  let amount = 0;
+  for (let i = 1; i < REWIND_STEPS.length; ++i) {
+    const [start, from] = REWIND_STEPS[i - 1];
+    const [end, to] = REWIND_STEPS[i];
+    if (awaySec <= start) break;
+    amount = awaySec >= end ? to : from + (to - from) * Math.log(awaySec / start) / Math.log(end / start);
+    if (awaySec <= end) break;
+  }
+  const back = Math.min(limitSec, Math.max(slept ? 30 : 0, Math.round(amount)));
+  const first = Number.isFinite(floor) ? Math.max(0, floor) : 0;
+  return Math.min(position, Math.max(first, position - back));
+}

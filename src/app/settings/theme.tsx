@@ -3,6 +3,8 @@
  * accent colour of whichever one is on screen — each keeps its own. All of it
  * applies the moment it is chosen.
  */
+import { LauncherIconPicker } from '@/components/LauncherIconPicker';
+import { LinearGradient } from 'expo-linear-gradient';
 import { DockScrollView } from '@/components/DockScrollView';
 import { ColorPickerDialog } from '@/components/ColorPickerDialog';
 import Icon from '@/components/Icon';
@@ -266,6 +268,20 @@ export default function ThemeSettings() {
             { value: 'artwork', label: t('Follow album artwork') },
           ]}
         />
+        <View style={styles.accentPreview}>
+          <LinearGradient colors={[colors.accentVivid, colors.accent]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
+            style={styles.previewTile}>
+            <Icon size={25} color={colors.onAccent} name="musical-notes" />
+          </LinearGradient>
+          <View style={{ flex: 1, gap: 3 }}>
+            <Text style={styles.previewLabel}>{artworkColorActive || accentSource === 'manual' ? t('Current theme color') : t('Fallback theme color')}</Text>
+            <Text style={styles.autoDescription}>{t(accentSource === 'artwork' ? 'Follow album artwork' : 'Choose a color')}</Text>
+          </View>
+          <View style={styles.previewPill}>
+            <Icon name="play" color={colors.onAccent} size={17} />
+            <Text style={styles.previewText} numberOfLines={1}>{t('Play')}</Text>
+          </View>
+        </View>
         {accentSource === 'manual' ? <View style={styles.paletteBody}>
           <Text style={styles.subLabel}>{t('Palette')}</Text>
           <Swatches value={accent} onPick={(hex) => setAccentColor(hex, mode)} />
@@ -277,15 +293,12 @@ export default function ThemeSettings() {
             onEdit={() => setPickerOpen(true)}
           />
         </View> : <View style={styles.paletteBody}>
-          <View style={styles.accentPreview}>
-            <View style={[styles.previewDot, { backgroundColor: colors.accent }]} />
-            <Text style={styles.previewLabel}>{artworkColorActive ? t('Current theme color') : t('Fallback theme color')}</Text>
-          </View>
           <Text style={styles.autoDescription}>
             {t('Follows the current album cover. Covers without a clear color use your saved color.')}
           </Text>
         </View>}
         </SettingsGroup>
+        <LauncherIconPicker />
         {pickerOpen ? (
           <ColorPickerDialog
             initialColor={customAccentColor || accent}
@@ -306,8 +319,10 @@ const styles = themed((colors) => ({
   paletteBody: { padding: spacing.lg },
   subLabel: { color: colors.textSecondary, fontSize: fontSize.xs, marginBottom: spacing.sm },
   secondSubLabel: { marginTop: spacing.lg },
-  accentPreview: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  previewDot: { width: 24, height: 24, borderRadius: 12 },
+  accentPreview: { paddingHorizontal: 14, paddingVertical: 12, minHeight: 68, flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  previewTile: { width: 50, height: 50, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
+  previewPill: { backgroundColor: colors.accent, borderRadius: 24, minHeight: 38, maxWidth: '36%', paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 5 },
+  previewText: { fontSize: 14, fontWeight: '600', color: colors.onAccent, flexShrink: 1 },
   previewLabel: { color: colors.text, fontSize: fontSize.sm, flexShrink: 1 },
   autoDescription: { color: colors.textSecondary, fontSize: fontSize.xs, lineHeight: 20, marginTop: spacing.sm },
   swatches: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.lg },

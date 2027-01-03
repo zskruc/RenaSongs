@@ -23,29 +23,32 @@ export default function SongMetadataEditor() {
   const [busy, setBusy] = useState(false), [error, setError] = useState(false);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  const defaults = useMemo(() => raw && ready ? Object.fromEntries(METADATA_FIELDS.map((field) => [field, String(saved?.patch[field] ?? raw[field] ?? '')])) : undefined, [raw, ready, saved]);
+  const defaults = useMemo(() => raw && ready ? Object.fromEntries(METADATA_FIELDS.map((field) => [field, String(saved?.patch[field] ?? saved?.embedded?.[field] ?? raw[field] ?? '')])) : undefined, [raw, ready, saved]);
   const fields = draft?.song === raw && draft.saved === saved ? draft.fields : defaults;
   const patch = useMemo(() => {
     if (!raw || !fields) return undefined;
-    const value: SongMetadataPatch = {};
+    const value: SongMetadataPatch = { ...saved?.patch };
     for (const field of METADATA_FIELDS) {
+      delete value[field];
+      const base = saved?.embedded?.[field] ?? raw[field];
       const text = fields[field]?.trim() ?? '';
       if (numeric(field)) {
-        if (!text && raw[field] === undefined) continue;
+        if (!text && base === undefined) continue;
         const number = text ? Number(text) : 0;
         if (!Number.isInteger(number) || number < 0 || number > 99999) return undefined;
-        if (number !== raw[field]) Object.assign(value, { [field]: number });
-      } else if (text !== (raw[field] ?? '')) Object.assign(value, { [field]: text });
+        if (number !== base) Object.assign(value, { [field]: number });
+      } else if (text !== (base ?? '')) Object.assign(value, { [field]: text });
     }
     return value;
-  }, [fields, raw]);
-  const preview = raw && patch ? applySongDisplay(raw, { [raw.id]: { version: 1, original: metadataFields(raw), patch } }, state.aliases) : displayed;
+  }, [fields, raw, saved]);
+  const preview = raw && patch ? applySongDisplay(raw, { [raw.id]: { version: 1, original: metadataFields(raw), patch, embedded: saved?.embedded } }, state.aliases) : displayed;
   const save = async (restore = false) => {
     if (!raw || !ready || busy || !restore && !patch) return;
     const current = captureCustomizationOwner(scope, () => alive.current); setBusy(true); setError(false);
-    try { await writeLocalCustomization(scope, 'song-metadata', raw.id, restore || !Object.keys(patch!).length ? undefined : {
-      version: 1, patch, original: metadataFields(raw), ...(raw.albumId ? { albumId: raw.albumId } : {}), ...(raw.artistId ? { artistId: raw.artistId } : {}),
-    }, current); if (current()) { await useLocalMetadata.getState().hydrate(scope, true); if (current()) { setDraft(undefined); useToast.getState().show(t(restore ? 'Original metadata restored' : 'Local metadata saved')); } } }
+    try { await writeLocalCustomization(scope, 'song-metadata', raw.id, restore || (!Object.keys(patch!).length && !saved?.embedded) ? undefined : {
+      version: 1, patch, original: metadataFields(raw), ...(saved?.embedded ? { embedded: saved.embedded } : {}),
+      ...(raw.albumId ? { albumId: raw.albumId } : {}), ...(raw.artistId ? { artistId: raw.artistId } : {}),
+    }, current, { expected: saved }); if (current()) { await useLocalMetadata.getState().hydrate(scope, true); if (current()) { setDraft(undefined); useToast.getState().show(t(restore ? 'Original metadata restored' : 'Local metadata saved')); } } }
     catch { if (current()) setError(true); } finally { if (alive.current) setBusy(false); }
   };
   return <SettingsPage title={t('Local song corrections')}><DockScrollView contentContainerStyle={settingsStyles.content} keyboardShouldPersistTaps="handled">

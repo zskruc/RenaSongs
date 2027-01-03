@@ -1,5 +1,6 @@
 /** Recording identity and bounded, literal FTS tokens shared by cache/search. */
 import type { LyricLine, Song, SongLyrics } from '@/api/subsonic';
+import { matchesReading } from './lyricWords';
 import { recommendationSong } from './dailyRecommendations';
 import { sourceSong } from './sourceSongMetadata';
 
@@ -32,6 +33,8 @@ export function validLyricDocument(value: unknown): value is SongLyrics {
       && (line.start === undefined || time(line.start))
       && (line.translation === undefined || typeof line.translation === 'string' && line.translation.length <= 16000)
       && (line.romanization === undefined || typeof line.romanization === 'string' && line.romanization.length <= 16000)
+      && (line.romanizationWords === undefined || matchesReading(line.romanization, line.romanizationWords)
+        && (wordCount += line.romanizationWords.length) <= 50000)
       && (line.words === undefined || Array.isArray(line.words) && line.words.length <= 2000
         && (wordCount += line.words.length) <= 50000 && line.words.every((word) => !!word && typeof word === 'object'
           && typeof word.value === 'string' && word.value.length <= 16000 && time(word.start)

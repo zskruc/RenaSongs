@@ -56,6 +56,17 @@ export async function setItem(key: string, value: string): Promise<void> {
   }
 }
 
+/** Profile removal must remain retryable after a failed key-store operation. */
+export async function deleteItemStrict(key: string): Promise<void> {
+  if (isWeb) {
+    const storage = globalThis.localStorage;
+    if (!storage) throw new Error('Persistent storage is unavailable');
+    storage.removeItem(key);
+    return;
+  }
+  await SecureStore.deleteItemAsync(key);
+}
+
 export async function deleteItem(key: string): Promise<void> {
   if (isWeb) {
     try {

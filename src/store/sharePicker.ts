@@ -6,12 +6,15 @@
  * asks and then hands the link to the system.
  */
 import { create } from 'zustand';
+import type { PlatformTrack } from '@/lib/musicPlatformLinks';
 
 export interface ShareTarget {
   /** Song, album or playlist id, as the server knows it. */
   id: string;
   /** Its name, used as the share's description and in the sheet's title. */
   name?: string;
+  /** Public catalog metadata for the music-platform links view. */
+  platformTrack?: PlatformTrack;
 }
 
 interface SharePickerState {

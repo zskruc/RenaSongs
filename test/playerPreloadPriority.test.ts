@@ -41,17 +41,17 @@ function harness(enabled = true) {
     source: null, sourceHref: null, isPlaying: true };
   const loads: { id: string; result: ReturnType<typeof deferred<boolean>> }[] = [];
   const requests: string[] = [];
-  const settings = { preloadUpcoming: enabled };
+  const settings = { preloadUpcoming: enabled, preloadCount: 5 };
   const warmer = new StreamWarming({ timeoutMs: 120_000, slots: createSlots(4),
     canRequest: (owner, id) => settings.preloadUpcoming && !authState.offline && owner === authState.auth
-      && state.queue.slice(state.index + 1, state.index + 6).some((song: { id: string }) => song.id === id),
+      && state.queue.slice(state.index + 1, state.index + 1 + settings.preloadCount).some((song: { id: string }) => song.id === id),
     request: async (url) => { requests.push(url); } });
   const exported: Record<string, any> = {};
   const noop = () => {};
   let generation = 0;
   const set = (next: Record<string, unknown>) => { Object.assign(state, next); exported.warmUpcoming(); };
   runInNewContext(executable, {
-    captureSnapshot, restoreSnapshot, cueDeletionBlocked, exports: exported, streamWarming: warmer, bootQuiet: false, PRELOAD_AHEAD: 5, listeningIntent: 0,
+    captureSnapshot, restoreSnapshot, cueDeletionBlocked, exports: exported, streamWarming: warmer, bootQuiet: false, listeningIntent: 0,
     newPlaybackQueueGeneration: () => `queue-${++generation}`, playedSavedQueueId: undefined, installingSavedQueueId: undefined,
     loadToken: 0, resumeSeekGeneration: 0, savedQueueScope: () => authState.auth.serverUrl, markPlayedHere: noop,
     rememberListeningState: noop, currentListeningSource: () => undefined, sessionSpace: () => 'music', isAudiobookTrack: () => false, currentSong: (value: any) => value.queue[value.index] ?? null,
@@ -139,4 +139,17 @@ test('disabled preloading stays silent, and a thrown native load cannot leave a 
   assert.equal(h.warmer.held, false);
   const next = h.play('b'); h.loads[1].result.resolve(true); await next; await tick();
   assert.deepEqual(h.requests, []);
+});
+
+test('the chosen preload window limits actual requests after the requested song starts', async (t) => {
+  for (const count of [1, 2, 5, 8]) {
+    const h = harness(); t.after(() => h.warmer.reset());
+    h.settings.preloadCount = count;
+    const work = h.play('a', 11); await tick();
+    assert.equal(h.requests.length, 0);
+    h.loads[0].result.resolve(true); await work;
+    // Wait for the entire serial promise chain, not a fixed count of microtasks.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.deepEqual(h.requests, h.state.queue.slice(1, count + 1).map((song: { id: string }) => song.id));
+  }
 });

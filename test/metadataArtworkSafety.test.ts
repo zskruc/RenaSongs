@@ -29,13 +29,15 @@ function harness() {
   const raw = new DatabaseSync(':memory:'), files = new Map<string, Uint8Array>(), deleted: string[] = [], copied: { from: string; to: string }[] = [];
   const downloaded = deferred<void>(), copyStarted = deferred<void>();
   let downloadGate: Promise<void> | undefined, copyGate: Promise<void> | undefined, commits = 0;
-  const operation = { scope: { profile: 'A', source: 'server' }, current: () => true };
+  const controller = new AbortController();
+  const operation = { scope: { profile: 'A', source: 'server' }, current: () => true, signal: controller.signal };
+  let abortOnCommit = false;
   const database: any = { execAsync: async (sql: string) => raw.exec(sql),
     getFirstAsync: async (sql: string, ...args: any[]) => raw.prepare(sql).get(...args),
     getAllAsync: async (sql: string, ...args: any[]) => raw.prepare(sql).all(...args),
     runAsync: async (sql: string, ...args: any[]) => raw.prepare(sql).run(...args),
     withExclusiveTransactionAsync: async (work: (tx: any) => Promise<void>) => {
-      raw.exec('BEGIN IMMEDIATE'); try { await work(database); raw.exec('COMMIT'); commits++; }
+      raw.exec('BEGIN IMMEDIATE'); try { await work(database); raw.exec('COMMIT'); commits++; if (abortOnCommit) controller.abort(); }
       catch (error) { raw.exec('ROLLBACK'); throw error; }
     } };
   const fs = { documentDirectory: 'file:///app/', EncodingType: { Base64: 'base64' },
@@ -64,11 +66,25 @@ function harness() {
   const previous = { uri: `${directory}previous.gif`, bytes: gif.length, mime: 'image/gif', updatedAt: 1 };
   files.set(previous.uri, gif.slice()); files.set('file:///picked-new.gif', gif.slice());
   return { raw, files, deleted, copied, repository, artwork, operation, previous, downloaded, copyStarted, commits: () => commits,
+    cancelAfterCommit: () => { abortOnCommit = true; },
     blockDownload: (gate: Promise<void>) => { downloadGate = gate; }, blockCopy: (gate: Promise<void>) => { copyGate = gate; },
     init: () => repository.saveMetadataRecord('artwork', 'artist:artist', previous, operation),
     saved: () => repository.readMetadataRecord('artwork', 'artist:artist', operation),
     close: () => raw.close() };
 }
+
+test('cancellation immediately after SQLite commit leaves the replacement readable, not a dangling URI', async () => {
+  const h = harness();
+  try {
+    await h.init(); h.cancelAfterCommit();
+    await assert.rejects(h.artwork.savePickedMetadataArtwork('file:///picked-new.gif', 'artist', 'artist', h.operation), /cancel/i);
+    const stored = await h.repository.readMetadataRecord('artwork', 'artist:artist', { ...h.operation, signal: undefined });
+    assert.equal(stored.uri, h.copied[0].to);
+    assert.deepEqual(h.files.get(stored.uri), gif);
+    assert.equal(h.files.has(h.previous.uri), false);
+    assert.equal(h.files.has('file:///picked-new.gif'), true);
+  } finally { h.close(); }
+});
 
 test('actual SQLite artwork CAS keeps a hand-picked image that wins while a remote download or copy is in progress', async () => {
   for (const phase of ['download', 'copy']) {

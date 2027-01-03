@@ -1,3 +1,5 @@
+import { displayedCount } from '@/lib/catalog/playlistCounts';
+import { usePlaylistDisplayCounts } from '@/store/libraryMirror';
 /**
  * Every playlist on the server, as a section of the Explore tab.
  *
@@ -72,6 +74,7 @@ const SORTS: { key: LibrarySort; label: string }[] = (
 export function PlaylistsBrowser({ embedded, actionRef, searchOpen, downloaded, favoriteIds }: BrowserProps & {
   favoriteIds?: ReadonlySet<string>;
 }) {
+  const counts = usePlaylistDisplayCounts();
   const downloadedState = useDownloadedPlaylistState();
   const complete = downloadedState.data;
   const listRef = useRef<FlatList<Playlist>>(null);
@@ -195,10 +198,10 @@ export function PlaylistsBrowser({ embedded, actionRef, searchOpen, downloaded, 
                 <Text style={styles.rowTitle} numberOfLines={1}>
                   {item.name}
                 </Text>
-                {item.songCount != null ? (
+                {displayedCount(item, counts) != null ? (
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
                     {complete?.has(item.id) ? <Icon name="arrow-down-circle" size={13} color={colors.accent} /> : null}
-                    <Text style={styles.rowSub}>{songsLabel(item.songCount, lang)}</Text>
+                    <Text style={styles.rowSub}>{songsLabel(displayedCount(item, counts) ?? 0, lang)}</Text>
                   </View>
                 ) : null}
               </View>

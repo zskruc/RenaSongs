@@ -32,7 +32,8 @@ export function pathOfUri(uri: string): string {
 /** The path of the folder a tree URI was granted for (`primary:Music`). */
 export function pathOfTree(treeUri: string): string {
   const tree = treeUri.lastIndexOf('/tree/');
-  const raw = tree >= 0 ? treeUri.slice(tree + '/tree/'.length).split('/')[0] : treeUri;
+  // On iOS the folder is a plain `file://`.
+  const raw = tree >= 0 ? treeUri.slice(tree + '/tree/'.length).split('/')[0] : treeUri.replace(/^file:\/\//, '');
   return decodeUri(raw);
 }
 
@@ -122,6 +123,8 @@ function segments(path: string): string[] {
       // Not encoded after all: a name with a percent sign in it.
     }
   }
+  // A Mac can write "é" as an "e" plus an accent; the phone, as one letter.
+  clean = clean.normalize('NFC');
   const out: string[] = [];
   for (const part of clean.split('/')) {
     if (!part || part === '.') continue;
@@ -141,7 +144,7 @@ function segments(path: string): string[] {
  */
 export function m3uMatcher(
   songs: { id: string; uri: string }[],
-): (entry: string, playlistDir: string) => string | undefined {
+): (entry: string, playlistDir: string, requireFolder?: boolean) => string | undefined {
   const byName = new Map<string, { id: string; parts: string[] }[]>();
   for (const song of songs) {
     const parts = segments(pathOfUri(song.uri).replace(/^[^/:]*:/, ''));
@@ -151,7 +154,7 @@ export function m3uMatcher(
     if (list) list.push({ id: song.id, parts });
     else byName.set(name, [{ id: song.id, parts }]);
   }
-  return (entry, playlistDir) => {
+  return (entry, playlistDir, requireFolder = false) => {
     if (/^[a-z][a-z0-9+.-]*:\/\//i.test(entry) && !/^file:/i.test(entry)) return undefined;
     const absolute = /^([a-z]:)?[\\/]/i.test(entry) || /^file:/i.test(entry);
     const parts = segments(absolute ? entry : `${playlistDir.replace(/^[^/:]*:/, '')}/${entry}`);
@@ -174,6 +177,8 @@ export function m3uMatcher(
         best = c.id; tied = false;
       } else if (shared === bestShared && c.id !== best) { tied = true; }
     }
+    // A missing file in folder A must not borrow a same-named track in B.
+    if (requireFolder && parts.length > 1 && bestShared < (absolute ? 2 : parts.length)) return undefined;
     return tied ? undefined : best;
   };
 }

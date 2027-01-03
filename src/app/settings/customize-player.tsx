@@ -1,10 +1,13 @@
+import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { DockScrollView } from '@/components/DockScrollView';
 import { LyricsPreferenceSections } from '@/components/LyricsPreferenceSections';
 import { PlayerButtonsEditor } from '@/components/PlayerButtonsEditor';
 import { PlayerPreferenceSections } from '@/components/PlayerPreferenceSections';
-import { PlayerPreview, type PlayerPreviewPage } from '@/components/PlayerPreview';
+import Icon from '@/components/Icon';
+import { PlayerPreviewStage } from '@/components/PlayerPreviewStage';
+import type { PlayerPreviewPage } from '@/components/PlayerPreview';
 import { SettingRow, SettingsGroup, SettingsPage, settingsStyles } from '@/components/SettingsUI';
 import { useAccent } from '@/hooks/useAccent';
 import { useT } from '@/i18n';
@@ -20,10 +23,9 @@ const PAGES: { key: PlayerPreviewPage; title: string }[] = [
 
 export default function CustomizePlayer() {
   const t = useT();
+  const router = useRouter();
   useTheme();
   const accent = useAccent();
-  const { width, height } = useWindowDimensions();
-  const compact = height < 640 && width > 620;
   const [page, selectPage] = useState<PlayerPreviewPage>('player');
   const [reordering, setReordering] = useState(false);
   const classic = useSettings((s) => s.playerPresentation) === 'resonus';
@@ -43,14 +45,12 @@ export default function CustomizePlayer() {
   };
 
   return (
-    <SettingsPage title={t('Customize player')}>
-      <View style={[styles.body, compact && styles.landscape]}>
-        <View style={[styles.stage, compact && styles.stageLandscape]}>
-          <PlayerPreview page={page} />
-          <Pressable accessibilityRole="button" hitSlop={6} onPress={restore}>
-            <Text style={[styles.restore, { color: accent }]}>{t('Restore defaults')}</Text>
-          </Pressable>
-        </View>
+    <SettingsPage title={t('Customize player')} headerAction={
+      <Pressable accessibilityRole="button" accessibilityLabel={t('Restore defaults')} hitSlop={8} onPress={restore}>
+        <Icon name="refresh" size={22} color={accent} />
+      </Pressable>
+    }>
+      <PlayerPreviewStage page={page}>
         <View style={styles.controls}>
           <ScrollView
             horizontal showsHorizontalScrollIndicator={false}
@@ -77,9 +77,15 @@ export default function CustomizePlayer() {
             </>
           ) : (
             <DockScrollView key={page} contentContainerStyle={settingsStyles.content}>
+              {!classic && page !== 'queue' && (
+                <SettingsGroup>
+                  <SettingRow icon="options-outline" label={t('Player style and controls')} chevron
+                    onPress={() => router.push({ pathname: '/settings/player-layout', params: { page } })} />
+                </SettingsGroup>
+              )}
               {page === 'player' && classic && (
                 <SettingsGroup>
-                  <SettingRow label={t('Bottom row')} chevron onPress={() => setReordering(true)} />
+                  <SettingRow icon="albums-outline" label={t('Bottom row')} chevron onPress={() => setReordering(true)} />
                 </SettingsGroup>
               )}
               {page === 'lyrics'
@@ -88,17 +94,12 @@ export default function CustomizePlayer() {
             </DockScrollView>
           )}
         </View>
-      </View>
+      </PlayerPreviewStage>
     </SettingsPage>
   );
 }
 
 const styles = themed((colors) => ({
-  body: { flex: 1 },
-  landscape: { flexDirection: 'row' },
-  stage: { alignItems: 'center', justifyContent: 'center', paddingVertical: spacing.xs },
-  stageLandscape: { paddingHorizontal: spacing.xl },
-  restore: { paddingHorizontal: spacing.sm, paddingVertical: spacing.sm, fontSize: fontSize.sm, fontWeight: '600' },
   controls: { flex: 1 },
   tabs: { flexGrow: 0, flexShrink: 0 },
   tabsContent: { gap: spacing.sm, paddingHorizontal: spacing.lg, paddingBottom: spacing.md },

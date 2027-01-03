@@ -1,0 +1,8 @@
+[
+  {"id": "Classic", "background": "#650019", "foreground": "#FFF3E0"},
+  {"id": "Ink", "background": "#171923", "foreground": "#EFE9DE"},
+  {"id": "Sea", "background": "#075D60", "foreground": "#CEFFF0"},
+  {"id": "Rose", "background": "#FFD4D7", "foreground": "#96264B"},
+  {"id": "Cobalt", "background": "#254BAA", "foreground": "#FCF9EE"},
+  {"id": "Paper", "background": "#F4EDE0", "foreground": "#372843"}
+]

@@ -5,14 +5,19 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
   {
     "id": "/settings/about",
     "route": "/settings/about",
-    "title": "About & diagnostics",
-    "chinese": "关于与诊断",
-    "section": "About & diagnostics",
+    "title": "Version & updates",
+    "chinese": "版本与更新",
+    "section": "Version & updates",
     "breadcrumbs": [
-      "About & diagnostics"
+      "About",
+      "Version & updates"
     ],
     "aliases": [
-      "关于与诊断"
+      "About & diagnostics",
+      "关于与诊断",
+      "关于",
+      "Maintenance",
+      "维护"
     ]
   },
   {
@@ -20,12 +25,18 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/about",
     "title": "Version",
     "chinese": "版本",
-    "section": "About & diagnostics",
+    "section": "Version & updates",
     "breadcrumbs": [
-      "About & diagnostics"
+      "About",
+      "Version & updates"
     ],
     "aliases": [
-      "关于与诊断"
+      "About & diagnostics",
+      "关于与诊断",
+      "关于",
+      "版本与更新",
+      "Maintenance",
+      "维护"
     ],
     "anchor": "Version"
   },
@@ -34,26 +45,62 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/about",
     "title": "Check for updates",
     "chinese": "检查更新",
-    "section": "About & diagnostics",
+    "section": "Version & updates",
     "breadcrumbs": [
-      "About & diagnostics"
+      "About",
+      "Version & updates"
     ],
     "aliases": [
-      "关于与诊断"
+      "About & diagnostics",
+      "关于与诊断",
+      "关于",
+      "版本与更新",
+      "Maintenance",
+      "维护"
     ],
     "anchor": "Check for updates"
+  },
+  {
+    "id": "/settings/about#Update channel",
+    "route": "/settings/about",
+    "title": "Update channel",
+    "chinese": "更新通道",
+    "section": "Version & updates",
+    "breadcrumbs": [
+      "About",
+      "Version & updates"
+    ],
+    "aliases": [
+      "About & diagnostics",
+      "关于与诊断",
+      "Stable releases",
+      "稳定版",
+      "Stable and preview releases",
+      "稳定版和测试版",
+      "关于",
+      "版本与更新",
+      "Maintenance",
+      "维护"
+    ],
+    "anchor": "Update channel"
   },
   {
     "id": "/settings/about#Check for updates automatically",
     "route": "/settings/about",
     "title": "Check for updates automatically",
     "chinese": "自动检查更新",
-    "section": "About & diagnostics",
+    "section": "Version & updates",
     "breadcrumbs": [
-      "About & diagnostics"
+      "About",
+      "Version & updates"
     ],
     "aliases": [
-      "关于与诊断"
+      "About & diagnostics",
+      "关于与诊断",
+      "关于",
+      "版本与更新",
+      "Maintenance",
+      "维护"
     ],
     "anchor": "Check for updates automatically"
   },
@@ -62,12 +109,18 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/about",
     "title": "FAQ",
     "chinese": "常见问题",
-    "section": "About & diagnostics",
+    "section": "Version & updates",
     "breadcrumbs": [
-      "About & diagnostics"
+      "About",
+      "Version & updates"
     ],
     "aliases": [
-      "关于与诊断"
+      "About & diagnostics",
+      "关于与诊断",
+      "关于",
+      "版本与更新",
+      "Maintenance",
+      "维护"
     ],
     "anchor": "FAQ"
   },
@@ -76,12 +129,18 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/about",
     "title": "Report a bug",
     "chinese": "报告问题",
-    "section": "About & diagnostics",
+    "section": "Version & updates",
     "breadcrumbs": [
-      "About & diagnostics"
+      "About",
+      "Version & updates"
     ],
     "aliases": [
-      "关于与诊断"
+      "About & diagnostics",
+      "关于与诊断",
+      "关于",
+      "版本与更新",
+      "Maintenance",
+      "维护"
     ],
     "anchor": "Report a bug"
   },
@@ -90,12 +149,18 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/about",
     "title": "Measure performance",
     "chinese": "性能测量",
-    "section": "About & diagnostics",
+    "section": "Version & updates",
     "breadcrumbs": [
-      "About & diagnostics"
+      "About",
+      "Version & updates"
     ],
     "aliases": [
-      "关于与诊断"
+      "About & diagnostics",
+      "关于与诊断",
+      "关于",
+      "版本与更新",
+      "Maintenance",
+      "维护"
     ],
     "anchor": "Measure performance"
   },
@@ -104,12 +169,18 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/about",
     "title": "Share diagnostic report",
     "chinese": "分享诊断报告",
-    "section": "About & diagnostics",
+    "section": "Version & updates",
     "breadcrumbs": [
-      "About & diagnostics"
+      "About",
+      "Version & updates"
     ],
     "aliases": [
-      "关于与诊断"
+      "About & diagnostics",
+      "关于与诊断",
+      "关于",
+      "版本与更新",
+      "Maintenance",
+      "维护"
     ],
     "anchor": "Share diagnostic report"
   },
@@ -120,11 +191,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "服务器账号",
     "section": "Server account",
     "breadcrumbs": [
-      "Account",
+      "Library",
+      "Account & connection",
       "Server account"
     ],
     "aliases": [
-      "服务器账号"
+      "Account",
+      "资料库",
+      "账号与连接"
     ]
   },
   {
@@ -134,11 +208,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "用户名",
     "section": "Server account",
     "breadcrumbs": [
-      "Account",
+      "Library",
+      "Account & connection",
       "Server account"
     ],
     "aliases": [
-      "服务器账号"
+      "Account",
+      "服务器账号",
+      "资料库",
+      "账号与连接"
     ],
     "anchor": "Username"
   },
@@ -149,11 +227,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "登录方式",
     "section": "Server account",
     "breadcrumbs": [
-      "Account",
+      "Library",
+      "Account & connection",
       "Server account"
     ],
     "aliases": [
-      "服务器账号"
+      "Account",
+      "服务器账号",
+      "资料库",
+      "账号与连接"
     ],
     "anchor": "Signs in with"
   },
@@ -164,11 +246,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "保存",
     "section": "Server account",
     "breadcrumbs": [
-      "Account",
+      "Library",
+      "Account & connection",
       "Server account"
     ],
     "aliases": [
-      "服务器账号"
+      "Account",
+      "服务器账号",
+      "资料库",
+      "账号与连接"
     ],
     "anchor": "Save"
   },
@@ -179,11 +265,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "取消",
     "section": "Server account",
     "breadcrumbs": [
-      "Account",
+      "Library",
+      "Account & connection",
       "Server account"
     ],
     "aliases": [
-      "服务器账号"
+      "Account",
+      "服务器账号",
+      "资料库",
+      "账号与连接"
     ],
     "anchor": "Cancel"
   },
@@ -194,11 +284,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "名称",
     "section": "Server account",
     "breadcrumbs": [
-      "Account",
+      "Library",
+      "Account & connection",
       "Server account"
     ],
     "aliases": [
-      "服务器账号"
+      "Account",
+      "服务器账号",
+      "资料库",
+      "账号与连接"
     ],
     "anchor": "Name"
   },
@@ -209,11 +303,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "电子邮箱",
     "section": "Server account",
     "breadcrumbs": [
-      "Account",
+      "Library",
+      "Account & connection",
       "Server account"
     ],
     "aliases": [
-      "服务器账号"
+      "Account",
+      "服务器账号",
+      "资料库",
+      "账号与连接"
     ],
     "anchor": "Email"
   },
@@ -224,11 +322,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "编辑账号资料",
     "section": "Server account",
     "breadcrumbs": [
-      "Account",
+      "Library",
+      "Account & connection",
       "Server account"
     ],
     "aliases": [
-      "服务器账号"
+      "Account",
+      "服务器账号",
+      "资料库",
+      "账号与连接"
     ],
     "anchor": "Edit account details"
   },
@@ -239,11 +341,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "重试",
     "section": "Server account",
     "breadcrumbs": [
-      "Account",
+      "Library",
+      "Account & connection",
       "Server account"
     ],
     "aliases": [
-      "服务器账号"
+      "Account",
+      "服务器账号",
+      "资料库",
+      "账号与连接"
     ],
     "anchor": "Retry"
   },
@@ -254,11 +360,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "正在读取…",
     "section": "Server account",
     "breadcrumbs": [
-      "Account",
+      "Library",
+      "Account & connection",
       "Server account"
     ],
     "aliases": [
-      "服务器账号"
+      "Account",
+      "服务器账号",
+      "资料库",
+      "账号与连接"
     ],
     "anchor": "Loading…"
   },
@@ -269,11 +379,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "在本机保存新密码",
     "section": "Server account",
     "breadcrumbs": [
-      "Account",
+      "Library",
+      "Account & connection",
       "Server account"
     ],
     "aliases": [
-      "服务器账号"
+      "Account",
+      "服务器账号",
+      "资料库",
+      "账号与连接"
     ],
     "anchor": "Save password on this device"
   },
@@ -284,11 +398,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "修改密码",
     "section": "Server account",
     "breadcrumbs": [
-      "Account",
+      "Library",
+      "Account & connection",
       "Server account"
     ],
     "aliases": [
-      "服务器账号"
+      "Account",
+      "服务器账号",
+      "资料库",
+      "账号与连接"
     ],
     "anchor": "Change password"
   },
@@ -299,12 +417,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "有声书",
     "section": "Audiobooks",
     "breadcrumbs": [
+      "Playback",
       "Podcasts & long audio",
       "Audiobooks"
     ],
     "aliases": [
       "播客与长音频",
-      "有声书"
+      "播放",
+      "Audiobooks & chapters",
+      "有声书与章节"
     ]
   },
   {
@@ -314,12 +435,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "浏览有声书",
     "section": "Audiobooks",
     "breadcrumbs": [
+      "Playback",
       "Podcasts & long audio",
       "Audiobooks"
     ],
     "aliases": [
       "播客与长音频",
-      "有声书"
+      "有声书",
+      "播放",
+      "Audiobooks & chapters",
+      "有声书与章节"
     ],
     "anchor": "Browse audiobooks"
   },
@@ -330,12 +455,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "保存有声书进度",
     "section": "Audiobooks",
     "breadcrumbs": [
+      "Playback",
       "Podcasts & long audio",
       "Audiobooks"
     ],
     "aliases": [
       "播客与长音频",
-      "有声书"
+      "有声书",
+      "播放",
+      "Audiobooks & chapters",
+      "有声书与章节"
     ],
     "anchor": "Save audiobook progress"
   },
@@ -346,12 +475,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "继续播放时回退",
     "section": "Audiobooks",
     "breadcrumbs": [
+      "Playback",
       "Podcasts & long audio",
       "Audiobooks"
     ],
     "aliases": [
       "播客与长音频",
-      "有声书"
+      "有声书",
+      "播放",
+      "Audiobooks & chapters",
+      "有声书与章节"
     ],
     "anchor": "Rewind on resume"
   },
@@ -362,12 +495,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "删除有声书进度",
     "section": "Audiobooks",
     "breadcrumbs": [
+      "Playback",
       "Podcasts & long audio",
       "Audiobooks"
     ],
     "aliases": [
       "播客与长音频",
-      "有声书"
+      "有声书",
+      "播放",
+      "Audiobooks & chapters",
+      "有声书与章节"
     ],
     "anchor": "Delete audiobook progress"
   },
@@ -378,17 +515,36 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "已缓存歌曲",
     "section": "Cached songs",
     "breadcrumbs": [
+      "Library",
       "Downloads & storage",
       "Cached songs"
     ],
     "aliases": [
       "下载与存储",
-      "已缓存歌曲",
-      "Cached songs",
-      "下载与离线"
+      "Downloads & offline",
+      "下载与离线",
+      "资料库",
+      "Storage cleanup",
+      "存储清理"
     ],
     "legacyIds": [
       "/settings/downloads#Cached songs"
+    ]
+  },
+  {
+    "id": "/settings/car",
+    "route": "/settings/car",
+    "title": "Android Auto",
+    "chinese": "Android Auto",
+    "section": "Android Auto",
+    "breadcrumbs": [
+      "Playback",
+      "Android Auto"
+    ],
+    "aliases": [
+      "This device",
+      "设备",
+      "播放"
     ]
   },
   {
@@ -398,16 +554,17 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "本机章节",
     "section": "Local chapters",
     "breadcrumbs": [
+      "Playback",
       "Podcasts & long audio",
       "Local chapters"
     ],
     "aliases": [
       "播客与长音频",
-      "本机章节",
-      "Local chapters",
+      "Listening tools",
       "收听工具",
-      "Listening sessions",
-      "收听状态"
+      "播放",
+      "Audiobooks & chapters",
+      "有声书与章节"
     ],
     "legacyIds": [
       "/settings/listening-tools#Local chapters"
@@ -420,12 +577,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "导入 TXT / JSON 章节",
     "section": "Local chapters",
     "breadcrumbs": [
+      "Playback",
       "Podcasts & long audio",
       "Local chapters"
     ],
     "aliases": [
       "播客与长音频",
-      "本机章节"
+      "本机章节",
+      "播放",
+      "Audiobooks & chapters",
+      "有声书与章节"
     ],
     "anchor": "Import TXT / JSON chapters"
   },
@@ -436,12 +597,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "恢复发布者提供的章节",
     "section": "Local chapters",
     "breadcrumbs": [
+      "Playback",
       "Podcasts & long audio",
       "Local chapters"
     ],
     "aliases": [
       "播客与长音频",
-      "本机章节"
+      "本机章节",
+      "播放",
+      "Audiobooks & chapters",
+      "有声书与章节"
     ],
     "anchor": "Restore publisher chapters"
   },
@@ -452,12 +617,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "应用导入的章节",
     "section": "Local chapters",
     "breadcrumbs": [
+      "Playback",
       "Podcasts & long audio",
       "Local chapters"
     ],
     "aliases": [
       "播客与长音频",
-      "本机章节"
+      "本机章节",
+      "播放",
+      "Audiobooks & chapters",
+      "有声书与章节"
     ],
     "anchor": "Apply chapter import"
   },
@@ -468,12 +637,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "取消",
     "section": "Local chapters",
     "breadcrumbs": [
+      "Playback",
       "Podcasts & long audio",
       "Local chapters"
     ],
     "aliases": [
       "播客与长音频",
-      "本机章节"
+      "本机章节",
+      "播放",
+      "Audiobooks & chapters",
+      "有声书与章节"
     ],
     "anchor": "Cancel"
   },
@@ -484,12 +657,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "章节结束后停止",
     "section": "Local chapters",
     "breadcrumbs": [
+      "Playback",
       "Podcasts & long audio",
       "Local chapters"
     ],
     "aliases": [
       "播客与长音频",
-      "本机章节"
+      "本机章节",
+      "播放",
+      "Audiobooks & chapters",
+      "有声书与章节"
     ],
     "anchor": "Stop after chapter"
   },
@@ -500,14 +677,257 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "当前章节结束后停止",
     "section": "Local chapters",
     "breadcrumbs": [
+      "Playback",
       "Podcasts & long audio",
       "Local chapters"
     ],
     "aliases": [
       "播客与长音频",
-      "本机章节"
+      "本机章节",
+      "播放",
+      "Audiobooks & chapters",
+      "有声书与章节"
     ],
     "anchor": "Stop after current chapter"
+  },
+  {
+    "id": "/settings/comments",
+    "route": "/settings/comments",
+    "title": "Comment services",
+    "chinese": "评论服务",
+    "section": "Comment services",
+    "breadcrumbs": [
+      "Services & integrations",
+      "Comment services"
+    ],
+    "aliases": [
+      "Player & lyrics",
+      "播放器与歌词",
+      "Player carousel",
+      "播放器转轮",
+      "Now playing strip",
+      "显示正在播放栏",
+      "服务与集成"
+    ],
+    "legacyIds": [
+      "/settings/player#Comment services"
+    ]
+  },
+  {
+    "id": "/settings/comments#Enabled",
+    "route": "/settings/comments",
+    "title": "Enabled",
+    "chinese": "启用",
+    "section": "Comment services",
+    "breadcrumbs": [
+      "Services & integrations",
+      "Comment services"
+    ],
+    "aliases": [
+      "Player & lyrics",
+      "播放器与歌词",
+      "评论服务",
+      "服务与集成"
+    ],
+    "anchor": "Enabled"
+  },
+  {
+    "id": "/settings/comments#Authorization & headers",
+    "route": "/settings/comments",
+    "title": "Authorization & headers",
+    "chinese": "认证与请求头",
+    "section": "Comment services",
+    "breadcrumbs": [
+      "Services & integrations",
+      "Comment services"
+    ],
+    "aliases": [
+      "Player & lyrics",
+      "播放器与歌词",
+      "评论服务",
+      "服务与集成"
+    ],
+    "anchor": "Authorization & headers"
+  },
+  {
+    "id": "/settings/comments#Use saved credentials on the new host",
+    "route": "/settings/comments",
+    "title": "Use saved credentials on the new host",
+    "chinese": "允许新主机使用已保存的认证信息",
+    "section": "Comment services",
+    "breadcrumbs": [
+      "Services & integrations",
+      "Comment services"
+    ],
+    "aliases": [
+      "Player & lyrics",
+      "播放器与歌词",
+      "评论服务",
+      "服务与集成"
+    ],
+    "anchor": "Use saved credentials on the new host"
+  },
+  {
+    "id": "/settings/comments#Remove header {n}",
+    "route": "/settings/comments",
+    "title": "Remove header {n}",
+    "chinese": "删除请求头 {n}",
+    "section": "Comment services",
+    "breadcrumbs": [
+      "Services & integrations",
+      "Comment services"
+    ],
+    "aliases": [
+      "Player & lyrics",
+      "播放器与歌词",
+      "评论服务",
+      "服务与集成"
+    ],
+    "anchor": "Remove header {n}"
+  },
+  {
+    "id": "/settings/comments#Add custom header",
+    "route": "/settings/comments",
+    "title": "Add custom header",
+    "chinese": "添加自定义请求头",
+    "section": "Comment services",
+    "breadcrumbs": [
+      "Services & integrations",
+      "Comment services"
+    ],
+    "aliases": [
+      "Player & lyrics",
+      "播放器与歌词",
+      "评论服务",
+      "服务与集成"
+    ],
+    "anchor": "Add custom header"
+  },
+  {
+    "id": "/settings/comments#Test with current song",
+    "route": "/settings/comments",
+    "title": "Test with current song",
+    "chinese": "用当前歌曲测试",
+    "section": "Comment services",
+    "breadcrumbs": [
+      "Services & integrations",
+      "Comment services"
+    ],
+    "aliases": [
+      "Player & lyrics",
+      "播放器与歌词",
+      "评论服务",
+      "服务与集成"
+    ],
+    "anchor": "Test with current song"
+  },
+  {
+    "id": "/settings/comments#Delete comment service",
+    "route": "/settings/comments",
+    "title": "Delete comment service",
+    "chinese": "删除评论服务",
+    "section": "Comment services",
+    "breadcrumbs": [
+      "Services & integrations",
+      "Comment services"
+    ],
+    "aliases": [
+      "Player & lyrics",
+      "播放器与歌词",
+      "评论服务",
+      "服务与集成"
+    ],
+    "anchor": "Delete comment service"
+  },
+  {
+    "id": "/settings/comments#Loading…",
+    "route": "/settings/comments",
+    "title": "Loading…",
+    "chinese": "正在读取…",
+    "section": "Comment services",
+    "breadcrumbs": [
+      "Services & integrations",
+      "Comment services"
+    ],
+    "aliases": [
+      "Player & lyrics",
+      "播放器与歌词",
+      "评论服务",
+      "服务与集成"
+    ],
+    "anchor": "Loading…"
+  },
+  {
+    "id": "/settings/comments#Add comment service",
+    "route": "/settings/comments",
+    "title": "Add comment service",
+    "chinese": "添加评论服务",
+    "section": "Comment services",
+    "breadcrumbs": [
+      "Services & integrations",
+      "Comment services"
+    ],
+    "aliases": [
+      "Player & lyrics",
+      "播放器与歌词",
+      "评论服务",
+      "服务与集成"
+    ],
+    "anchor": "Add comment service"
+  },
+  {
+    "id": "/settings/comments#Hidden comments",
+    "route": "/settings/comments",
+    "title": "Hidden comments",
+    "chinese": "已隐藏的评论",
+    "section": "Comment services",
+    "breadcrumbs": [
+      "Services & integrations",
+      "Comment services"
+    ],
+    "aliases": [
+      "Player & lyrics",
+      "播放器与歌词",
+      "评论服务",
+      "服务与集成"
+    ],
+    "anchor": "Hidden comments"
+  },
+  {
+    "id": "/settings/comments#Blocked authors",
+    "route": "/settings/comments",
+    "title": "Blocked authors",
+    "chinese": "已屏蔽的作者",
+    "section": "Comment services",
+    "breadcrumbs": [
+      "Services & integrations",
+      "Comment services"
+    ],
+    "aliases": [
+      "Player & lyrics",
+      "播放器与歌词",
+      "评论服务",
+      "服务与集成"
+    ],
+    "anchor": "Blocked authors"
+  },
+  {
+    "id": "/settings/comments#Clear comment filters",
+    "route": "/settings/comments",
+    "title": "Clear comment filters",
+    "chinese": "清除本机屏蔽记录",
+    "section": "Comment services",
+    "breadcrumbs": [
+      "Services & integrations",
+      "Comment services"
+    ],
+    "aliases": [
+      "Player & lyrics",
+      "播放器与歌词",
+      "评论服务",
+      "服务与集成"
+    ],
+    "anchor": "Clear comment filters"
   },
   {
     "id": "/settings/customize-player",
@@ -516,13 +936,19 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "自定义播放器",
     "section": "Customize player",
     "breadcrumbs": [
-      "Player & lyrics",
+      "Appearance",
+      "Player",
       "Customize player"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
-      "自定义播放器",
-      "Customize player"
+      "Player carousel",
+      "播放器转轮",
+      "Now playing strip",
+      "显示正在播放栏",
+      "外观",
+      "播放器"
     ],
     "legacyIds": [
       "/settings/player#Customize player"
@@ -535,10 +961,13 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "备份与迁移",
     "section": "Backup & transfer",
     "breadcrumbs": [
+      "Sync & backup",
       "Backup & transfer"
     ],
     "aliases": [
-      "备份与迁移"
+      "同步与备份",
+      "Maintenance",
+      "维护"
     ]
   },
   {
@@ -548,13 +977,13 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "诊断",
     "section": "Diagnostics",
     "breadcrumbs": [
-      "About & diagnostics",
+      "About",
       "Diagnostics"
     ],
     "aliases": [
+      "About & diagnostics",
       "关于与诊断",
-      "诊断",
-      "Diagnostics"
+      "关于"
     ],
     "legacyIds": [
       "/settings/about#Diagnostics"
@@ -567,12 +996,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "显示帧率浮层",
     "section": "Diagnostics",
     "breadcrumbs": [
-      "About & diagnostics",
+      "About",
       "Diagnostics"
     ],
     "aliases": [
+      "About & diagnostics",
       "关于与诊断",
-      "诊断"
+      "诊断",
+      "关于"
     ],
     "anchor": "Show frame rate overlay"
   },
@@ -583,12 +1014,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "共享报告",
     "section": "Diagnostics",
     "breadcrumbs": [
-      "About & diagnostics",
+      "About",
       "Diagnostics"
     ],
     "aliases": [
+      "About & diagnostics",
       "关于与诊断",
-      "诊断"
+      "诊断",
+      "关于"
     ],
     "anchor": "Share report"
   },
@@ -599,12 +1032,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "重新开始",
     "section": "Diagnostics",
     "breadcrumbs": [
-      "About & diagnostics",
+      "About",
       "Diagnostics"
     ],
     "aliases": [
+      "About & diagnostics",
       "关于与诊断",
-      "诊断"
+      "诊断",
+      "关于"
     ],
     "anchor": "Start over"
   },
@@ -615,16 +1050,17 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "搜索结果布局",
     "section": "Search result layout",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
+      "Home & browsing",
       "Search result layout"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
-      "搜索结果布局",
-      "Search result layout",
       "首页与浏览",
       "Home and search layouts",
-      "首页与搜索布局"
+      "首页与搜索布局",
+      "外观"
     ],
     "legacyIds": [
       "/settings/home-layout#Search result layout",
@@ -639,18 +1075,45 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "下载管理",
     "section": "Download manager",
     "breadcrumbs": [
-      "Downloads & storage",
+      "Library",
       "Download manager"
     ],
     "aliases": [
+      "Downloads & storage",
       "下载与存储",
-      "下载管理",
-      "Download manager",
-      "下载与离线"
+      "Downloads & offline",
+      "下载与离线",
+      "资料库",
+      "Quick access",
+      "常用",
+      "Active tasks",
+      "进行中的任务"
     ],
     "legacyIds": [
       "/settings/downloads#Download manager"
     ]
+  },
+  {
+    "id": "/settings/download-manager#{done} of {total} songs downloaded",
+    "route": "/settings/download-manager",
+    "title": "{done} of {total} songs downloaded",
+    "chinese": "已下载 {done} / {total} 首",
+    "section": "Download manager",
+    "breadcrumbs": [
+      "Library",
+      "Download manager"
+    ],
+    "aliases": [
+      "Downloads & storage",
+      "下载与存储",
+      "下载管理",
+      "资料库",
+      "Quick access",
+      "常用",
+      "Active tasks",
+      "进行中的任务"
+    ],
+    "anchor": "{done} of {total} songs downloaded"
   },
   {
     "id": "/settings/download-manager#Start all",
@@ -659,12 +1122,18 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "全部开始",
     "section": "Download manager",
     "breadcrumbs": [
-      "Downloads & storage",
+      "Library",
       "Download manager"
     ],
     "aliases": [
+      "Downloads & storage",
       "下载与存储",
-      "下载管理"
+      "下载管理",
+      "资料库",
+      "Quick access",
+      "常用",
+      "Active tasks",
+      "进行中的任务"
     ],
     "anchor": "Start all"
   },
@@ -675,12 +1144,18 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "全部暂停",
     "section": "Download manager",
     "breadcrumbs": [
-      "Downloads & storage",
+      "Library",
       "Download manager"
     ],
     "aliases": [
+      "Downloads & storage",
       "下载与存储",
-      "下载管理"
+      "下载管理",
+      "资料库",
+      "Quick access",
+      "常用",
+      "Active tasks",
+      "进行中的任务"
     ],
     "anchor": "Pause all"
   },
@@ -691,12 +1166,18 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "全部取消",
     "section": "Download manager",
     "breadcrumbs": [
-      "Downloads & storage",
+      "Library",
       "Download manager"
     ],
     "aliases": [
+      "Downloads & storage",
       "下载与存储",
-      "下载管理"
+      "下载管理",
+      "资料库",
+      "Quick access",
+      "常用",
+      "Active tasks",
+      "进行中的任务"
     ],
     "anchor": "Cancel all"
   },
@@ -707,12 +1188,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "下载与离线",
     "section": "Downloads & offline",
     "breadcrumbs": [
+      "Library",
       "Downloads & storage",
       "Downloads & offline"
     ],
     "aliases": [
       "下载与存储",
-      "下载与离线"
+      "资料库",
+      "Download & offline rules",
+      "下载与离线规则"
     ]
   },
   {
@@ -722,12 +1206,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "补齐缺失封面",
     "section": "Downloads & offline",
     "breadcrumbs": [
+      "Library",
       "Downloads & storage",
       "Downloads & offline"
     ],
     "aliases": [
       "下载与存储",
-      "下载与离线"
+      "下载与离线",
+      "资料库",
+      "Download & offline rules",
+      "下载与离线规则"
     ],
     "anchor": "Repair missing artwork"
   },
@@ -738,12 +1226,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "刷新离线封面",
     "section": "Downloads & offline",
     "breadcrumbs": [
+      "Library",
       "Downloads & storage",
       "Downloads & offline"
     ],
     "aliases": [
       "下载与存储",
-      "下载与离线"
+      "下载与离线",
+      "资料库",
+      "Download & offline rules",
+      "下载与离线规则"
     ],
     "anchor": "Refresh offline artwork"
   },
@@ -754,12 +1246,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "正在检查封面",
     "section": "Downloads & offline",
     "breadcrumbs": [
+      "Library",
       "Downloads & storage",
       "Downloads & offline"
     ],
     "aliases": [
       "下载与存储",
-      "下载与离线"
+      "下载与离线",
+      "资料库",
+      "Download & offline rules",
+      "下载与离线规则"
     ],
     "anchor": "Checking artwork"
   },
@@ -770,6 +1266,7 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "下载质量",
     "section": "Downloads & offline",
     "breadcrumbs": [
+      "Library",
       "Downloads & storage",
       "Downloads & offline"
     ],
@@ -777,7 +1274,10 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "下载与存储",
       "下载与离线",
       "Original",
-      "原始"
+      "原始",
+      "资料库",
+      "Download & offline rules",
+      "下载与离线规则"
     ],
     "anchor": "Download quality"
   },
@@ -788,6 +1288,7 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "下载编解码器",
     "section": "Downloads & offline",
     "breadcrumbs": [
+      "Library",
       "Downloads & storage",
       "Downloads & offline"
     ],
@@ -795,7 +1296,10 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "下载与存储",
       "下载与离线",
       "Server default",
-      "服务器默认"
+      "服务器默认",
+      "资料库",
+      "Download & offline rules",
+      "下载与离线规则"
     ],
     "anchor": "Download codec"
   },
@@ -806,12 +1310,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "仅对无损音频转码",
     "section": "Downloads & offline",
     "breadcrumbs": [
+      "Library",
       "Downloads & storage",
       "Downloads & offline"
     ],
     "aliases": [
       "下载与存储",
-      "下载与离线"
+      "下载与离线",
+      "资料库",
+      "Download & offline rules",
+      "下载与离线规则"
     ],
     "anchor": "Transcode lossless files only"
   },
@@ -822,12 +1330,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "同时下载数",
     "section": "Downloads & offline",
     "breadcrumbs": [
+      "Library",
       "Downloads & storage",
       "Downloads & offline"
     ],
     "aliases": [
       "下载与存储",
-      "下载与离线"
+      "下载与离线",
+      "资料库",
+      "Download & offline rules",
+      "下载与离线规则"
     ],
     "anchor": "Simultaneous downloads"
   },
@@ -838,12 +1350,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "仅通过 Wi-Fi 下载",
     "section": "Downloads & offline",
     "breadcrumbs": [
+      "Library",
       "Downloads & storage",
       "Downloads & offline"
     ],
     "aliases": [
       "下载与存储",
-      "下载与离线"
+      "下载与离线",
+      "资料库",
+      "Download & offline rules",
+      "下载与离线规则"
     ],
     "anchor": "Download over Wi-Fi only"
   },
@@ -854,30 +1370,64 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "缓存播放过的歌曲",
     "section": "Downloads & offline",
     "breadcrumbs": [
+      "Library",
       "Downloads & storage",
       "Downloads & offline"
     ],
     "aliases": [
       "下载与存储",
-      "下载与离线"
+      "下载与离线",
+      "资料库",
+      "Download & offline rules",
+      "下载与离线规则"
     ],
     "anchor": "Cache songs you play"
   },
   {
-    "id": "/settings/downloads#Cache size",
+    "id": "/settings/downloads#Cache quality",
     "route": "/settings/downloads",
-    "title": "Cache size",
-    "chinese": "缓存容量",
+    "title": "Cache quality",
+    "chinese": "播放缓存音质",
     "section": "Downloads & offline",
     "breadcrumbs": [
+      "Library",
       "Downloads & storage",
       "Downloads & offline"
     ],
     "aliases": [
       "下载与存储",
-      "下载与离线"
+      "下载与离线",
+      "Same as streaming",
+      "跟随在线播放",
+      "Original",
+      "原始",
+      "资料库",
+      "Download & offline rules",
+      "下载与离线规则"
     ],
-    "anchor": "Cache size"
+    "anchor": "Cache quality"
+  },
+  {
+    "id": "/settings/downloads#Cache codec",
+    "route": "/settings/downloads",
+    "title": "Cache codec",
+    "chinese": "播放缓存编码",
+    "section": "Downloads & offline",
+    "breadcrumbs": [
+      "Library",
+      "Downloads & storage",
+      "Downloads & offline"
+    ],
+    "aliases": [
+      "下载与存储",
+      "下载与离线",
+      "Server default",
+      "服务器默认",
+      "资料库",
+      "Download & offline rules",
+      "下载与离线规则"
+    ],
+    "anchor": "Cache codec"
   },
   {
     "id": "/settings/downloads#Automatic offline mode",
@@ -886,12 +1436,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "自动离线模式",
     "section": "Downloads & offline",
     "breadcrumbs": [
+      "Library",
       "Downloads & storage",
       "Downloads & offline"
     ],
     "aliases": [
       "下载与存储",
-      "下载与离线"
+      "下载与离线",
+      "资料库",
+      "Download & offline rules",
+      "下载与离线规则"
     ],
     "anchor": "Automatic offline mode"
   },
@@ -902,51 +1456,334 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "隐藏不可用歌曲",
     "section": "Downloads & offline",
     "breadcrumbs": [
+      "Library",
       "Downloads & storage",
       "Downloads & offline"
     ],
     "aliases": [
       "下载与存储",
-      "下载与离线"
+      "下载与离线",
+      "资料库",
+      "Download & offline rules",
+      "下载与离线规则"
     ],
     "anchor": "Hide unavailable songs"
+  },
+  {
+    "id": "/settings/downloads#Cache size",
+    "route": "/settings/downloads",
+    "title": "Cache size",
+    "chinese": "缓存容量",
+    "section": "Downloads & offline",
+    "breadcrumbs": [
+      "Library",
+      "Downloads & storage",
+      "Downloads & offline"
+    ],
+    "aliases": [
+      "下载与存储",
+      "下载与离线",
+      "资料库",
+      "Download & offline rules",
+      "下载与离线规则"
+    ],
+    "anchor": "Cache size"
+  },
+  {
+    "id": "/settings/downloads#Download entire library",
+    "route": "/settings/downloads",
+    "title": "Download entire library",
+    "chinese": "下载整个音乐库",
+    "section": "Downloads & offline",
+    "breadcrumbs": [
+      "Library",
+      "Downloads & storage",
+      "Downloads & offline"
+    ],
+    "aliases": [
+      "下载与存储",
+      "下载与离线",
+      "资料库",
+      "Download & offline rules",
+      "下载与离线规则"
+    ],
+    "anchor": "Download entire library"
+  },
+  {
+    "id": "/settings/downloads#Refresh storage usage",
+    "route": "/settings/downloads",
+    "title": "Refresh storage usage",
+    "chinese": "刷新存储占用",
+    "section": "Downloads & offline",
+    "breadcrumbs": [
+      "Library",
+      "Downloads & storage",
+      "Downloads & offline"
+    ],
+    "aliases": [
+      "下载与存储",
+      "下载与离线",
+      "Storage usage",
+      "Library health",
+      "曲库健康检查",
+      "资料库",
+      "Download & offline rules",
+      "下载与离线规则"
+    ],
+    "anchor": "Refresh storage usage"
+  },
+  {
+    "id": "/settings/downloads#Check downloads and offline covers",
+    "route": "/settings/downloads",
+    "title": "Check downloads and offline covers",
+    "chinese": "检查下载与离线封面",
+    "section": "Downloads & offline",
+    "breadcrumbs": [
+      "Library",
+      "Downloads & storage",
+      "Downloads & offline"
+    ],
+    "aliases": [
+      "下载与存储",
+      "下载与离线",
+      "资料库",
+      "Download & offline rules",
+      "下载与离线规则"
+    ],
+    "anchor": "Check downloads and offline covers"
+  },
+  {
+    "id": "/settings/downloads#Check local music",
+    "route": "/settings/downloads",
+    "title": "Check local music",
+    "chinese": "检查本地歌曲",
+    "section": "Downloads & offline",
+    "breadcrumbs": [
+      "Library",
+      "Downloads & storage",
+      "Downloads & offline"
+    ],
+    "aliases": [
+      "下载与存储",
+      "下载与离线",
+      "资料库",
+      "Download & offline rules",
+      "下载与离线规则"
+    ],
+    "anchor": "Check local music"
+  },
+  {
+    "id": "/settings/downloads#Automatic cover images",
+    "route": "/settings/downloads",
+    "title": "Automatic cover images",
+    "chinese": "自动缓存的封面",
+    "section": "Downloads & offline",
+    "breadcrumbs": [
+      "Library",
+      "Downloads & storage",
+      "Downloads & offline"
+    ],
+    "aliases": [
+      "下载与存储",
+      "下载与离线",
+      "资料库",
+      "Download & offline rules",
+      "下载与离线规则"
+    ],
+    "anchor": "Automatic cover images"
+  },
+  {
+    "id": "/settings/downloads#Podcast catalog",
+    "route": "/settings/downloads",
+    "title": "Podcast catalog",
+    "chinese": "播客目录",
+    "section": "Downloads & offline",
+    "breadcrumbs": [
+      "Library",
+      "Downloads & storage",
+      "Downloads & offline"
+    ],
+    "aliases": [
+      "下载与存储",
+      "下载与离线",
+      "资料库",
+      "Download & offline rules",
+      "下载与离线规则"
+    ],
+    "anchor": "Podcast catalog"
+  },
+  {
+    "id": "/settings/downloads#Apply limits now",
+    "route": "/settings/downloads",
+    "title": "Apply limits now",
+    "chinese": "立即按上限整理",
+    "section": "Downloads & offline",
+    "breadcrumbs": [
+      "Library",
+      "Downloads & storage",
+      "Downloads & offline"
+    ],
+    "aliases": [
+      "下载与存储",
+      "下载与离线",
+      "Cache limits",
+      "缓存空间上限",
+      "资料库",
+      "Download & offline rules",
+      "下载与离线规则"
+    ],
+    "anchor": "Apply limits now"
   },
   {
     "id": "/settings/downloads#Delete all downloads",
     "route": "/settings/downloads",
     "title": "Delete all downloads",
-    "chinese": "全部删除",
+    "chinese": "删除本账号下载的音乐",
     "section": "Downloads & offline",
     "breadcrumbs": [
+      "Library",
       "Downloads & storage",
       "Downloads & offline"
     ],
     "aliases": [
       "下载与存储",
-      "下载与离线"
+      "下载与离线",
+      "资料库",
+      "Download & offline rules",
+      "下载与离线规则"
     ],
     "anchor": "Delete all downloads"
   },
   {
     "id": "/settings/duplicates",
     "route": "/settings/duplicates",
-    "title": "Duplicates and versions",
-    "chinese": "重复歌曲与不同版本",
-    "section": "Duplicates and versions",
+    "title": "Duplicate songs",
+    "chinese": "重复歌曲",
+    "section": "Duplicate songs",
     "breadcrumbs": [
-      "Library & metadata",
-      "Duplicates and versions"
+      "Library",
+      "Duplicate songs"
     ],
     "aliases": [
+      "Library & metadata",
       "曲库与元数据",
+      "Duplicates and versions",
       "重复歌曲与不同版本",
-      "Duplicate songs",
-      "重复歌曲",
-      "Duplicates and versions"
+      "资料库",
+      "Organize & explore",
+      "整理与探索"
     ],
     "legacyIds": [
       "/settings/library#Duplicates and versions"
     ]
+  },
+  {
+    "id": "/settings/duplicates#Removed {n} downloads",
+    "route": "/settings/duplicates",
+    "title": "Removed {n} downloads",
+    "chinese": "已移除 {n} 份下载",
+    "section": "Duplicate songs",
+    "breadcrumbs": [
+      "Library",
+      "Duplicate songs"
+    ],
+    "aliases": [
+      "Library & metadata",
+      "曲库与元数据",
+      "重复歌曲",
+      "资料库",
+      "Organize & explore",
+      "整理与探索"
+    ],
+    "anchor": "Removed {n} downloads"
+  },
+  {
+    "id": "/settings/duplicates#Prefer to keep",
+    "route": "/settings/duplicates",
+    "title": "Prefer to keep",
+    "chinese": "优先保留",
+    "section": "Duplicate songs",
+    "breadcrumbs": [
+      "Library",
+      "Duplicate songs"
+    ],
+    "aliases": [
+      "Library & metadata",
+      "曲库与元数据",
+      "重复歌曲",
+      "Best quality",
+      "最佳音质",
+      "Highest bitrate",
+      "最高码率",
+      "Largest file",
+      "文件最大",
+      "Most recently added",
+      "最新添加",
+      "资料库",
+      "Organize & explore",
+      "整理与探索"
+    ],
+    "anchor": "Prefer to keep"
+  },
+  {
+    "id": "/settings/duplicates#Restore all shown ({n})",
+    "route": "/settings/duplicates",
+    "title": "Restore all shown ({n})",
+    "chinese": "全部恢复（{n}）",
+    "section": "Duplicate songs",
+    "breadcrumbs": [
+      "Library",
+      "Duplicate songs"
+    ],
+    "aliases": [
+      "Library & metadata",
+      "曲库与元数据",
+      "重复歌曲",
+      "资料库",
+      "Organize & explore",
+      "整理与探索"
+    ],
+    "anchor": "Restore all shown ({n})"
+  },
+  {
+    "id": "/settings/duplicates#Scan again",
+    "route": "/settings/duplicates",
+    "title": "Scan again",
+    "chinese": "重新检查",
+    "section": "Duplicate songs",
+    "breadcrumbs": [
+      "Library",
+      "Duplicate songs"
+    ],
+    "aliases": [
+      "Library & metadata",
+      "曲库与元数据",
+      "重复歌曲",
+      "资料库",
+      "Organize & explore",
+      "整理与探索"
+    ],
+    "anchor": "Scan again"
+  },
+  {
+    "id": "/settings/duplicates#Show more ({n} remaining)",
+    "route": "/settings/duplicates",
+    "title": "Show more ({n} remaining)",
+    "chinese": "显示更多（剩余 {n}）",
+    "section": "Duplicate songs",
+    "breadcrumbs": [
+      "Library",
+      "Duplicate songs"
+    ],
+    "aliases": [
+      "Library & metadata",
+      "曲库与元数据",
+      "重复歌曲",
+      "资料库",
+      "Organize & explore",
+      "整理与探索"
+    ],
+    "anchor": "Show more ({n} remaining)"
   },
   {
     "id": "/settings/equalizer",
@@ -955,13 +1792,13 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "均衡器",
     "section": "Equalizer",
     "breadcrumbs": [
-      "Playback & sound",
+      "Playback",
       "Equalizer"
     ],
     "aliases": [
+      "Playback & sound",
       "播放与声音",
-      "均衡器",
-      "Equalizer"
+      "播放"
     ],
     "legacyIds": [
       "/settings/playback#Equalizer"
@@ -974,12 +1811,13 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "均衡器",
     "section": "Equalizer",
     "breadcrumbs": [
-      "Playback & sound",
+      "Playback",
       "Equalizer"
     ],
     "aliases": [
+      "Playback & sound",
       "播放与声音",
-      "均衡器"
+      "播放"
     ],
     "anchor": "Equalizer"
   },
@@ -990,14 +1828,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "预设",
     "section": "Equalizer",
     "breadcrumbs": [
-      "Playback & sound",
+      "Playback",
       "Equalizer"
     ],
     "aliases": [
+      "Playback & sound",
       "播放与声音",
       "均衡器",
       "Custom",
-      "自定义"
+      "自定义",
+      "播放"
     ],
     "anchor": "Preset"
   },
@@ -1008,12 +1848,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "重置频段",
     "section": "Equalizer",
     "breadcrumbs": [
-      "Playback & sound",
+      "Playback",
       "Equalizer"
     ],
     "aliases": [
+      "Playback & sound",
       "播放与声音",
-      "均衡器"
+      "均衡器",
+      "播放"
     ],
     "anchor": "Reset bands"
   },
@@ -1024,14 +1866,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "探索版块",
     "section": "Explore sections",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
+      "Home & browsing",
       "Explore sections"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
-      "探索版块",
-      "Explore sections",
-      "首页与浏览"
+      "首页与浏览",
+      "外观"
     ],
     "legacyIds": [
       "/settings/home-layout#Explore sections",
@@ -1045,17 +1888,19 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "字体",
     "section": "Font",
     "breadcrumbs": [
+      "Appearance",
       "Appearance & layout",
       "Font"
     ],
     "aliases": [
       "外观与布局",
-      "字体",
       "Import app font",
       "导入 App 字体",
+      "Player & lyrics",
       "播放器与歌词",
+      "Lyric fonts",
       "歌词字体",
-      "Font"
+      "外观"
     ],
     "legacyIds": [
       "/settings/lyric-fonts#Import app font",
@@ -1069,6 +1914,7 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "文字大小",
     "section": "Font",
     "breadcrumbs": [
+      "Appearance",
       "Appearance & layout",
       "Font"
     ],
@@ -1076,7 +1922,8 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "外观与布局",
       "字体",
       "Default",
-      "默认"
+      "默认",
+      "外观"
     ],
     "anchor": "Text size"
   },
@@ -1087,12 +1934,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "移除自定义字体",
     "section": "Font",
     "breadcrumbs": [
+      "Appearance",
       "Appearance & layout",
       "Font"
     ],
     "aliases": [
       "外观与布局",
-      "字体"
+      "字体",
+      "外观"
     ],
     "anchor": "Remove custom font"
   },
@@ -1103,13 +1952,13 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "玻璃调节室",
     "section": "Glass tuning",
     "breadcrumbs": [
+      "Appearance",
       "Appearance & layout",
       "Glass tuning"
     ],
     "aliases": [
       "外观与布局",
-      "玻璃调节室",
-      "Glass tuning"
+      "外观"
     ],
     "legacyIds": [
       "/settings/personalization#Glass tuning"
@@ -1122,12 +1971,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "背景模糊",
     "section": "Glass tuning",
     "breadcrumbs": [
+      "Appearance",
       "Appearance & layout",
       "Glass tuning"
     ],
     "aliases": [
       "外观与布局",
-      "玻璃调节室"
+      "玻璃调节室",
+      "外观"
     ],
     "anchor": "Background blur"
   },
@@ -1138,12 +1989,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "折射强度",
     "section": "Glass tuning",
     "breadcrumbs": [
+      "Appearance",
       "Appearance & layout",
       "Glass tuning"
     ],
     "aliases": [
       "外观与布局",
-      "玻璃调节室"
+      "玻璃调节室",
+      "外观"
     ],
     "anchor": "Refraction strength"
   },
@@ -1154,12 +2007,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "镜片边缘深度",
     "section": "Glass tuning",
     "breadcrumbs": [
+      "Appearance",
       "Appearance & layout",
       "Glass tuning"
     ],
     "aliases": [
       "外观与布局",
-      "玻璃调节室"
+      "玻璃调节室",
+      "外观"
     ],
     "anchor": "Lens edge depth"
   },
@@ -1170,12 +2025,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "高光宽度",
     "section": "Glass tuning",
     "breadcrumbs": [
+      "Appearance",
       "Appearance & layout",
       "Glass tuning"
     ],
     "aliases": [
       "外观与布局",
-      "玻璃调节室"
+      "玻璃调节室",
+      "外观"
     ],
     "anchor": "Highlight width"
   },
@@ -1186,12 +2043,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "高光强度",
     "section": "Glass tuning",
     "breadcrumbs": [
+      "Appearance",
       "Appearance & layout",
       "Glass tuning"
     ],
     "aliases": [
       "外观与布局",
-      "玻璃调节室"
+      "玻璃调节室",
+      "外观"
     ],
     "anchor": "Highlight intensity"
   },
@@ -1202,12 +2061,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "底色浓度",
     "section": "Glass tuning",
     "breadcrumbs": [
+      "Appearance",
       "Appearance & layout",
       "Glass tuning"
     ],
     "aliases": [
       "外观与布局",
-      "玻璃调节室"
+      "玻璃调节室",
+      "外观"
     ],
     "anchor": "Tint opacity"
   },
@@ -1218,14 +2079,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "问候语",
     "section": "Greeting",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
+      "Home & browsing",
       "Greeting"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
-      "问候语",
-      "Greeting",
-      "首页与浏览"
+      "首页与浏览",
+      "外观"
     ],
     "legacyIds": [
       "/settings/home-layout#Greeting",
@@ -1239,12 +2101,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "显示问候语",
     "section": "Greeting",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
+      "Home & browsing",
       "Greeting"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
-      "问候语"
+      "问候语",
+      "外观",
+      "首页与浏览"
     ],
     "anchor": "Show greeting"
   },
@@ -1255,12 +2121,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "自定义问候语",
     "section": "Greeting",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
+      "Home & browsing",
       "Greeting"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
-      "问候语"
+      "问候语",
+      "外观",
+      "首页与浏览"
     ],
     "anchor": "Custom greeting"
   },
@@ -1271,14 +2141,36 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "首页按钮",
     "section": "Home buttons",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
+      "Home & browsing",
       "Home buttons"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
-      "首页按钮",
-      "Home buttons",
-      "首页与浏览"
+      "Home icons",
+      "Home header",
+      "Top bar",
+      "Cloud icon",
+      "Server status",
+      "服务器状态",
+      "Queue icon",
+      "Search icon",
+      "History icon",
+      "Settings icon",
+      "首页图标",
+      "主页图标",
+      "首页顶栏",
+      "顶部图标",
+      "云朵图标",
+      "云图标",
+      "队列图标",
+      "搜索图标",
+      "历史图标",
+      "设置图标",
+      "齿轮",
+      "首页与浏览",
+      "外观"
     ],
     "legacyIds": [
       "/settings/home-layout#Home buttons",
@@ -1292,14 +2184,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "首页标签",
     "section": "Home chips",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
+      "Home & browsing",
       "Home chips"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
-      "首页标签",
-      "Home chips",
-      "首页与浏览"
+      "首页与浏览",
+      "外观"
     ],
     "legacyIds": [
       "/settings/home-layout#Home chips",
@@ -1313,12 +2206,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "显示快捷标签",
     "section": "Home chips",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
+      "Home & browsing",
       "Home chips"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
-      "首页标签"
+      "首页标签",
+      "外观",
+      "首页与浏览"
     ],
     "anchor": "Show chips"
   },
@@ -1329,14 +2226,62 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "显示图标",
     "section": "Home chips",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
+      "Home & browsing",
       "Home chips"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
-      "首页标签"
+      "首页标签",
+      "外观",
+      "首页与浏览"
     ],
     "anchor": "Show icons"
+  },
+  {
+    "id": "/settings/home-editor",
+    "route": "/settings/home-editor",
+    "title": "Home",
+    "chinese": "首页",
+    "section": "Home",
+    "breadcrumbs": [
+      "Appearance",
+      "Home"
+    ],
+    "aliases": [
+      "Appearance & layout",
+      "外观与布局",
+      "Save as new layout",
+      "另存为新布局",
+      "Manage layouts",
+      "管理布局",
+      "Reset this layout",
+      "重置当前布局",
+      "Greeting",
+      "问候语",
+      "Home buttons",
+      "首页按钮",
+      "Quick grid",
+      "快捷网格",
+      "Home playlist groups",
+      "首页歌单分组",
+      "Cover carousel",
+      "封面轮播",
+      "Cover wall",
+      "封面墙",
+      "Arrange sections",
+      "调整顺序",
+      "Preview and edit Home",
+      "预览和编辑首页",
+      "Home & browsing",
+      "首页与浏览",
+      "外观"
+    ],
+    "legacyIds": [
+      "/settings/home-layout#Preview and edit Home",
+      "/settings/personalization#Home"
+    ]
   },
   {
     "id": "/settings/home-layout",
@@ -1345,13 +2290,13 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "首页与浏览",
     "section": "Home & browsing",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
       "Home & browsing"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
-      "首页与浏览",
-      "Home & browsing"
+      "外观"
     ],
     "legacyIds": [
       "/settings/personalization#Home & browsing"
@@ -1364,14 +2309,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "其他设备正在播放",
     "section": "Home & browsing",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
       "Home & browsing"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
       "首页与浏览",
-      "Playing on other devices",
-      "其他设备正在播放"
+      "外观"
     ],
     "anchor": "Playing on other devices",
     "legacyIds": [
@@ -1385,14 +2330,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "默认显示播放列表",
     "section": "Home & browsing",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
       "Home & browsing"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
       "首页与浏览",
-      "Start on your playlists",
-      "默认显示播放列表"
+      "外观"
     ],
     "anchor": "Start on your playlists",
     "legacyIds": [
@@ -1406,19 +2351,108 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "文件夹浏览",
     "section": "Home & browsing",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
       "Home & browsing"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
       "首页与浏览",
-      "Folder browsing",
-      "文件夹浏览"
+      "外观"
     ],
     "anchor": "Folder browsing",
     "legacyIds": [
       "/settings/personalization#Folder browsing"
     ]
+  },
+  {
+    "id": "/settings/home-playlist-groups",
+    "route": "/settings/home-playlist-groups",
+    "title": "Home playlist groups",
+    "chinese": "首页歌单分组",
+    "section": "Home playlist groups",
+    "breadcrumbs": [
+      "Appearance",
+      "Home & browsing",
+      "Home sections",
+      "Home playlist groups"
+    ],
+    "aliases": [
+      "Appearance & layout",
+      "外观与布局",
+      "首页版块",
+      "外观",
+      "首页与浏览"
+    ],
+    "legacyIds": [
+      "/settings/home-sections#Home playlist groups"
+    ]
+  },
+  {
+    "id": "/settings/home-playlist-groups#Playlists",
+    "route": "/settings/home-playlist-groups",
+    "title": "Playlists",
+    "chinese": "播放列表",
+    "section": "Home playlist groups",
+    "breadcrumbs": [
+      "Appearance",
+      "Home & browsing",
+      "Home sections",
+      "Home playlist groups"
+    ],
+    "aliases": [
+      "Appearance & layout",
+      "外观与布局",
+      "首页歌单分组",
+      "外观",
+      "首页与浏览",
+      "首页版块"
+    ],
+    "anchor": "Playlists"
+  },
+  {
+    "id": "/settings/home-playlist-groups#Show all playlists on Home",
+    "route": "/settings/home-playlist-groups",
+    "title": "Show all playlists on Home",
+    "chinese": "在首页显示全部歌单",
+    "section": "Home playlist groups",
+    "breadcrumbs": [
+      "Appearance",
+      "Home & browsing",
+      "Home sections",
+      "Home playlist groups"
+    ],
+    "aliases": [
+      "Appearance & layout",
+      "外观与布局",
+      "首页歌单分组",
+      "外观",
+      "首页与浏览",
+      "首页版块"
+    ],
+    "anchor": "Show all playlists on Home"
+  },
+  {
+    "id": "/settings/home-playlist-groups#New playlist group",
+    "route": "/settings/home-playlist-groups",
+    "title": "New playlist group",
+    "chinese": "新建播放列表分组",
+    "section": "Home playlist groups",
+    "breadcrumbs": [
+      "Appearance",
+      "Home & browsing",
+      "Home sections",
+      "Home playlist groups"
+    ],
+    "aliases": [
+      "Appearance & layout",
+      "外观与布局",
+      "首页歌单分组",
+      "外观",
+      "首页与浏览",
+      "首页版块"
+    ],
+    "anchor": "New playlist group"
   },
   {
     "id": "/settings/home-sections",
@@ -1427,14 +2461,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "首页版块",
     "section": "Home sections",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
+      "Home & browsing",
       "Home sections"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
-      "首页版块",
-      "Home sections",
-      "首页与浏览"
+      "首页与浏览",
+      "外观"
     ],
     "legacyIds": [
       "/settings/home-layout#Home sections",
@@ -1449,12 +2484,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "布局",
     "section": "Home sections",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
+      "Home & browsing",
       "Home sections"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
-      "首页版块"
+      "首页版块",
+      "外观",
+      "首页与浏览"
     ],
     "anchor": "Layout"
   },
@@ -1465,12 +2504,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "封面大小",
     "section": "Home sections",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
+      "Home & browsing",
       "Home sections"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
-      "首页版块"
+      "首页版块",
+      "外观",
+      "首页与浏览"
     ],
     "anchor": "Cover size"
   },
@@ -1481,14 +2524,18 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "每列行数",
     "section": "Home sections",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
+      "Home & browsing",
       "Home sections"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
       "首页版块",
       "{n} rows",
-      "{n} 行"
+      "{n} 行",
+      "外观",
+      "首页与浏览"
     ],
     "anchor": "Rows per column"
   },
@@ -1499,14 +2546,122 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "每栏最多显示",
     "section": "Home sections",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
+      "Home & browsing",
       "Home sections"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
-      "首页版块"
+      "首页版块",
+      "外观",
+      "首页与浏览"
     ],
     "anchor": "Items per section"
+  },
+  {
+    "id": "/settings/home-sections#Home layout",
+    "route": "/settings/home-sections",
+    "title": "Home layout",
+    "chinese": "首页布局",
+    "section": "Home sections",
+    "breadcrumbs": [
+      "Appearance",
+      "Home & browsing",
+      "Home sections"
+    ],
+    "aliases": [
+      "Appearance & layout",
+      "外观与布局",
+      "首页版块",
+      "外观",
+      "首页与浏览"
+    ],
+    "anchor": "Home layout"
+  },
+  {
+    "id": "/settings/home-sections#Save as new layout",
+    "route": "/settings/home-sections",
+    "title": "Save as new layout",
+    "chinese": "另存为新布局",
+    "section": "Home sections",
+    "breadcrumbs": [
+      "Appearance",
+      "Home & browsing",
+      "Home sections"
+    ],
+    "aliases": [
+      "Appearance & layout",
+      "外观与布局",
+      "首页版块",
+      "外观",
+      "首页与浏览"
+    ],
+    "anchor": "Save as new layout"
+  },
+  {
+    "id": "/settings/home-sections#Rename layout",
+    "route": "/settings/home-sections",
+    "title": "Rename layout",
+    "chinese": "重命名布局",
+    "section": "Home sections",
+    "breadcrumbs": [
+      "Appearance",
+      "Home & browsing",
+      "Home sections"
+    ],
+    "aliases": [
+      "Appearance & layout",
+      "外观与布局",
+      "首页版块",
+      "外观",
+      "首页与浏览"
+    ],
+    "anchor": "Rename layout"
+  },
+  {
+    "id": "/settings/home-sections#Delete layout",
+    "route": "/settings/home-sections",
+    "title": "Delete layout",
+    "chinese": "删除布局",
+    "section": "Home sections",
+    "breadcrumbs": [
+      "Appearance",
+      "Home & browsing",
+      "Home sections"
+    ],
+    "aliases": [
+      "Appearance & layout",
+      "外观与布局",
+      "首页版块",
+      "外观",
+      "首页与浏览"
+    ],
+    "anchor": "Delete layout"
+  },
+  {
+    "id": "/settings/home-sections#Artist cards",
+    "route": "/settings/home-sections",
+    "title": "Artist cards",
+    "chinese": "艺人卡片",
+    "section": "Home sections",
+    "breadcrumbs": [
+      "Appearance",
+      "Home & browsing",
+      "Home sections"
+    ],
+    "aliases": [
+      "Appearance & layout",
+      "外观与布局",
+      "首页版块",
+      "Circular artwork",
+      "圆形头像",
+      "Portrait and album covers",
+      "人像与代表专辑",
+      "外观",
+      "首页与浏览"
+    ],
+    "anchor": "Artist cards"
   },
   {
     "id": "/settings/home-title",
@@ -1515,17 +2670,21 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "首页标题",
     "section": "Home title",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
+      "Home & browsing",
       "Home title"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
-      "首页标题",
-      "Home title",
-      "首页与浏览"
+      "首页与浏览",
+      "Title preview",
+      "标题预览",
+      "外观"
     ],
     "legacyIds": [
       "/settings/home-layout#Home title",
+      "/settings/home-title#Title preview",
       "/settings/personalization#Home title"
     ]
   },
@@ -1536,30 +2695,17 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "首页标题",
     "section": "Home title",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
+      "Home & browsing",
       "Home title"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
-      "首页标题"
+      "外观",
+      "首页与浏览"
     ],
     "anchor": "Home title"
-  },
-  {
-    "id": "/settings/home-title#Title preview",
-    "route": "/settings/home-title",
-    "title": "Title preview",
-    "chinese": "标题预览",
-    "section": "Home title",
-    "breadcrumbs": [
-      "Appearance & layout",
-      "Home title"
-    ],
-    "aliases": [
-      "外观与布局",
-      "首页标题"
-    ],
-    "anchor": "Title preview"
   },
   {
     "id": "/settings/home-widgets",
@@ -1568,13 +2714,13 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "桌面小组件",
     "section": "Home screen widgets",
     "breadcrumbs": [
+      "Appearance",
       "Appearance & layout",
       "Home screen widgets"
     ],
     "aliases": [
       "外观与布局",
-      "桌面小组件",
-      "Home screen widgets"
+      "外观"
     ],
     "legacyIds": [
       "/settings/personalization#Home screen widgets",
@@ -1589,12 +2735,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "播客继续收听",
     "section": "Home screen widgets",
     "breadcrumbs": [
+      "Appearance",
       "Appearance & layout",
       "Home screen widgets"
     ],
     "aliases": [
       "外观与布局",
-      "桌面小组件"
+      "桌面小组件",
+      "外观"
     ],
     "anchor": "Continue podcasts"
   },
@@ -1605,12 +2753,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "听歌统计",
     "section": "Home screen widgets",
     "breadcrumbs": [
+      "Appearance",
       "Appearance & layout",
       "Home screen widgets"
     ],
     "aliases": [
       "外观与布局",
-      "桌面小组件"
+      "桌面小组件",
+      "外观"
     ],
     "anchor": "Listening statistics"
   },
@@ -1621,12 +2771,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "当前歌词",
     "section": "Home screen widgets",
     "breadcrumbs": [
+      "Appearance",
       "Appearance & layout",
       "Home screen widgets"
     ],
     "aliases": [
       "外观与布局",
-      "桌面小组件"
+      "桌面小组件",
+      "外观"
     ],
     "anchor": "Current lyrics"
   },
@@ -1637,13 +2789,13 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "导航与手势",
     "section": "Navigation & gestures",
     "breadcrumbs": [
+      "Appearance",
       "Appearance & layout",
       "Navigation & gestures"
     ],
     "aliases": [
       "外观与布局",
-      "导航与手势",
-      "Navigation & gestures"
+      "外观"
     ],
     "legacyIds": [
       "/settings/personalization#Navigation & gestures"
@@ -1656,6 +2808,7 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "打开应用时显示",
     "section": "Navigation & gestures",
     "breadcrumbs": [
+      "Appearance",
       "Appearance & layout",
       "Navigation & gestures"
     ],
@@ -1670,8 +2823,7 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "探索",
       "Your library",
       "你的音乐库",
-      "Open the app on",
-      "打开应用时显示"
+      "外观"
     ],
     "anchor": "Open the app on",
     "legacyIds": [
@@ -1685,14 +2837,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "始终显示导航栏",
     "section": "Navigation & gestures",
     "breadcrumbs": [
+      "Appearance",
       "Appearance & layout",
       "Navigation & gestures"
     ],
     "aliases": [
       "外观与布局",
       "导航与手势",
-      "Always show the navigation bar",
-      "始终显示导航栏"
+      "外观"
     ],
     "anchor": "Always show the navigation bar",
     "legacyIds": [
@@ -1706,14 +2858,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "显示导航名称",
     "section": "Navigation & gestures",
     "breadcrumbs": [
+      "Appearance",
       "Appearance & layout",
       "Navigation & gestures"
     ],
     "aliases": [
       "外观与布局",
       "导航与手势",
-      "Show tab names",
-      "显示导航名称"
+      "外观"
     ],
     "anchor": "Show tab names",
     "legacyIds": [
@@ -1727,14 +2879,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "导航栏模糊效果",
     "section": "Navigation & gestures",
     "breadcrumbs": [
+      "Appearance",
       "Appearance & layout",
       "Navigation & gestures"
     ],
     "aliases": [
       "外观与布局",
       "导航与手势",
-      "Navigation bar blur",
-      "导航栏模糊效果"
+      "外观"
     ],
     "anchor": "Navigation bar blur",
     "legacyIds": [
@@ -1748,14 +2900,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "右滑",
     "section": "Navigation & gestures",
     "breadcrumbs": [
+      "Appearance",
       "Appearance & layout",
       "Navigation & gestures"
     ],
     "aliases": [
       "外观与布局",
       "导航与手势",
-      "Swipe right",
-      "右滑"
+      "外观"
     ],
     "anchor": "Swipe right",
     "legacyIds": [
@@ -1769,14 +2921,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "左滑",
     "section": "Navigation & gestures",
     "breadcrumbs": [
+      "Appearance",
       "Appearance & layout",
       "Navigation & gestures"
     ],
     "aliases": [
       "外观与布局",
       "导航与手势",
-      "Swipe left",
-      "左滑"
+      "外观"
     ],
     "anchor": "Swipe left",
     "legacyIds": [
@@ -1790,14 +2942,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "触觉反馈",
     "section": "Navigation & gestures",
     "breadcrumbs": [
+      "Appearance",
       "Appearance & layout",
       "Navigation & gestures"
     ],
     "aliases": [
       "外观与布局",
       "导航与手势",
-      "Haptic feedback",
-      "触觉反馈"
+      "外观"
     ],
     "anchor": "Haptic feedback",
     "legacyIds": [
@@ -1811,13 +2963,13 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "语言",
     "section": "Language",
     "breadcrumbs": [
+      "Appearance",
       "Appearance & layout",
       "Language"
     ],
     "aliases": [
       "外观与布局",
-      "语言",
-      "Language"
+      "外观"
     ],
     "legacyIds": [
       "/settings/personalization#Language"
@@ -1830,12 +2982,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "协助翻译",
     "section": "Language",
     "breadcrumbs": [
+      "Appearance",
       "Appearance & layout",
       "Language"
     ],
     "aliases": [
       "外观与布局",
-      "语言"
+      "语言",
+      "外观"
     ],
     "anchor": "Help translate"
   },
@@ -1846,19 +3000,72 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "音乐库分类",
     "section": "Your library chips",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
+      "Home & browsing",
       "Your library chips"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
-      "音乐库分类",
-      "Your library chips",
-      "首页与浏览"
+      "首页与浏览",
+      "外观"
     ],
     "legacyIds": [
       "/settings/home-layout#Your library chips",
       "/settings/personalization#Your library chips"
     ]
+  },
+  {
+    "id": "/settings/library-chips#Category icons",
+    "route": "/settings/library-chips",
+    "title": "Category icons",
+    "chinese": "分类图标",
+    "section": "Your library chips",
+    "breadcrumbs": [
+      "Appearance",
+      "Home & browsing",
+      "Your library chips"
+    ],
+    "aliases": [
+      "Appearance & layout",
+      "外观与布局",
+      "音乐库分类",
+      "Default",
+      "默认",
+      "Colorful",
+      "彩色",
+      "Simple",
+      "简洁",
+      "外观",
+      "首页与浏览"
+    ],
+    "anchor": "Category icons"
+  },
+  {
+    "id": "/settings/library-chips#Favorite icon",
+    "route": "/settings/library-chips",
+    "title": "Favorite icon",
+    "chinese": "喜欢的图标",
+    "section": "Your library chips",
+    "breadcrumbs": [
+      "Appearance",
+      "Home & browsing",
+      "Your library chips"
+    ],
+    "aliases": [
+      "Appearance & layout",
+      "外观与布局",
+      "音乐库分类",
+      "Default",
+      "默认",
+      "Heart",
+      "心形",
+      "Star",
+      "星形",
+      "外观",
+      "首页与浏览"
+    ],
+    "anchor": "Favorite icon"
   },
   {
     "id": "/settings/library",
@@ -1867,12 +3074,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "资料库",
     "section": "Library",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "Library"
     ],
     "aliases": [
       "曲库与元数据",
-      "资料库"
+      "Library sources & search",
+      "曲库来源与搜索"
     ]
   },
   {
@@ -1882,12 +3091,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "来源",
     "section": "Library",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "Library"
     ],
     "aliases": [
       "曲库与元数据",
-      "资料库"
+      "资料库",
+      "Library sources & search",
+      "曲库来源与搜索"
     ],
     "anchor": "Source"
   },
@@ -1898,12 +3110,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "添加文件夹",
     "section": "Library",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "Library"
     ],
     "aliases": [
       "曲库与元数据",
-      "资料库"
+      "资料库",
+      "Library sources & search",
+      "曲库来源与搜索"
     ],
     "anchor": "Add another folder"
   },
@@ -1914,12 +3129,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "歌曲",
     "section": "Library",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "Library"
     ],
     "aliases": [
       "曲库与元数据",
-      "资料库"
+      "资料库",
+      "Library sources & search",
+      "曲库来源与搜索"
     ],
     "anchor": "Songs"
   },
@@ -1930,12 +3148,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "上次检查",
     "section": "Library",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "Library"
     ],
     "aliases": [
       "曲库与元数据",
-      "资料库"
+      "资料库",
+      "Library sources & search",
+      "曲库来源与搜索"
     ],
     "anchor": "Last checked"
   },
@@ -1946,14 +3167,36 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "重新扫描",
     "section": "Library",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "Library"
     ],
     "aliases": [
       "曲库与元数据",
-      "资料库"
+      "资料库",
+      "Library sources & search",
+      "曲库来源与搜索"
     ],
     "anchor": "Rescan"
+  },
+  {
+    "id": "/settings/library#Reread embedded tags",
+    "route": "/settings/library",
+    "title": "Reread embedded tags",
+    "chinese": "重读内嵌标签",
+    "section": "Library",
+    "breadcrumbs": [
+      "Library",
+      "Library & metadata",
+      "Library"
+    ],
+    "aliases": [
+      "曲库与元数据",
+      "资料库",
+      "Library sources & search",
+      "曲库来源与搜索"
+    ],
+    "anchor": "Reread embedded tags"
   },
   {
     "id": "/settings/library#Change source",
@@ -1962,12 +3205,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "更改音乐来源",
     "section": "Library",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "Library"
     ],
     "aliases": [
       "曲库与元数据",
-      "资料库"
+      "资料库",
+      "Library sources & search",
+      "曲库来源与搜索"
     ],
     "anchor": "Change source"
   },
@@ -1978,12 +3224,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "扫描状态",
     "section": "Library",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "Library"
     ],
     "aliases": [
       "曲库与元数据",
-      "资料库"
+      "资料库",
+      "Library sources & search",
+      "曲库来源与搜索"
     ],
     "anchor": "Scan status"
   },
@@ -1994,12 +3243,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "最近一次扫描",
     "section": "Library",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "Library"
     ],
     "aliases": [
       "曲库与元数据",
-      "资料库"
+      "资料库",
+      "Library sources & search",
+      "曲库来源与搜索"
     ],
     "anchor": "Last scan"
   },
@@ -2010,12 +3262,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "立即扫描",
     "section": "Library",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "Library"
     ],
     "aliases": [
       "曲库与元数据",
-      "资料库"
+      "资料库",
+      "Library sources & search",
+      "曲库来源与搜索"
     ],
     "anchor": "Scan now"
   },
@@ -2026,12 +3281,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "OpenList 音乐",
     "section": "Library",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "Library"
     ],
     "aliases": [
       "曲库与元数据",
-      "资料库"
+      "资料库",
+      "Library sources & search",
+      "曲库来源与搜索"
     ],
     "anchor": "OpenList music"
   },
@@ -2042,12 +3300,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "清除缓存",
     "section": "Library",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "Library"
     ],
     "aliases": [
       "曲库与元数据",
-      "资料库"
+      "资料库",
+      "Library sources & search",
+      "曲库来源与搜索"
     ],
     "anchor": "Clear cache"
   },
@@ -2058,13 +3319,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "听歌统计",
     "section": "Listening statistics",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "Listening statistics"
     ],
     "aliases": [
       "曲库与元数据",
-      "听歌统计",
-      "Listening statistics"
+      "资料库",
+      "Organize & explore",
+      "整理与探索"
     ],
     "legacyIds": [
       "/settings/library#Listening statistics"
@@ -2077,6 +3340,7 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "内容统计",
     "section": "Listening statistics",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "Listening statistics"
     ],
@@ -2088,7 +3352,10 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "Podcasts",
       "播客",
       "Audiobooks",
-      "有声书"
+      "有声书",
+      "资料库",
+      "Organize & explore",
+      "整理与探索"
     ],
     "anchor": "Content statistics"
   },
@@ -2099,6 +3366,7 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "统计范围",
     "section": "Listening statistics",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "Listening statistics"
     ],
@@ -2112,7 +3380,10 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "Year",
       "年份",
       "All time",
-      "全部"
+      "全部",
+      "资料库",
+      "Organize & explore",
+      "整理与探索"
     ],
     "anchor": "Report period"
   },
@@ -2123,12 +3394,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "年份",
     "section": "Listening statistics",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "Listening statistics"
     ],
     "aliases": [
       "曲库与元数据",
-      "听歌统计"
+      "听歌统计",
+      "资料库",
+      "Organize & explore",
+      "整理与探索"
     ],
     "anchor": "Year"
   },
@@ -2139,6 +3414,7 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "排行分类",
     "section": "Listening statistics",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "Listening statistics"
     ],
@@ -2150,7 +3426,10 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "Artists",
       "艺术家",
       "Albums",
-      "专辑"
+      "专辑",
+      "资料库",
+      "Organize & explore",
+      "整理与探索"
     ],
     "anchor": "Ranking category"
   },
@@ -2161,6 +3440,7 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "排行排序",
     "section": "Listening statistics",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "Listening statistics"
     ],
@@ -2170,7 +3450,10 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "By listening time",
       "按收听时长",
       "By play count",
-      "按播放次数"
+      "按播放次数",
+      "资料库",
+      "Organize & explore",
+      "整理与探索"
     ],
     "anchor": "Ranking order"
   },
@@ -2181,12 +3464,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "年度听歌回顾",
     "section": "Listening statistics",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "Listening statistics"
     ],
     "aliases": [
       "曲库与元数据",
-      "听歌统计"
+      "听歌统计",
+      "资料库",
+      "Organize & explore",
+      "整理与探索"
     ],
     "anchor": "Listening year in review"
   },
@@ -2197,12 +3484,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "累计播放排行",
     "section": "Listening statistics",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "Listening statistics"
     ],
     "aliases": [
       "曲库与元数据",
-      "听歌统计"
+      "听歌统计",
+      "资料库",
+      "Organize & explore",
+      "整理与探索"
     ],
     "anchor": "All-time most played"
   },
@@ -2213,32 +3504,37 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "记录本机收听",
     "section": "Listening statistics",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "Listening statistics"
     ],
     "aliases": [
       "曲库与元数据",
-      "听歌统计"
+      "听歌统计",
+      "资料库",
+      "Organize & explore",
+      "整理与探索"
     ],
     "anchor": "Record listening on this device"
   },
   {
     "id": "/settings/listening-tools",
     "route": "/settings/listening-tools",
-    "title": "Listening tools",
-    "chinese": "收听工具",
-    "section": "Listening tools",
+    "title": "Listening sessions",
+    "chinese": "收听状态",
+    "section": "Listening sessions",
     "breadcrumbs": [
+      "Playback",
       "Podcasts & long audio",
-      "Listening tools"
+      "Listening sessions"
     ],
     "aliases": [
       "播客与长音频",
+      "Listening tools",
       "收听工具",
-      "Listening sessions",
-      "收听状态",
       "Listening sessions, groups and chapters",
-      "收听会话、连续曲组与章节"
+      "收听会话、连续曲组与章节",
+      "播放"
     ],
     "legacyIds": [
       "/settings/music-tools#Listening sessions, groups and chapters"
@@ -2249,15 +3545,17 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/listening-tools",
     "title": "Retry",
     "chinese": "重试",
-    "section": "Listening tools",
+    "section": "Listening sessions",
     "breadcrumbs": [
+      "Playback",
       "Podcasts & long audio",
-      "Listening tools"
+      "Listening sessions"
     ],
     "aliases": [
       "播客与长音频",
+      "Listening tools",
       "收听工具",
-      "Listening sessions",
+      "播放",
       "收听状态"
     ],
     "anchor": "Retry"
@@ -2267,15 +3565,17 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/listening-tools",
     "title": "Separate listening sessions",
     "chinese": "分别记住收听现场",
-    "section": "Listening tools",
+    "section": "Listening sessions",
     "breadcrumbs": [
+      "Playback",
       "Podcasts & long audio",
-      "Listening tools"
+      "Listening sessions"
     ],
     "aliases": [
       "播客与长音频",
+      "Listening tools",
       "收听工具",
-      "Listening sessions",
+      "播放",
       "收听状态"
     ],
     "anchor": "Separate listening sessions"
@@ -2287,12 +3587,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "年度听歌回顾",
     "section": "Listening year in review",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
+      "Listening statistics",
       "Listening year in review"
     ],
     "aliases": [
       "曲库与元数据",
-      "年度听歌回顾"
+      "资料库",
+      "听歌统计"
     ]
   },
   {
@@ -2302,12 +3605,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "年份",
     "section": "Listening year in review",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
+      "Listening statistics",
       "Listening year in review"
     ],
     "aliases": [
       "曲库与元数据",
-      "年度听歌回顾"
+      "年度听歌回顾",
+      "资料库",
+      "听歌统计"
     ],
     "anchor": "Year"
   },
@@ -2318,12 +3625,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "分享年度海报",
     "section": "Listening year in review",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
+      "Listening statistics",
       "Listening year in review"
     ],
     "aliases": [
       "曲库与元数据",
-      "年度听歌回顾"
+      "年度听歌回顾",
+      "资料库",
+      "听歌统计"
     ],
     "anchor": "Share listening poster"
   },
@@ -2334,30 +3645,37 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "重试",
     "section": "Listening year in review",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
+      "Listening statistics",
       "Listening year in review"
     ],
     "aliases": [
       "曲库与元数据",
-      "年度听歌回顾"
+      "年度听歌回顾",
+      "资料库",
+      "听歌统计"
     ],
     "anchor": "Retry"
   },
   {
     "id": "/settings/local-customizations",
     "route": "/settings/local-customizations",
-    "title": "Local corrections",
-    "chinese": "本机信息修正",
-    "section": "Local corrections",
+    "title": "Local edits and artist aliases",
+    "chinese": "本机编辑与艺人别名",
+    "section": "Local edits and artist aliases",
     "breadcrumbs": [
-      "Library & metadata",
-      "Local corrections"
+      "Library",
+      "Local edits and artist aliases"
     ],
     "aliases": [
+      "Library & metadata",
       "曲库与元数据",
+      "Local corrections",
       "本机信息修正",
-      "Local edits and artist aliases",
-      "本机编辑与艺人别名"
+      "资料库",
+      "Metadata & lyrics",
+      "元数据与歌词"
     ],
     "legacyIds": [
       "/settings/music-tools#Local edits and artist aliases"
@@ -2368,34 +3686,64 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/local-customizations",
     "title": "Correct current song metadata",
     "chinese": "修正当前歌曲信息",
-    "section": "Local corrections",
+    "section": "Local edits and artist aliases",
     "breadcrumbs": [
-      "Library & metadata",
-      "Local corrections"
+      "Library",
+      "Local edits and artist aliases"
     ],
     "aliases": [
+      "Library & metadata",
       "曲库与元数据",
+      "Local corrections",
       "本机信息修正",
-      "Local edits and artist aliases",
-      "本机编辑与艺人别名"
+      "资料库",
+      "本机编辑与艺人别名",
+      "Metadata & lyrics",
+      "元数据与歌词"
     ],
     "anchor": "Correct current song metadata"
+  },
+  {
+    "id": "/settings/local-customizations#Artist name display",
+    "route": "/settings/local-customizations",
+    "title": "Artist name display",
+    "chinese": "艺人名显示方式",
+    "section": "Local edits and artist aliases",
+    "breadcrumbs": [
+      "Library",
+      "Local edits and artist aliases"
+    ],
+    "aliases": [
+      "Library & metadata",
+      "曲库与元数据",
+      "Local corrections",
+      "本机信息修正",
+      "资料库",
+      "本机编辑与艺人别名",
+      "Metadata & lyrics",
+      "元数据与歌词"
+    ],
+    "anchor": "Artist name display"
   },
   {
     "id": "/settings/local-customizations#Alias preview",
     "route": "/settings/local-customizations",
     "title": "Alias preview",
     "chinese": "别名预览",
-    "section": "Local corrections",
+    "section": "Local edits and artist aliases",
     "breadcrumbs": [
-      "Library & metadata",
-      "Local corrections"
+      "Library",
+      "Local edits and artist aliases"
     ],
     "aliases": [
+      "Library & metadata",
       "曲库与元数据",
+      "Local corrections",
       "本机信息修正",
-      "Local edits and artist aliases",
-      "本机编辑与艺人别名"
+      "资料库",
+      "本机编辑与艺人别名",
+      "Metadata & lyrics",
+      "元数据与歌词"
     ],
     "anchor": "Alias preview"
   },
@@ -2404,16 +3752,20 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/local-customizations",
     "title": "Apply exact aliases",
     "chinese": "应用完整名称映射",
-    "section": "Local corrections",
+    "section": "Local edits and artist aliases",
     "breadcrumbs": [
-      "Library & metadata",
-      "Local corrections"
+      "Library",
+      "Local edits and artist aliases"
     ],
     "aliases": [
+      "Library & metadata",
       "曲库与元数据",
+      "Local corrections",
       "本机信息修正",
-      "Local edits and artist aliases",
-      "本机编辑与艺人别名"
+      "资料库",
+      "本机编辑与艺人别名",
+      "Metadata & lyrics",
+      "元数据与歌词"
     ],
     "anchor": "Apply exact aliases"
   },
@@ -2422,16 +3774,20 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/local-customizations",
     "title": "Undo this alias mapping",
     "chinese": "撤销此名称映射",
-    "section": "Local corrections",
+    "section": "Local edits and artist aliases",
     "breadcrumbs": [
-      "Library & metadata",
-      "Local corrections"
+      "Library",
+      "Local edits and artist aliases"
     ],
     "aliases": [
+      "Library & metadata",
       "曲库与元数据",
+      "Local corrections",
       "本机信息修正",
-      "Local edits and artist aliases",
-      "本机编辑与艺人别名"
+      "资料库",
+      "本机编辑与艺人别名",
+      "Metadata & lyrics",
+      "元数据与歌词"
     ],
     "anchor": "Undo this alias mapping"
   },
@@ -2440,16 +3796,20 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/local-customizations",
     "title": "Preview affected loaded items",
     "chinese": "预览受影响的已加载内容",
-    "section": "Local corrections",
+    "section": "Local edits and artist aliases",
     "breadcrumbs": [
-      "Library & metadata",
-      "Local corrections"
+      "Library",
+      "Local edits and artist aliases"
     ],
     "aliases": [
+      "Library & metadata",
       "曲库与元数据",
+      "Local corrections",
       "本机信息修正",
-      "Local edits and artist aliases",
-      "本机编辑与艺人别名"
+      "资料库",
+      "本机编辑与艺人别名",
+      "Metadata & lyrics",
+      "元数据与歌词"
     ],
     "anchor": "Preview affected loaded items"
   },
@@ -2458,16 +3818,20 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/local-customizations",
     "title": "Retry",
     "chinese": "重试",
-    "section": "Local corrections",
+    "section": "Local edits and artist aliases",
     "breadcrumbs": [
-      "Library & metadata",
-      "Local corrections"
+      "Library",
+      "Local edits and artist aliases"
     ],
     "aliases": [
+      "Library & metadata",
       "曲库与元数据",
+      "Local corrections",
       "本机信息修正",
-      "Local edits and artist aliases",
-      "本机编辑与艺人别名"
+      "资料库",
+      "本机编辑与艺人别名",
+      "Metadata & lyrics",
+      "元数据与歌词"
     ],
     "anchor": "Retry"
   },
@@ -2478,13 +3842,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "长音频与书签",
     "section": "Long audio and bookmarks",
     "breadcrumbs": [
+      "Playback",
       "Podcasts & long audio",
       "Long audio and bookmarks"
     ],
     "aliases": [
       "播客与长音频",
-      "长音频与书签",
-      "Long audio and bookmarks"
+      "播放",
+      "Audiobooks & chapters",
+      "有声书与章节"
     ],
     "legacyIds": [
       "/settings/player#Long audio and bookmarks"
@@ -2497,12 +3863,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "歌曲",
     "section": "Long audio and bookmarks",
     "breadcrumbs": [
+      "Playback",
       "Podcasts & long audio",
       "Long audio and bookmarks"
     ],
     "aliases": [
       "播客与长音频",
-      "长音频与书签"
+      "长音频与书签",
+      "播放",
+      "Audiobooks & chapters",
+      "有声书与章节"
     ],
     "anchor": "Song"
   },
@@ -2513,12 +3883,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "艺人",
     "section": "Long audio and bookmarks",
     "breadcrumbs": [
+      "Playback",
       "Podcasts & long audio",
       "Long audio and bookmarks"
     ],
     "aliases": [
       "播客与长音频",
-      "长音频与书签"
+      "长音频与书签",
+      "播放",
+      "Audiobooks & chapters",
+      "有声书与章节"
     ],
     "anchor": "Artist"
   },
@@ -2529,12 +3903,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "已保存的位置",
     "section": "Long audio and bookmarks",
     "breadcrumbs": [
+      "Playback",
       "Podcasts & long audio",
       "Long audio and bookmarks"
     ],
     "aliases": [
       "播客与长音频",
-      "长音频与书签"
+      "长音频与书签",
+      "播放",
+      "Audiobooks & chapters",
+      "有声书与章节"
     ],
     "anchor": "Saved position"
   },
@@ -2545,12 +3923,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "记住这首音频的位置",
     "section": "Long audio and bookmarks",
     "breadcrumbs": [
+      "Playback",
       "Podcasts & long audio",
       "Long audio and bookmarks"
     ],
     "aliases": [
       "播客与长音频",
-      "长音频与书签"
+      "长音频与书签",
+      "播放",
+      "Audiobooks & chapters",
+      "有声书与章节"
     ],
     "anchor": "Remember this audio position"
   },
@@ -2561,12 +3943,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "继续播放",
     "section": "Long audio and bookmarks",
     "breadcrumbs": [
+      "Playback",
       "Podcasts & long audio",
       "Long audio and bookmarks"
     ],
     "aliases": [
       "播客与长音频",
-      "长音频与书签"
+      "长音频与书签",
+      "播放",
+      "Audiobooks & chapters",
+      "有声书与章节"
     ],
     "anchor": "Continue playing"
   },
@@ -2577,12 +3963,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "重置保存的位置",
     "section": "Long audio and bookmarks",
     "breadcrumbs": [
+      "Playback",
       "Podcasts & long audio",
       "Long audio and bookmarks"
     ],
     "aliases": [
       "播客与长音频",
-      "长音频与书签"
+      "长音频与书签",
+      "播放",
+      "Audiobooks & chapters",
+      "有声书与章节"
     ],
     "anchor": "Reset saved position"
   },
@@ -2593,12 +3983,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "删除本曲保存记录",
     "section": "Long audio and bookmarks",
     "breadcrumbs": [
+      "Playback",
       "Podcasts & long audio",
       "Long audio and bookmarks"
     ],
     "aliases": [
       "播客与长音频",
-      "长音频与书签"
+      "长音频与书签",
+      "播放",
+      "Audiobooks & chapters",
+      "有声书与章节"
     ],
     "anchor": "Remove saved audio"
   },
@@ -2609,12 +4003,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "书签备注",
     "section": "Long audio and bookmarks",
     "breadcrumbs": [
+      "Playback",
       "Podcasts & long audio",
       "Long audio and bookmarks"
     ],
     "aliases": [
       "播客与长音频",
-      "长音频与书签"
+      "长音频与书签",
+      "播放",
+      "Audiobooks & chapters",
+      "有声书与章节"
     ],
     "anchor": "Bookmark note"
   },
@@ -2625,12 +4023,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "为当前播放位置添加书签",
     "section": "Long audio and bookmarks",
     "breadcrumbs": [
+      "Playback",
       "Podcasts & long audio",
       "Long audio and bookmarks"
     ],
     "aliases": [
       "播客与长音频",
-      "长音频与书签"
+      "长音频与书签",
+      "播放",
+      "Audiobooks & chapters",
+      "有声书与章节"
     ],
     "anchor": "Bookmark current position"
   },
@@ -2641,12 +4043,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "删除书签",
     "section": "Long audio and bookmarks",
     "breadcrumbs": [
+      "Playback",
       "Podcasts & long audio",
       "Long audio and bookmarks"
     ],
     "aliases": [
       "播客与长音频",
-      "长音频与书签"
+      "长音频与书签",
+      "播放",
+      "Audiobooks & chapters",
+      "有声书与章节"
     ],
     "anchor": "Delete bookmark"
   },
@@ -2657,12 +4063,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "重试",
     "section": "Long audio and bookmarks",
     "breadcrumbs": [
+      "Playback",
       "Podcasts & long audio",
       "Long audio and bookmarks"
     ],
     "aliases": [
       "播客与长音频",
-      "长音频与书签"
+      "长音频与书签",
+      "播放",
+      "Audiobooks & chapters",
+      "有声书与章节"
     ],
     "anchor": "Retry"
   },
@@ -2673,12 +4083,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "加载更多",
     "section": "Long audio and bookmarks",
     "breadcrumbs": [
+      "Playback",
       "Podcasts & long audio",
       "Long audio and bookmarks"
     ],
     "aliases": [
       "播客与长音频",
-      "长音频与书签"
+      "长音频与书签",
+      "播放",
+      "Audiobooks & chapters",
+      "有声书与章节"
     ],
     "anchor": "Load more"
   },
@@ -2689,10 +4103,13 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "播客与长音频",
     "section": "Podcasts & long audio",
     "breadcrumbs": [
+      "Playback",
       "Podcasts & long audio"
     ],
     "aliases": [
-      "播客与长音频"
+      "播放",
+      "Listening",
+      "收听"
     ]
   },
   {
@@ -2702,13 +4119,13 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "本机响度分析",
     "section": "Local loudness analysis",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound",
       "Local loudness analysis"
     ],
     "aliases": [
       "播放与声音",
-      "本机响度分析",
-      "Local loudness analysis"
+      "播放"
     ],
     "legacyIds": [
       "/settings/playback#Local loudness analysis"
@@ -2721,6 +4138,7 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "音量标准化",
     "section": "Local loudness analysis",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound",
       "Local loudness analysis"
     ],
@@ -2734,7 +4152,8 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "By track",
       "按歌曲",
       "By album",
-      "按专辑"
+      "按专辑",
+      "播放"
     ],
     "anchor": "Normalize volume"
   },
@@ -2745,6 +4164,7 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "使用 App 时分析缺失的音乐响度",
     "section": "Local loudness analysis",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound",
       "Local loudness analysis"
     ],
@@ -2754,7 +4174,8 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "Off",
       "关闭",
       "On",
-      "开启"
+      "开启",
+      "播放"
     ],
     "anchor": "Analyze missing loudness while using the app"
   },
@@ -2765,12 +4186,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "分析当前歌曲",
     "section": "Local loudness analysis",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound",
       "Local loudness analysis"
     ],
     "aliases": [
       "播放与声音",
-      "本机响度分析"
+      "本机响度分析",
+      "播放"
     ],
     "anchor": "Analyze current track"
   },
@@ -2781,12 +4204,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "分析当前完整专辑",
     "section": "Local loudness analysis",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound",
       "Local loudness analysis"
     ],
     "aliases": [
       "播放与声音",
-      "本机响度分析"
+      "本机响度分析",
+      "播放"
     ],
     "anchor": "Analyze the full current album"
   },
@@ -2797,12 +4222,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "取消分析",
     "section": "Local loudness analysis",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound",
       "Local loudness analysis"
     ],
     "aliases": [
       "播放与声音",
-      "本机响度分析"
+      "本机响度分析",
+      "播放"
     ],
     "anchor": "Cancel analysis"
   },
@@ -2813,12 +4240,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "清除响度分析缓存",
     "section": "Local loudness analysis",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound",
       "Local loudness analysis"
     ],
     "aliases": [
       "播放与声音",
-      "本机响度分析"
+      "本机响度分析",
+      "播放"
     ],
     "anchor": "Clear loudness analysis cache"
   },
@@ -2829,20 +4258,21 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "歌词字体",
     "section": "Lyric fonts",
     "breadcrumbs": [
-      "Player & lyrics",
+      "Playback",
+      "Lyrics",
       "Lyric fonts"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
-      "歌词字体",
-      "Lyric fonts",
+      "Library & metadata",
       "曲库与元数据",
+      "Local corrections",
       "本机信息修正",
-      "Local edits and artist aliases",
-      "本机编辑与艺人别名",
       "歌词",
       "Lyric language fonts",
-      "按语言设置歌词字体"
+      "按语言设置歌词字体",
+      "播放"
     ],
     "legacyIds": [
       "/settings/local-customizations#Lyric fonts",
@@ -2859,12 +4289,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "恢复默认歌词字体",
     "section": "Lyric fonts",
     "breadcrumbs": [
-      "Player & lyrics",
+      "Playback",
+      "Lyrics",
       "Lyric fonts"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
-      "歌词字体"
+      "歌词字体",
+      "播放",
+      "歌词"
     ],
     "anchor": "Restore default lyric fonts"
   },
@@ -2875,12 +4309,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "重试",
     "section": "Lyric fonts",
     "breadcrumbs": [
-      "Player & lyrics",
+      "Playback",
+      "Lyrics",
       "Lyric fonts"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
-      "歌词字体"
+      "歌词字体",
+      "播放",
+      "歌词"
     ],
     "anchor": "Retry"
   },
@@ -2888,17 +4326,18 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "id": "/settings/lyric-sources",
     "route": "/settings/lyric-sources",
     "title": "Lyric sources",
-    "chinese": "歌词来源",
+    "chinese": "选择歌词来源",
     "section": "Lyric sources",
     "breadcrumbs": [
-      "Player & lyrics",
+      "Playback",
+      "Lyrics",
       "Lyric sources"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
-      "歌词来源",
-      "Lyric sources",
-      "歌词"
+      "歌词",
+      "播放"
     ],
     "legacyIds": [
       "/settings/lyrics#Lyric sources"
@@ -2911,12 +4350,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "自动选择歌词",
     "section": "Lyric sources",
     "breadcrumbs": [
-      "Player & lyrics",
+      "Playback",
+      "Lyrics",
       "Lyric sources"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
-      "歌词来源"
+      "选择歌词来源",
+      "播放",
+      "歌词"
     ],
     "anchor": "Automatic lyrics"
   },
@@ -2927,12 +4370,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "刷新本地与服务器来源",
     "section": "Lyric sources",
     "breadcrumbs": [
-      "Player & lyrics",
+      "Playback",
+      "Lyrics",
       "Lyric sources"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
-      "歌词来源"
+      "选择歌词来源",
+      "播放",
+      "歌词"
     ],
     "anchor": "Refresh local and server sources"
   },
@@ -2943,12 +4390,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "查找 LRCLIB 候选歌词",
     "section": "Lyric sources",
     "breadcrumbs": [
-      "Player & lyrics",
+      "Playback",
+      "Lyrics",
       "Lyric sources"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
-      "歌词来源"
+      "选择歌词来源",
+      "播放",
+      "歌词"
     ],
     "anchor": "Find LRCLIB candidates"
   },
@@ -2959,12 +4410,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "重试",
     "section": "Lyric sources",
     "breadcrumbs": [
-      "Player & lyrics",
+      "Playback",
+      "Lyrics",
       "Lyric sources"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
-      "歌词来源"
+      "选择歌词来源",
+      "播放",
+      "歌词"
     ],
     "anchor": "Retry"
   },
@@ -2975,14 +4430,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "歌词工具",
     "section": "Lyrics tools",
     "breadcrumbs": [
-      "Player & lyrics",
+      "Playback",
+      "Lyrics",
       "Lyrics tools"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
-      "歌词工具",
-      "Lyrics tools",
-      "歌词"
+      "歌词",
+      "播放"
     ],
     "legacyIds": [
       "/settings/lyrics#Lyrics tools",
@@ -2996,12 +4452,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "歌曲",
     "section": "Lyrics tools",
     "breadcrumbs": [
-      "Player & lyrics",
+      "Playback",
+      "Lyrics",
       "Lyrics tools"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
-      "歌词工具"
+      "歌词工具",
+      "播放",
+      "歌词"
     ],
     "anchor": "Song"
   },
@@ -3012,12 +4472,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "艺人",
     "section": "Lyrics tools",
     "breadcrumbs": [
-      "Player & lyrics",
+      "Playback",
+      "Lyrics",
       "Lyrics tools"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
-      "歌词工具"
+      "歌词工具",
+      "播放",
+      "歌词"
     ],
     "anchor": "Artist"
   },
@@ -3028,12 +4492,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "编辑与导出歌词",
     "section": "Lyrics tools",
     "breadcrumbs": [
-      "Player & lyrics",
+      "Playback",
+      "Lyrics",
       "Lyrics tools"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
-      "歌词工具"
+      "歌词工具",
+      "播放",
+      "歌词"
     ],
     "anchor": "Edit and export lyrics"
   },
@@ -3044,12 +4512,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "离线歌词翻译",
     "section": "Lyrics tools",
     "breadcrumbs": [
-      "Player & lyrics",
+      "Playback",
+      "Lyrics",
       "Lyrics tools"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
-      "歌词工具"
+      "歌词工具",
+      "播放",
+      "歌词"
     ],
     "anchor": "Offline lyric translation"
   },
@@ -3060,12 +4532,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "歌词逐字对齐",
     "section": "Lyrics tools",
     "breadcrumbs": [
-      "Player & lyrics",
+      "Playback",
+      "Lyrics",
       "Lyrics tools"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
-      "歌词工具"
+      "歌词工具",
+      "播放",
+      "歌词"
     ],
     "anchor": "Align lyric words"
   },
@@ -3073,15 +4549,19 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "id": "/settings/lyrics-tools#Lyric sources",
     "route": "/settings/lyrics-tools",
     "title": "Lyric sources",
-    "chinese": "歌词来源",
+    "chinese": "选择歌词来源",
     "section": "Lyrics tools",
     "breadcrumbs": [
-      "Player & lyrics",
+      "Playback",
+      "Lyrics",
       "Lyrics tools"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
-      "歌词工具"
+      "歌词工具",
+      "播放",
+      "歌词"
     ],
     "anchor": "Lyric sources"
   },
@@ -3092,12 +4572,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "歌词校时",
     "section": "Lyrics tools",
     "breadcrumbs": [
-      "Player & lyrics",
+      "Playback",
+      "Lyrics",
       "Lyrics tools"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
-      "歌词工具"
+      "歌词工具",
+      "播放",
+      "歌词"
     ],
     "anchor": "Lyric timing"
   },
@@ -3108,12 +4592,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "歌词提前",
     "section": "Lyrics tools",
     "breadcrumbs": [
-      "Player & lyrics",
+      "Playback",
+      "Lyrics",
       "Lyrics tools"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
-      "歌词工具"
+      "歌词工具",
+      "播放",
+      "歌词"
     ],
     "anchor": "Show lyrics earlier"
   },
@@ -3124,12 +4612,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "歌词延后",
     "section": "Lyrics tools",
     "breadcrumbs": [
-      "Player & lyrics",
+      "Playback",
+      "Lyrics",
       "Lyrics tools"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
-      "歌词工具"
+      "歌词工具",
+      "播放",
+      "歌词"
     ],
     "anchor": "Show lyrics later"
   },
@@ -3140,12 +4632,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "恢复这首歌的默认时间",
     "section": "Lyrics tools",
     "breadcrumbs": [
-      "Player & lyrics",
+      "Playback",
+      "Lyrics",
       "Lyrics tools"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
-      "歌词工具"
+      "歌词工具",
+      "播放",
+      "歌词"
     ],
     "anchor": "Reset this song timing"
   },
@@ -3156,12 +4652,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "重试",
     "section": "Lyrics tools",
     "breadcrumbs": [
-      "Player & lyrics",
+      "Playback",
+      "Lyrics",
       "Lyrics tools"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
-      "歌词工具"
+      "歌词工具",
+      "播放",
+      "歌词"
     ],
     "anchor": "Retry"
   },
@@ -3172,12 +4672,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "预览歌词",
     "section": "Lyrics tools",
     "breadcrumbs": [
-      "Player & lyrics",
+      "Playback",
+      "Lyrics",
       "Lyrics tools"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
-      "歌词工具"
+      "歌词工具",
+      "播放",
+      "歌词"
     ],
     "anchor": "Preview lyrics"
   },
@@ -3188,12 +4692,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "歌词海报",
     "section": "Lyrics tools",
     "breadcrumbs": [
-      "Player & lyrics",
+      "Playback",
+      "Lyrics",
       "Lyrics tools"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
-      "歌词工具"
+      "歌词工具",
+      "播放",
+      "歌词"
     ],
     "anchor": "Lyric poster"
   },
@@ -3204,29 +4712,98 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "歌词",
     "section": "Lyrics",
     "breadcrumbs": [
-      "Player & lyrics",
+      "Playback",
       "Lyrics"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
-      "歌词",
-      "Lyrics"
+      "Player carousel",
+      "播放器转轮",
+      "Now playing strip",
+      "显示正在播放栏",
+      "播放"
     ],
     "legacyIds": [
       "/settings/player#Lyrics"
     ]
   },
   {
-    "id": "/settings/player#Lyrics source",
+    "id": "/settings/lyrics#Show lyric translations",
     "route": "/settings/lyrics",
-    "title": "Lyrics source",
-    "chinese": "歌词来源",
+    "title": "Show lyric translations",
+    "chinese": "显示译文",
     "section": "Lyrics",
     "breadcrumbs": [
-      "Player & lyrics",
+      "Playback",
       "Lyrics"
     ],
     "aliases": [
+      "Player & lyrics",
+      "播放器与歌词",
+      "歌词",
+      "Translate missing lyrics offline",
+      "自动离线翻译",
+      "Source language",
+      "源语言",
+      "Target language",
+      "目标语言",
+      "Clear translation cache",
+      "清除翻译缓存",
+      "播放"
+    ],
+    "anchor": "Show lyric translations"
+  },
+  {
+    "id": "/settings/lyrics#Offline lyric translation",
+    "route": "/settings/lyrics",
+    "title": "Offline lyric translation",
+    "chinese": "离线歌词翻译",
+    "section": "Lyrics",
+    "breadcrumbs": [
+      "Playback",
+      "Lyrics"
+    ],
+    "aliases": [
+      "Player & lyrics",
+      "播放器与歌词",
+      "歌词",
+      "播放"
+    ],
+    "anchor": "Offline lyric translation"
+  },
+  {
+    "id": "/settings/lyrics#Show romanization",
+    "route": "/settings/lyrics",
+    "title": "Show romanization",
+    "chinese": "显示罗马音",
+    "section": "Lyrics",
+    "breadcrumbs": [
+      "Playback",
+      "Lyrics"
+    ],
+    "aliases": [
+      "Player & lyrics",
+      "播放器与歌词",
+      "歌词",
+      "Use romanization in place of original",
+      "用罗马音代替原文",
+      "播放"
+    ],
+    "anchor": "Show romanization"
+  },
+  {
+    "id": "/settings/player#Lyrics source",
+    "route": "/settings/lyrics",
+    "title": "Lyrics source",
+    "chinese": "歌词查找方式",
+    "section": "Lyrics",
+    "breadcrumbs": [
+      "Playback",
+      "Lyrics"
+    ],
+    "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
       "歌词",
       "Prefer local lyrics",
@@ -3234,25 +4811,96 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "Prefer online search",
       "优先在线搜索",
       "Disable online search",
-      "禁用在线搜索"
+      "禁用在线搜索",
+      "播放"
     ],
     "anchor": "Lyrics source"
   },
   {
-    "id": "/settings/player#Lyrics size",
+    "id": "/settings/lyrics#Local lyric priority",
     "route": "/settings/lyrics",
-    "title": "Lyrics size",
-    "chinese": "歌词大小",
+    "title": "Local lyric priority",
+    "chinese": "本地歌词优先级",
     "section": "Lyrics",
     "breadcrumbs": [
-      "Player & lyrics",
+      "Playback",
       "Lyrics"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
-      "歌词"
+      "歌词",
+      "TTML first",
+      "优先 TTML",
+      "Word timing first",
+      "优先逐字歌词",
+      "LRC first",
+      "优先 LRC",
+      "Embedded first",
+      "优先内嵌歌词",
+      "播放"
     ],
-    "anchor": "Lyrics size"
+    "anchor": "Local lyric priority"
+  },
+  {
+    "id": "/settings/lyrics#Look for word-synced lyrics",
+    "route": "/settings/lyrics",
+    "title": "Look for word-synced lyrics",
+    "chinese": "探索逐字歌词",
+    "section": "Lyrics",
+    "breadcrumbs": [
+      "Playback",
+      "Lyrics"
+    ],
+    "aliases": [
+      "Player & lyrics",
+      "播放器与歌词",
+      "歌词",
+      "播放"
+    ],
+    "anchor": "Look for word-synced lyrics"
+  },
+  {
+    "id": "/settings/lyrics#Check lyrics against song duration",
+    "route": "/settings/lyrics",
+    "title": "Check lyrics against song duration",
+    "chinese": "播放时检查歌词",
+    "section": "Lyrics",
+    "breadcrumbs": [
+      "Playback",
+      "Lyrics"
+    ],
+    "aliases": [
+      "Player & lyrics",
+      "播放器与歌词",
+      "歌词",
+      "播放"
+    ],
+    "anchor": "Check lyrics against song duration"
+  },
+  {
+    "id": "/settings/player#Lyrics alignment",
+    "route": "/settings/lyrics",
+    "title": "Lyrics alignment",
+    "chinese": "歌词对齐方式",
+    "section": "Lyrics",
+    "breadcrumbs": [
+      "Playback",
+      "Lyrics"
+    ],
+    "aliases": [
+      "Player & lyrics",
+      "播放器与歌词",
+      "歌词",
+      "Left",
+      "靠左",
+      "Centered",
+      "居中",
+      "Right",
+      "靠右",
+      "播放"
+    ],
+    "anchor": "Lyrics alignment"
   },
   {
     "id": "/settings/player#Lyrics weight",
@@ -3261,10 +4909,11 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "歌词粗细",
     "section": "Lyrics",
     "breadcrumbs": [
-      "Player & lyrics",
+      "Playback",
       "Lyrics"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
       "歌词",
       "Light font weight",
@@ -3276,29 +4925,66 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "Semi-bold font weight",
       "半粗体",
       "Bold font weight",
-      "粗体"
+      "粗体",
+      "播放"
     ],
     "anchor": "Lyrics weight"
   },
   {
-    "id": "/settings/player#Lyrics alignment",
+    "id": "/settings/player#Lyrics size",
     "route": "/settings/lyrics",
-    "title": "Lyrics alignment",
-    "chinese": "歌词对齐方式",
+    "title": "Lyrics size",
+    "chinese": "歌词大小",
     "section": "Lyrics",
     "breadcrumbs": [
-      "Player & lyrics",
+      "Playback",
       "Lyrics"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
       "歌词",
-      "Left",
-      "靠左",
-      "Centered",
-      "居中"
+      "播放"
     ],
-    "anchor": "Lyrics alignment"
+    "anchor": "Lyrics size"
+  },
+  {
+    "id": "/settings/lyrics#Match translation size to original",
+    "route": "/settings/lyrics",
+    "title": "Match translation size to original",
+    "chinese": "译文字号跟随原文",
+    "section": "Lyrics",
+    "breadcrumbs": [
+      "Playback",
+      "Lyrics"
+    ],
+    "aliases": [
+      "Player & lyrics",
+      "播放器与歌词",
+      "歌词",
+      "Translation size",
+      "译文字号",
+      "播放"
+    ],
+    "anchor": "Match translation size to original"
+  },
+  {
+    "id": "/settings/lyrics#Lyrics line spacing",
+    "route": "/settings/lyrics",
+    "title": "Lyrics line spacing",
+    "chinese": "歌词行距",
+    "section": "Lyrics",
+    "breadcrumbs": [
+      "Playback",
+      "Lyrics"
+    ],
+    "aliases": [
+      "Player & lyrics",
+      "播放器与歌词",
+      "歌词",
+      "播放"
+    ],
+    "anchor": "Lyrics line spacing"
   },
   {
     "id": "/settings/player#Blur inactive lyrics",
@@ -3307,30 +4993,212 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "非当前歌词模糊",
     "section": "Lyrics",
     "breadcrumbs": [
-      "Player & lyrics",
+      "Playback",
       "Lyrics"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
-      "歌词"
+      "歌词",
+      "播放"
     ],
     "anchor": "Blur inactive lyrics"
   },
   {
-    "id": "/settings/player#Show lyrics card",
+    "id": "/settings/lyrics#Syllable glow",
     "route": "/settings/lyrics",
-    "title": "Show lyrics card",
-    "chinese": "显示歌词卡片",
+    "title": "Syllable glow",
+    "chinese": "逐字柔光",
     "section": "Lyrics",
     "breadcrumbs": [
-      "Player & lyrics",
+      "Playback",
       "Lyrics"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
-      "歌词"
+      "歌词",
+      "播放"
     ],
-    "anchor": "Show lyrics card"
+    "anchor": "Syllable glow"
+  },
+  {
+    "id": "/settings/lyrics#Syllable wave",
+    "route": "/settings/lyrics",
+    "title": "Syllable wave",
+    "chinese": "逐字波浪",
+    "section": "Lyrics",
+    "breadcrumbs": [
+      "Playback",
+      "Lyrics"
+    ],
+    "aliases": [
+      "Player & lyrics",
+      "播放器与歌词",
+      "歌词",
+      "Wave feel",
+      "波浪节奏",
+      "播放"
+    ],
+    "anchor": "Syllable wave"
+  },
+  {
+    "id": "/settings/lyrics#Lyric word bounce",
+    "route": "/settings/lyrics",
+    "title": "Lyric word bounce",
+    "chinese": "逐字歌词回弹",
+    "section": "Lyrics",
+    "breadcrumbs": [
+      "Playback",
+      "Lyrics"
+    ],
+    "aliases": [
+      "Player & lyrics",
+      "播放器与歌词",
+      "歌词",
+      "Default",
+      "默认",
+      "Gentle",
+      "柔和",
+      "Off",
+      "关闭",
+      "播放"
+    ],
+    "anchor": "Lyric word bounce"
+  },
+  {
+    "id": "/settings/lyrics#Line transition",
+    "route": "/settings/lyrics",
+    "title": "Line transition",
+    "chinese": "换行动效",
+    "section": "Lyrics",
+    "breadcrumbs": [
+      "Playback",
+      "Lyrics"
+    ],
+    "aliases": [
+      "Player & lyrics",
+      "播放器与歌词",
+      "歌词",
+      "Standard",
+      "标准",
+      "Cascade",
+      "层叠",
+      "Pulse",
+      "脉冲",
+      "播放"
+    ],
+    "anchor": "Line transition"
+  },
+  {
+    "id": "/settings/lyrics#Simulate word timing",
+    "route": "/settings/lyrics",
+    "title": "Simulate word timing",
+    "chinese": "模拟逐字歌词",
+    "section": "Lyrics",
+    "breadcrumbs": [
+      "Playback",
+      "Lyrics"
+    ],
+    "aliases": [
+      "Player & lyrics",
+      "播放器与歌词",
+      "歌词",
+      "播放"
+    ],
+    "anchor": "Simulate word timing"
+  },
+  {
+    "id": "/settings/lyrics#Highlight spoken words",
+    "route": "/settings/lyrics",
+    "title": "Highlight spoken words",
+    "chinese": "口播逐字高亮",
+    "section": "Lyrics",
+    "breadcrumbs": [
+      "Playback",
+      "Lyrics"
+    ],
+    "aliases": [
+      "Player & lyrics",
+      "播放器与歌词",
+      "歌词",
+      "播放"
+    ],
+    "anchor": "Highlight spoken words"
+  },
+  {
+    "id": "/settings/lyrics#Tap lyrics to seek",
+    "route": "/settings/lyrics",
+    "title": "Tap lyrics to seek",
+    "chinese": "轻点歌词跳转",
+    "section": "Lyrics",
+    "breadcrumbs": [
+      "Playback",
+      "Lyrics"
+    ],
+    "aliases": [
+      "Player & lyrics",
+      "播放器与歌词",
+      "歌词",
+      "播放"
+    ],
+    "anchor": "Tap lyrics to seek"
+  },
+  {
+    "id": "/settings/lyrics#Timeline while browsing",
+    "route": "/settings/lyrics",
+    "title": "Timeline while browsing",
+    "chinese": "滑动时显示时间轴",
+    "section": "Lyrics",
+    "breadcrumbs": [
+      "Playback",
+      "Lyrics"
+    ],
+    "aliases": [
+      "Player & lyrics",
+      "播放器与歌词",
+      "歌词",
+      "播放"
+    ],
+    "anchor": "Timeline while browsing"
+  },
+  {
+    "id": "/settings/lyrics#Show lyric source",
+    "route": "/settings/lyrics",
+    "title": "Show lyric source",
+    "chinese": "显示歌词来源",
+    "section": "Lyrics",
+    "breadcrumbs": [
+      "Playback",
+      "Lyrics"
+    ],
+    "aliases": [
+      "Player & lyrics",
+      "播放器与歌词",
+      "歌词",
+      "播放"
+    ],
+    "anchor": "Show lyric source"
+  },
+  {
+    "id": "/settings/lyrics#Interlude dots",
+    "route": "/settings/lyrics",
+    "title": "Interlude dots",
+    "chinese": "间奏提示点",
+    "section": "Lyrics",
+    "breadcrumbs": [
+      "Playback",
+      "Lyrics"
+    ],
+    "aliases": [
+      "Player & lyrics",
+      "播放器与歌词",
+      "歌词",
+      "Include short interludes",
+      "短间奏也显示",
+      "播放"
+    ],
+    "anchor": "Interlude dots"
   },
   {
     "id": "/settings/player#Lyrics background",
@@ -3339,10 +5207,11 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "歌词页面背景",
     "section": "Lyrics",
     "breadcrumbs": [
-      "Player & lyrics",
+      "Playback",
       "Lyrics"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
       "歌词",
       "Plain",
@@ -3350,9 +5219,28 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "Cover color",
       "封面色",
       "Blurred cover",
-      "模糊封面"
+      "模糊封面",
+      "播放"
     ],
     "anchor": "Lyrics background"
+  },
+  {
+    "id": "/settings/player#Show lyrics card",
+    "route": "/settings/lyrics",
+    "title": "Show lyrics card",
+    "chinese": "显示歌词卡片",
+    "section": "Lyrics",
+    "breadcrumbs": [
+      "Playback",
+      "Lyrics"
+    ],
+    "aliases": [
+      "Player & lyrics",
+      "播放器与歌词",
+      "歌词",
+      "播放"
+    ],
+    "anchor": "Show lyrics card"
   },
   {
     "id": "/settings/player#Lyrics card background",
@@ -3361,18 +5249,62 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "歌词卡片背景",
     "section": "Lyrics",
     "breadcrumbs": [
-      "Player & lyrics",
+      "Playback",
       "Lyrics"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
       "歌词",
       "Plain",
       "纯色",
       "Cover color",
-      "封面色"
+      "封面色",
+      "播放"
     ],
     "anchor": "Lyrics card background"
+  },
+  {
+    "id": "/settings/lyrics#Align lyric words",
+    "route": "/settings/lyrics",
+    "title": "Align lyric words",
+    "chinese": "歌词逐字对齐",
+    "section": "Lyrics",
+    "breadcrumbs": [
+      "Playback",
+      "Lyrics"
+    ],
+    "aliases": [
+      "Player & lyrics",
+      "播放器与歌词",
+      "歌词",
+      "播放"
+    ],
+    "anchor": "Align lyric words"
+  },
+  {
+    "id": "/settings/lyrics#Current lyric color",
+    "route": "/settings/lyrics",
+    "title": "Current lyric color",
+    "chinese": "当前歌词颜色",
+    "section": "Lyrics",
+    "breadcrumbs": [
+      "Playback",
+      "Lyrics"
+    ],
+    "aliases": [
+      "Player & lyrics",
+      "播放器与歌词",
+      "歌词",
+      "From artwork",
+      "封面取色",
+      "Gradient",
+      "渐变",
+      "Custom color",
+      "自定义颜色",
+      "播放"
+    ],
+    "anchor": "Current lyric color"
   },
   {
     "id": "/settings/media-cache",
@@ -3381,14 +5313,17 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "批量缓存封面与歌词",
     "section": "Bulk artwork & lyrics",
     "breadcrumbs": [
+      "Library",
       "Downloads & storage",
       "Bulk artwork & lyrics"
     ],
     "aliases": [
       "下载与存储",
-      "批量缓存封面与歌词",
-      "Bulk artwork & lyrics",
-      "下载与离线"
+      "Downloads & offline",
+      "下载与离线",
+      "资料库",
+      "Active tasks",
+      "进行中的任务"
     ],
     "legacyIds": [
       "/settings/downloads#Bulk artwork & lyrics"
@@ -3401,12 +5336,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "正在读取…",
     "section": "Bulk artwork & lyrics",
     "breadcrumbs": [
+      "Library",
       "Downloads & storage",
       "Bulk artwork & lyrics"
     ],
     "aliases": [
       "下载与存储",
-      "批量缓存封面与歌词"
+      "批量缓存封面与歌词",
+      "资料库",
+      "Active tasks",
+      "进行中的任务"
     ],
     "anchor": "Loading…"
   },
@@ -3417,12 +5356,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "继续",
     "section": "Bulk artwork & lyrics",
     "breadcrumbs": [
+      "Library",
       "Downloads & storage",
       "Bulk artwork & lyrics"
     ],
     "aliases": [
       "下载与存储",
-      "批量缓存封面与歌词"
+      "批量缓存封面与歌词",
+      "资料库",
+      "Active tasks",
+      "进行中的任务"
     ],
     "anchor": "Continue"
   },
@@ -3433,12 +5376,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "暂停",
     "section": "Bulk artwork & lyrics",
     "breadcrumbs": [
+      "Library",
       "Downloads & storage",
       "Bulk artwork & lyrics"
     ],
     "aliases": [
       "下载与存储",
-      "批量缓存封面与歌词"
+      "批量缓存封面与歌词",
+      "资料库",
+      "Active tasks",
+      "进行中的任务"
     ],
     "anchor": "Pause"
   },
@@ -3449,12 +5396,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "开始扫描所选内容",
     "section": "Bulk artwork & lyrics",
     "breadcrumbs": [
+      "Library",
       "Downloads & storage",
       "Bulk artwork & lyrics"
     ],
     "aliases": [
       "下载与存储",
-      "批量缓存封面与歌词"
+      "批量缓存封面与歌词",
+      "资料库",
+      "Active tasks",
+      "进行中的任务"
     ],
     "anchor": "Scan selected items"
   },
@@ -3465,12 +5416,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "仅重试失败项目",
     "section": "Bulk artwork & lyrics",
     "breadcrumbs": [
+      "Library",
       "Downloads & storage",
       "Bulk artwork & lyrics"
     ],
     "aliases": [
       "下载与存储",
-      "批量缓存封面与歌词"
+      "批量缓存封面与歌词",
+      "资料库",
+      "Active tasks",
+      "进行中的任务"
     ],
     "anchor": "Retry failed items only"
   },
@@ -3481,12 +5436,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "取消任务",
     "section": "Bulk artwork & lyrics",
     "breadcrumbs": [
+      "Library",
       "Downloads & storage",
       "Bulk artwork & lyrics"
     ],
     "aliases": [
       "下载与存储",
-      "批量缓存封面与歌词"
+      "批量缓存封面与歌词",
+      "资料库",
+      "Active tasks",
+      "进行中的任务"
     ],
     "anchor": "Cancel task"
   },
@@ -3497,21 +5456,25 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "音乐搜索索引",
     "section": "Music search index",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "Music search index"
     ],
     "aliases": [
       "曲库与元数据",
-      "音乐搜索索引",
-      "Music search index",
+      "Appearance & layout",
       "外观与布局",
+      "Search result layout",
       "搜索结果布局",
+      "Podcasts & long audio",
       "播客与长音频",
+      "Listening intentions",
       "想听什么",
-      "Listening scenes",
-      "听歌情景",
       "Pinyin library search",
-      "曲库拼音搜索"
+      "曲库拼音搜索",
+      "资料库",
+      "Library sources & search",
+      "曲库来源与搜索"
     ],
     "legacyIds": [
       "/settings/discovery-layout#Music search index",
@@ -3526,12 +5489,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "保存搜索历史",
     "section": "Music search index",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "Music search index"
     ],
     "aliases": [
       "曲库与元数据",
-      "音乐搜索索引"
+      "音乐搜索索引",
+      "资料库",
+      "Library sources & search",
+      "曲库来源与搜索"
     ],
     "anchor": "Save search history"
   },
@@ -3542,12 +5509,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "清空搜索历史",
     "section": "Music search index",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "Music search index"
     ],
     "aliases": [
       "曲库与元数据",
-      "音乐搜索索引"
+      "音乐搜索索引",
+      "资料库",
+      "Library sources & search",
+      "曲库来源与搜索"
     ],
     "anchor": "Clear search history"
   },
@@ -3558,12 +5529,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "已索引歌曲",
     "section": "Music search index",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "Music search index"
     ],
     "aliases": [
       "曲库与元数据",
-      "音乐搜索索引"
+      "音乐搜索索引",
+      "资料库",
+      "Library sources & search",
+      "曲库来源与搜索"
     ],
     "anchor": "Indexed songs"
   },
@@ -3574,12 +5549,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "上次建立索引",
     "section": "Music search index",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "Music search index"
     ],
     "aliases": [
       "曲库与元数据",
-      "音乐搜索索引"
+      "音乐搜索索引",
+      "资料库",
+      "Library sources & search",
+      "曲库来源与搜索"
     ],
     "anchor": "Last indexed"
   },
@@ -3590,12 +5569,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "完整重建音乐索引",
     "section": "Music search index",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "Music search index"
     ],
     "aliases": [
       "曲库与元数据",
-      "音乐搜索索引"
+      "音乐搜索索引",
+      "资料库",
+      "Library sources & search",
+      "曲库来源与搜索"
     ],
     "anchor": "Rebuild full music index"
   },
@@ -3606,10 +5589,13 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "曲库与元数据",
     "section": "Library & metadata",
     "breadcrumbs": [
+      "Library",
       "Library & metadata"
     ],
     "aliases": [
-      "曲库与元数据"
+      "资料库",
+      "Interface & library",
+      "界面与曲库"
     ]
   },
   {
@@ -3619,14 +5605,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "导航栏",
     "section": "Navigation bar",
     "breadcrumbs": [
+      "Appearance",
       "Appearance & layout",
+      "Navigation & gestures",
       "Navigation bar"
     ],
     "aliases": [
       "外观与布局",
-      "导航栏",
-      "Navigation bar",
-      "导航与手势"
+      "导航与手势",
+      "外观"
     ],
     "legacyIds": [
       "/settings/interface#Navigation bar",
@@ -3640,11 +5627,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "网络",
     "section": "Network",
     "breadcrumbs": [
-      "Account",
+      "Library",
+      "Account & connection",
       "Network"
     ],
     "aliases": [
-      "网络"
+      "Account",
+      "资料库",
+      "账号与连接"
     ]
   },
   {
@@ -3654,11 +5644,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "添加地址",
     "section": "Network",
     "breadcrumbs": [
-      "Account",
+      "Library",
+      "Account & connection",
       "Network"
     ],
     "aliases": [
-      "网络"
+      "Account",
+      "网络",
+      "资料库",
+      "账号与连接"
     ],
     "anchor": "Add address"
   },
@@ -3669,11 +5663,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "自动切换 URL",
     "section": "Network",
     "breadcrumbs": [
-      "Account",
+      "Library",
+      "Account & connection",
       "Network"
     ],
     "aliases": [
-      "网络"
+      "Account",
+      "网络",
+      "资料库",
+      "账号与连接"
     ],
     "anchor": "Automatic URL switching"
   },
@@ -3684,13 +5682,13 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "页面布局",
     "section": "Page layouts",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
       "Page layouts"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
-      "页面布局",
-      "Page layouts"
+      "外观"
     ],
     "legacyIds": [
       "/settings/personalization#Page layouts"
@@ -3703,16 +5701,18 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "界面风格",
     "section": "Page layouts",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
       "Page layouts"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
       "页面布局",
       "Apple Music style",
       "Apple Music风格",
       "Spotify style",
-      "Spotify风格"
+      "Spotify风格",
+      "外观"
     ],
     "anchor": "UI style",
     "legacyIds": [
@@ -3727,17 +5727,19 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "专辑页风格",
     "section": "Page layouts",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
       "Page layouts"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
       "页面布局",
       "Primuse",
       "Artist page layout",
       "艺人页布局",
       "Volta",
-      "Minidisc"
+      "Minidisc",
+      "外观"
     ],
     "anchor": "Album page style",
     "legacyIds": [
@@ -3754,10 +5756,11 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "专辑版本显示",
     "section": "Page layouts",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
       "Page layouts"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
       "页面布局",
       "Alongside album title",
@@ -3765,7 +5768,8 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "Below album title",
       "在专辑标题下方",
       "Hide album version",
-      "隐藏专辑版本"
+      "隐藏专辑版本",
+      "外观"
     ],
     "anchor": "Album version display"
   },
@@ -3776,17 +5780,19 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "歌单页风格",
     "section": "Page layouts",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
       "Page layouts"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
       "页面布局",
       "Primuse",
       "Artist page layout",
       "艺人页布局",
       "Compact layout",
-      "紧凑布局"
+      "紧凑布局",
+      "外观"
     ],
     "anchor": "Playlist page style",
     "legacyIds": [
@@ -3800,10 +5806,11 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "封面圆角",
     "section": "Page layouts",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
       "Page layouts"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
       "页面布局",
       "Square",
@@ -3812,8 +5819,7 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "圆角",
       "More rounded",
       "更大圆角",
-      "Cover corners",
-      "封面圆角"
+      "外观"
     ],
     "anchor": "Cover corners",
     "legacyIds": [
@@ -3823,18 +5829,21 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
   {
     "id": "/settings/pending-marks",
     "route": "/settings/pending-marks",
-    "title": "Pending favourites and ratings",
-    "chinese": "待找回的收藏与评分",
-    "section": "Pending favourites and ratings",
+    "title": "Pending favorites and ratings",
+    "chinese": "待恢复的收藏与评分",
+    "section": "Pending favorites and ratings",
     "breadcrumbs": [
-      "Backup & transfer",
-      "Pending favourites and ratings"
+      "Sync & backup",
+      "Pending favorites and ratings"
     ],
     "aliases": [
+      "Backup & transfer",
       "备份与迁移",
+      "Pending favourites and ratings",
       "待找回的收藏与评分",
-      "Pending favorites and ratings",
-      "待恢复的收藏与评分"
+      "同步与备份",
+      "Recovery & pending changes",
+      "恢复与待同步更改"
     ],
     "legacyIds": [
       "/settings/music-tools#Pending favorites and ratings"
@@ -3845,16 +5854,20 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/pending-marks",
     "title": "Find matching songs",
     "chinese": "查找匹配歌曲",
-    "section": "Pending favourites and ratings",
+    "section": "Pending favorites and ratings",
     "breadcrumbs": [
-      "Backup & transfer",
-      "Pending favourites and ratings"
+      "Sync & backup",
+      "Pending favorites and ratings"
     ],
     "aliases": [
+      "Backup & transfer",
       "备份与迁移",
+      "Pending favourites and ratings",
       "待找回的收藏与评分",
-      "Pending favorites and ratings",
-      "待恢复的收藏与评分"
+      "同步与备份",
+      "待恢复的收藏与评分",
+      "Recovery & pending changes",
+      "恢复与待同步更改"
     ],
     "anchor": "Find matching songs"
   },
@@ -3863,16 +5876,20 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/pending-marks",
     "title": "Apply selected marks",
     "chinese": "恢复选中的收藏与评分",
-    "section": "Pending favourites and ratings",
+    "section": "Pending favorites and ratings",
     "breadcrumbs": [
-      "Backup & transfer",
-      "Pending favourites and ratings"
+      "Sync & backup",
+      "Pending favorites and ratings"
     ],
     "aliases": [
+      "Backup & transfer",
       "备份与迁移",
+      "Pending favourites and ratings",
       "待找回的收藏与评分",
-      "Pending favorites and ratings",
-      "待恢复的收藏与评分"
+      "同步与备份",
+      "待恢复的收藏与评分",
+      "Recovery & pending changes",
+      "恢复与待同步更改"
     ],
     "anchor": "Apply selected marks"
   },
@@ -3881,16 +5898,20 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/pending-marks",
     "title": "Keep pending",
     "chinese": "继续保留为待找回",
-    "section": "Pending favourites and ratings",
+    "section": "Pending favorites and ratings",
     "breadcrumbs": [
-      "Backup & transfer",
-      "Pending favourites and ratings"
+      "Sync & backup",
+      "Pending favorites and ratings"
     ],
     "aliases": [
+      "Backup & transfer",
       "备份与迁移",
+      "Pending favourites and ratings",
       "待找回的收藏与评分",
-      "Pending favorites and ratings",
-      "待恢复的收藏与评分"
+      "同步与备份",
+      "待恢复的收藏与评分",
+      "Recovery & pending changes",
+      "恢复与待同步更改"
     ],
     "anchor": "Keep pending"
   },
@@ -3901,13 +5922,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "个人资料备份与恢复",
     "section": "Personal backup and restore",
     "breadcrumbs": [
+      "Sync & backup",
       "Backup & transfer",
       "Personal backup and restore"
     ],
     "aliases": [
       "备份与迁移",
-      "个人资料备份与恢复",
-      "Personal backup and restore"
+      "同步与备份",
+      "Backup & restore",
+      "备份与恢复"
     ],
     "legacyIds": [
       "/settings/music-tools#Personal backup and restore"
@@ -3920,14 +5943,58 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "导出个人资料备份",
     "section": "Personal backup and restore",
     "breadcrumbs": [
+      "Sync & backup",
       "Backup & transfer",
       "Personal backup and restore"
     ],
     "aliases": [
       "备份与迁移",
-      "个人资料备份与恢复"
+      "个人资料备份与恢复",
+      "同步与备份",
+      "Backup & restore",
+      "备份与恢复"
     ],
     "anchor": "Export personal backup"
+  },
+  {
+    "id": "/settings/personal-backup#Compact backup without artwork or fonts",
+    "route": "/settings/personal-backup",
+    "title": "Compact backup without artwork or fonts",
+    "chinese": "精简备份（不含封面和字体）",
+    "section": "Personal backup and restore",
+    "breadcrumbs": [
+      "Sync & backup",
+      "Backup & transfer",
+      "Personal backup and restore"
+    ],
+    "aliases": [
+      "备份与迁移",
+      "个人资料备份与恢复",
+      "同步与备份",
+      "Backup & restore",
+      "备份与恢复"
+    ],
+    "anchor": "Compact backup without artwork or fonts"
+  },
+  {
+    "id": "/settings/personal-backup#Incremental folder backup",
+    "route": "/settings/personal-backup",
+    "title": "Incremental folder backup",
+    "chinese": "分卷增量备份到文件夹",
+    "section": "Personal backup and restore",
+    "breadcrumbs": [
+      "Sync & backup",
+      "Backup & transfer",
+      "Personal backup and restore"
+    ],
+    "aliases": [
+      "备份与迁移",
+      "个人资料备份与恢复",
+      "同步与备份",
+      "Backup & restore",
+      "备份与恢复"
+    ],
+    "anchor": "Incremental folder backup"
   },
   {
     "id": "/settings/personal-backup#Choose backup and preview",
@@ -3936,14 +6003,38 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "选择备份并预览",
     "section": "Personal backup and restore",
     "breadcrumbs": [
+      "Sync & backup",
       "Backup & transfer",
       "Personal backup and restore"
     ],
     "aliases": [
       "备份与迁移",
-      "个人资料备份与恢复"
+      "个人资料备份与恢复",
+      "同步与备份",
+      "Backup & restore",
+      "备份与恢复"
     ],
     "anchor": "Choose backup and preview"
+  },
+  {
+    "id": "/settings/personal-backup#Undo local restore",
+    "route": "/settings/personal-backup",
+    "title": "Undo local restore",
+    "chinese": "撤销本地恢复",
+    "section": "Personal backup and restore",
+    "breadcrumbs": [
+      "Sync & backup",
+      "Backup & transfer",
+      "Personal backup and restore"
+    ],
+    "aliases": [
+      "备份与迁移",
+      "个人资料备份与恢复",
+      "同步与备份",
+      "Backup & restore",
+      "备份与恢复"
+    ],
+    "anchor": "Undo local restore"
   },
   {
     "id": "/settings/personal-backup#Cancel",
@@ -3952,14 +6043,38 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "取消",
     "section": "Personal backup and restore",
     "breadcrumbs": [
+      "Sync & backup",
       "Backup & transfer",
       "Personal backup and restore"
     ],
     "aliases": [
       "备份与迁移",
-      "个人资料备份与恢复"
+      "个人资料备份与恢复",
+      "同步与备份",
+      "Backup & restore",
+      "备份与恢复"
     ],
     "anchor": "Cancel"
+  },
+  {
+    "id": "/settings/personal-backup#Replace conflicting ratings",
+    "route": "/settings/personal-backup",
+    "title": "Replace conflicting ratings",
+    "chinese": "替换冲突的评分",
+    "section": "Personal backup and restore",
+    "breadcrumbs": [
+      "Sync & backup",
+      "Backup & transfer",
+      "Personal backup and restore"
+    ],
+    "aliases": [
+      "备份与迁移",
+      "个人资料备份与恢复",
+      "同步与备份",
+      "Backup & restore",
+      "备份与恢复"
+    ],
+    "anchor": "Replace conflicting ratings"
   },
   {
     "id": "/settings/personal-backup#Apply restore",
@@ -3968,12 +6083,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "应用恢复",
     "section": "Personal backup and restore",
     "breadcrumbs": [
+      "Sync & backup",
       "Backup & transfer",
       "Personal backup and restore"
     ],
     "aliases": [
       "备份与迁移",
-      "个人资料备份与恢复"
+      "个人资料备份与恢复",
+      "同步与备份",
+      "Backup & restore",
+      "备份与恢复"
     ],
     "anchor": "Apply restore"
   },
@@ -3984,12 +6103,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "保留缺曲占位",
     "section": "Personal backup and restore",
     "breadcrumbs": [
+      "Sync & backup",
       "Backup & transfer",
       "Personal backup and restore"
     ],
     "aliases": [
       "备份与迁移",
-      "个人资料备份与恢复"
+      "个人资料备份与恢复",
+      "同步与备份",
+      "Backup & restore",
+      "备份与恢复"
     ],
     "anchor": "Keep as missing track"
   },
@@ -4000,10 +6123,13 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "外观与布局",
     "section": "Appearance & layout",
     "breadcrumbs": [
+      "Appearance",
       "Appearance & layout"
     ],
     "aliases": [
-      "外观与布局"
+      "外观",
+      "Interface & library",
+      "界面与曲库"
     ]
   },
   {
@@ -4013,13 +6139,13 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "播放辅助",
     "section": "Playback assists",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound",
       "Playback assists"
     ],
     "aliases": [
       "播放与声音",
-      "播放辅助",
-      "Playback assists"
+      "播放"
     ],
     "legacyIds": [
       "/settings/playback#Playback assists"
@@ -4032,12 +6158,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "播放时补齐缺失封面",
     "section": "Playback assists",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound",
       "Playback assists"
     ],
     "aliases": [
       "播放与声音",
-      "播放辅助"
+      "播放辅助",
+      "播放"
     ],
     "anchor": "Fill missing artwork during playback"
   },
@@ -4048,12 +6176,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "提示检查歌词时间",
     "section": "Playback assists",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound",
       "Playback assists"
     ],
     "aliases": [
       "播放与声音",
-      "播放辅助"
+      "播放辅助",
+      "播放"
     ],
     "anchor": "Suggest checking lyric timing"
   },
@@ -4064,12 +6194,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "加载播放偏好",
     "section": "Playback assists",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound",
       "Playback assists"
     ],
     "aliases": [
       "播放与声音",
-      "播放辅助"
+      "播放辅助",
+      "播放"
     ],
     "anchor": "Load playback preferences"
   },
@@ -4080,11 +6212,50 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "播放与声音",
     "section": "Playback & sound",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound"
     ],
     "aliases": [
-      "播放与声音"
+      "播放",
+      "Listening",
+      "收听"
     ]
+  },
+  {
+    "id": "/settings/playback#Play music on launch",
+    "route": "/settings/playback",
+    "title": "Play music on launch",
+    "chinese": "启动时自动播放音乐",
+    "section": "Playback & sound",
+    "breadcrumbs": [
+      "Playback",
+      "Playback & sound"
+    ],
+    "aliases": [
+      "播放与声音",
+      "播放",
+      "Listening",
+      "收听"
+    ],
+    "anchor": "Play music on launch"
+  },
+  {
+    "id": "/settings/playback#Remember music position",
+    "route": "/settings/playback",
+    "title": "Remember music position",
+    "chinese": "记住歌曲播放位置",
+    "section": "Playback & sound",
+    "breadcrumbs": [
+      "Playback",
+      "Playback & sound"
+    ],
+    "aliases": [
+      "播放与声音",
+      "播放",
+      "Listening",
+      "收听"
+    ],
+    "anchor": "Remember music position"
   },
   {
     "id": "/settings/playback#Crossfade",
@@ -4093,12 +6264,56 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "淡入淡出",
     "section": "Playback & sound",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound"
     ],
     "aliases": [
-      "播放与声音"
+      "播放与声音",
+      "播放",
+      "Listening",
+      "收听"
     ],
     "anchor": "Crossfade"
+  },
+  {
+    "id": "/settings/playback#Crossfade mode",
+    "route": "/settings/playback",
+    "title": "Crossfade mode",
+    "chinese": "交叉淡化模式",
+    "section": "Playback & sound",
+    "breadcrumbs": [
+      "Playback",
+      "Playback & sound"
+    ],
+    "aliases": [
+      "播放与声音",
+      "Fixed duration",
+      "固定时长",
+      "Smart overlap",
+      "智能衔接",
+      "播放",
+      "Listening",
+      "收听"
+    ],
+    "anchor": "Crossfade mode"
+  },
+  {
+    "id": "/settings/playback#Gapless playback",
+    "route": "/settings/playback",
+    "title": "Gapless playback",
+    "chinese": "无缝播放",
+    "section": "Playback & sound",
+    "breadcrumbs": [
+      "Playback",
+      "Playback & sound"
+    ],
+    "aliases": [
+      "播放与声音",
+      "播放",
+      "Listening",
+      "收听"
+    ],
+    "anchor": "Gapless playback"
   },
   {
     "id": "/settings/playback#Pause and resume fade",
@@ -4107,12 +6322,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "暂停和继续的淡入淡出",
     "section": "Playback & sound",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound"
     ],
     "aliases": [
       "播放与声音",
       "Off",
-      "关闭"
+      "关闭",
+      "播放",
+      "Listening",
+      "收听"
     ],
     "anchor": "Pause and resume fade"
   },
@@ -4123,6 +6342,7 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "音量标准化",
     "section": "Playback & sound",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound"
     ],
     "aliases": [
@@ -4134,7 +6354,10 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "By track",
       "按歌曲",
       "By album",
-      "按专辑"
+      "按专辑",
+      "播放",
+      "Listening",
+      "收听"
     ],
     "anchor": "Normalize volume"
   },
@@ -4145,12 +6368,94 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "前置增益",
     "section": "Playback & sound",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound"
     ],
     "aliases": [
-      "播放与声音"
+      "播放与声音",
+      "播放",
+      "Listening",
+      "收听"
     ],
     "anchor": "Pre-amp"
+  },
+  {
+    "id": "/settings/playback#Independent app volume",
+    "route": "/settings/playback",
+    "title": "Independent app volume",
+    "chinese": "应用独立音量",
+    "section": "Playback & sound",
+    "breadcrumbs": [
+      "Playback",
+      "Playback & sound"
+    ],
+    "aliases": [
+      "播放与声音",
+      "播放",
+      "Listening",
+      "收听"
+    ],
+    "anchor": "Independent app volume"
+  },
+  {
+    "id": "/settings/playback#App volume level",
+    "route": "/settings/playback",
+    "title": "App volume level",
+    "chinese": "应用音量",
+    "section": "Playback & sound",
+    "breadcrumbs": [
+      "Playback",
+      "Playback & sound"
+    ],
+    "aliases": [
+      "播放与声音",
+      "播放",
+      "Listening",
+      "收听"
+    ],
+    "anchor": "App volume level"
+  },
+  {
+    "id": "/settings/playback#Hold previous or next",
+    "route": "/settings/playback",
+    "title": "Hold previous or next",
+    "chinese": "长按上一首或下一首",
+    "section": "Playback & sound",
+    "breadcrumbs": [
+      "Playback",
+      "Playback & sound"
+    ],
+    "aliases": [
+      "播放与声音",
+      "Preview adjacent tracks",
+      "预览相邻歌曲",
+      "Seek at constant speed",
+      "匀速快进或快退",
+      "Seek with acceleration",
+      "逐渐加速快进或快退",
+      "播放",
+      "Listening",
+      "收听"
+    ],
+    "anchor": "Hold previous or next"
+  },
+  {
+    "id": "/settings/playback#Keep queue in order",
+    "route": "/settings/playback",
+    "title": "Keep queue in order",
+    "chinese": "保持队列原位",
+    "section": "Playback & sound",
+    "breadcrumbs": [
+      "Playback",
+      "Playback & sound"
+    ],
+    "aliases": [
+      "播放与声音",
+      "播放",
+      "Listening",
+      "收听"
+    ],
+    "anchor": "Keep queue in order"
   },
   {
     "id": "/settings/playback#Autoplay",
@@ -4159,10 +6464,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "自动续播",
     "section": "Playback & sound",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound"
     ],
     "aliases": [
-      "播放与声音"
+      "播放与声音",
+      "播放",
+      "Listening",
+      "收听"
     ],
     "anchor": "Autoplay"
   },
@@ -4173,12 +6482,152 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "从其他播放器接手播放队列",
     "section": "Playback & sound",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound"
     ],
     "aliases": [
-      "播放与声音"
+      "播放与声音",
+      "播放",
+      "Listening",
+      "收听"
     ],
     "anchor": "Pick up the queue from other players"
+  },
+  {
+    "id": "/settings/playback#Song radio source",
+    "route": "/settings/playback",
+    "title": "Song radio source",
+    "chinese": "歌曲电台推荐来源",
+    "section": "Playback & sound",
+    "breadcrumbs": [
+      "Playback",
+      "Playback & sound"
+    ],
+    "aliases": [
+      "播放与声音",
+      "Automatic",
+      "自动",
+      "Server first",
+      "服务器优先",
+      "Server only",
+      "仅用服务器",
+      "播放",
+      "Listening",
+      "收听"
+    ],
+    "anchor": "Song radio source"
+  },
+  {
+    "id": "/settings/playback#Default spoken audio speed",
+    "route": "/settings/playback",
+    "title": "Default spoken audio speed",
+    "chinese": "默认播放倍速",
+    "section": "Playback & sound",
+    "breadcrumbs": [
+      "Playback",
+      "Playback & sound"
+    ],
+    "aliases": [
+      "播放与声音",
+      "Follow music speed",
+      "跟随音乐倍速",
+      "播放",
+      "Listening",
+      "收听"
+    ],
+    "anchor": "Default spoken audio speed"
+  },
+  {
+    "id": "/settings/playback#Skip back instead of previous",
+    "route": "/settings/playback",
+    "title": "Skip back instead of previous",
+    "chinese": "上一首按钮快退",
+    "section": "Playback & sound",
+    "breadcrumbs": [
+      "Playback",
+      "Playback & sound"
+    ],
+    "aliases": [
+      "播放与声音",
+      "播放",
+      "Listening",
+      "收听"
+    ],
+    "anchor": "Skip back instead of previous"
+  },
+  {
+    "id": "/settings/playback#Skip forward instead of next",
+    "route": "/settings/playback",
+    "title": "Skip forward instead of next",
+    "chinese": "下一首按钮快进",
+    "section": "Playback & sound",
+    "breadcrumbs": [
+      "Playback",
+      "Playback & sound"
+    ],
+    "aliases": [
+      "播放与声音",
+      "播放",
+      "Listening",
+      "收听"
+    ],
+    "anchor": "Skip forward instead of next"
+  },
+  {
+    "id": "/settings/playback#Smart rewind on resume",
+    "route": "/settings/playback",
+    "title": "Smart rewind on resume",
+    "chinese": "续播时智能回退",
+    "section": "Playback & sound",
+    "breadcrumbs": [
+      "Playback",
+      "Playback & sound"
+    ],
+    "aliases": [
+      "播放与声音",
+      "Off",
+      "关闭",
+      "播放",
+      "Listening",
+      "收听"
+    ],
+    "anchor": "Smart rewind on resume"
+  },
+  {
+    "id": "/settings/playback#Enhance speech",
+    "route": "/settings/playback",
+    "title": "Enhance speech",
+    "chinese": "增强人声",
+    "section": "Playback & sound",
+    "breadcrumbs": [
+      "Playback",
+      "Playback & sound"
+    ],
+    "aliases": [
+      "播放与声音",
+      "播放",
+      "Listening",
+      "收听"
+    ],
+    "anchor": "Enhance speech"
+  },
+  {
+    "id": "/settings/playback#Shorten silent pauses",
+    "route": "/settings/playback",
+    "title": "Shorten silent pauses",
+    "chinese": "缩短静音停顿",
+    "section": "Playback & sound",
+    "breadcrumbs": [
+      "Playback",
+      "Playback & sound"
+    ],
+    "aliases": [
+      "播放与声音",
+      "播放",
+      "Listening",
+      "收听"
+    ],
+    "anchor": "Shorten silent pauses"
   },
   {
     "id": "/settings/playback#Play downloaded songs from the phone",
@@ -4187,6 +6636,7 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "从本机播放已下载歌曲",
     "section": "Playback & sound",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound"
     ],
     "aliases": [
@@ -4198,7 +6648,10 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "Only if it is the original file",
       "仅当下载的是原始文件时",
       "Never",
-      "从不"
+      "从不",
+      "播放",
+      "Listening",
+      "收听"
     ],
     "anchor": "Play downloaded songs from the phone"
   },
@@ -4209,12 +6662,34 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "预加载后续曲目",
     "section": "Playback & sound",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound"
     ],
     "aliases": [
-      "播放与声音"
+      "播放与声音",
+      "播放",
+      "Listening",
+      "收听"
     ],
     "anchor": "Preload upcoming tracks"
+  },
+  {
+    "id": "/settings/playback#Tracks to preload",
+    "route": "/settings/playback",
+    "title": "Tracks to preload",
+    "chinese": "预加载歌曲数",
+    "section": "Playback & sound",
+    "breadcrumbs": [
+      "Playback",
+      "Playback & sound"
+    ],
+    "aliases": [
+      "播放与声音",
+      "播放",
+      "Listening",
+      "收听"
+    ],
+    "anchor": "Tracks to preload"
   },
   {
     "id": "/settings/playback#Transcode lossless files only",
@@ -4223,10 +6698,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "仅对无损音频转码",
     "section": "Playback & sound",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound"
     ],
     "aliases": [
-      "播放与声音"
+      "播放与声音",
+      "播放",
+      "Listening",
+      "收听"
     ],
     "anchor": "Transcode lossless files only"
   },
@@ -4237,10 +6716,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "流媒体质量（使用Wi-Fi）",
     "section": "Playback & sound",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound"
     ],
     "aliases": [
-      "播放与声音"
+      "播放与声音",
+      "播放",
+      "Listening",
+      "收听"
     ],
     "anchor": "Streaming quality (Wi-Fi)"
   },
@@ -4251,10 +6734,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "流媒体编解码器（Wi-Fi）",
     "section": "Playback & sound",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound"
     ],
     "aliases": [
-      "播放与声音"
+      "播放与声音",
+      "播放",
+      "Listening",
+      "收听"
     ],
     "anchor": "Streaming codec (Wi-Fi)"
   },
@@ -4265,10 +6752,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "流媒体质量（使用移动数据）",
     "section": "Playback & sound",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound"
     ],
     "aliases": [
-      "播放与声音"
+      "播放与声音",
+      "播放",
+      "Listening",
+      "收听"
     ],
     "anchor": "Streaming quality (mobile data)"
   },
@@ -4279,12 +6770,52 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "流媒体编解码器（移动数据）",
     "section": "Playback & sound",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound"
     ],
     "aliases": [
-      "播放与声音"
+      "播放与声音",
+      "播放",
+      "Listening",
+      "收听"
     ],
     "anchor": "Streaming codec (mobile data)"
+  },
+  {
+    "id": "/settings/playback#Show favorite on lock screen",
+    "route": "/settings/playback",
+    "title": "Show favorite on lock screen",
+    "chinese": "在锁屏和通知栏显示收藏按钮",
+    "section": "Playback & sound",
+    "breadcrumbs": [
+      "Playback",
+      "Playback & sound"
+    ],
+    "aliases": [
+      "播放与声音",
+      "播放",
+      "Listening",
+      "收听"
+    ],
+    "anchor": "Show favorite on lock screen"
+  },
+  {
+    "id": "/settings/playback#Headset button shortcuts",
+    "route": "/settings/playback",
+    "title": "Headset button shortcuts",
+    "chinese": "耳机按键快捷操作",
+    "section": "Playback & sound",
+    "breadcrumbs": [
+      "Playback",
+      "Playback & sound"
+    ],
+    "aliases": [
+      "播放与声音",
+      "播放",
+      "Listening",
+      "收听"
+    ],
+    "anchor": "Headset button shortcuts"
   },
   {
     "id": "/settings/playback#Keep screen on",
@@ -4293,10 +6824,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "屏幕常亮",
     "section": "Playback & sound",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound"
     ],
     "aliases": [
-      "播放与声音"
+      "播放与声音",
+      "播放",
+      "Listening",
+      "收听"
     ],
     "anchor": "Keep screen on"
   },
@@ -4307,10 +6842,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "电池优化警告",
     "section": "Playback & sound",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound"
     ],
     "aliases": [
-      "播放与声音"
+      "播放与声音",
+      "播放",
+      "Listening",
+      "收听"
     ],
     "anchor": "Warn about battery optimization"
   },
@@ -4321,13 +6860,19 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "底部按钮栏",
     "section": "Bottom row",
     "breadcrumbs": [
-      "Player & lyrics",
+      "Appearance",
+      "Player",
       "Bottom row"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
-      "底部按钮栏",
-      "Bottom row"
+      "Player carousel",
+      "播放器转轮",
+      "Now playing strip",
+      "显示正在播放栏",
+      "外观",
+      "播放器"
     ],
     "legacyIds": [
       "/settings/player#Bottom row"
@@ -4340,18 +6885,67 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "排列方式",
     "section": "Bottom row",
     "breadcrumbs": [
-      "Player & lyrics",
+      "Appearance",
+      "Player",
       "Bottom row"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
       "底部按钮栏",
       "Grouped in the middle",
       "居中排列",
       "Spread across the width",
-      "横向均匀分布"
+      "横向均匀分布",
+      "外观",
+      "播放器"
     ],
     "anchor": "Arrangement"
+  },
+  {
+    "id": "/settings/player-layout",
+    "route": "/settings/player-layout",
+    "title": "Player style and controls",
+    "chinese": "播放页布局与按钮",
+    "section": "Player style and controls",
+    "breadcrumbs": [
+      "Appearance",
+      "Player",
+      "Player style and controls"
+    ],
+    "aliases": [
+      "Player & lyrics",
+      "播放器与歌词",
+      "Player carousel",
+      "播放器转轮",
+      "Now playing strip",
+      "显示正在播放栏",
+      "外观",
+      "播放器"
+    ],
+    "legacyIds": [
+      "/settings/player#Player style and controls"
+    ]
+  },
+  {
+    "id": "/settings/player-layout#Use AMLL player",
+    "route": "/settings/player-layout",
+    "title": "Use AMLL player",
+    "chinese": "使用 AMLL 播放器",
+    "section": "Player style and controls",
+    "breadcrumbs": [
+      "Appearance",
+      "Player",
+      "Player style and controls"
+    ],
+    "aliases": [
+      "Player & lyrics",
+      "播放器与歌词",
+      "播放页布局与按钮",
+      "外观",
+      "播放器"
+    ],
+    "anchor": "Use AMLL player"
   },
   {
     "id": "/settings/player-menu",
@@ -4360,13 +6954,19 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "自定义播放器菜单",
     "section": "Customize player menu",
     "breadcrumbs": [
-      "Player & lyrics",
+      "Appearance",
+      "Player",
       "Customize player menu"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
-      "自定义播放器菜单",
-      "Customize player menu"
+      "Player carousel",
+      "播放器转轮",
+      "Now playing strip",
+      "显示正在播放栏",
+      "外观",
+      "播放器"
     ],
     "legacyIds": [
       "/settings/player#Customize player menu"
@@ -4379,10 +6979,12 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "媒体类型",
     "section": "Customize player menu",
     "breadcrumbs": [
-      "Player & lyrics",
+      "Appearance",
+      "Player",
       "Customize player menu"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
       "自定义播放器菜单",
       "Music",
@@ -4390,7 +6992,9 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "Podcasts",
       "播客",
       "Audiobooks",
-      "有声书"
+      "有声书",
+      "外观",
+      "播放器"
     ],
     "anchor": "Media type"
   },
@@ -4401,26 +7005,39 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "恢复默认",
     "section": "Customize player menu",
     "breadcrumbs": [
-      "Player & lyrics",
+      "Appearance",
+      "Player",
       "Customize player menu"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
-      "自定义播放器菜单"
+      "自定义播放器菜单",
+      "外观",
+      "播放器"
     ],
     "anchor": "Restore defaults"
   },
   {
     "id": "/settings/player",
     "route": "/settings/player",
-    "title": "Player & lyrics",
-    "chinese": "播放器与歌词",
-    "section": "Player & lyrics",
+    "title": "Player",
+    "chinese": "播放器",
+    "section": "Player",
     "breadcrumbs": [
-      "Player & lyrics"
+      "Appearance",
+      "Player"
     ],
     "aliases": [
-      "播放器与歌词"
+      "Player & lyrics",
+      "播放器与歌词",
+      "Player carousel",
+      "播放器转轮",
+      "Now playing strip",
+      "显示正在播放栏",
+      "外观",
+      "Listening",
+      "收听"
     ]
   },
   {
@@ -4428,36 +7045,128 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/player",
     "title": "Player layout",
     "chinese": "播放器布局",
-    "section": "Player & lyrics",
+    "section": "Player",
     "breadcrumbs": [
-      "Player & lyrics"
+      "Appearance",
+      "Player"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
+      "Player carousel",
+      "播放器转轮",
+      "Now playing strip",
+      "显示正在播放栏",
       "AMLL reference",
       "AMLL 参考",
       "Resonus layout",
-      "Resonus 原有布局"
+      "Resonus 原有布局",
+      "外观",
+      "播放器",
+      "Listening",
+      "收听"
     ],
     "anchor": "Player layout"
+  },
+  {
+    "id": "/settings/player#Player artwork style",
+    "route": "/settings/player",
+    "title": "Player artwork style",
+    "chinese": "播放器封面样式",
+    "section": "Player",
+    "breadcrumbs": [
+      "Appearance",
+      "Player"
+    ],
+    "aliases": [
+      "Player & lyrics",
+      "播放器与歌词",
+      "Player carousel",
+      "播放器转轮",
+      "Now playing strip",
+      "显示正在播放栏",
+      "Album cover",
+      "专辑封面",
+      "Black vinyl",
+      "黑胶唱盘",
+      "Colored vinyl",
+      "彩胶唱盘",
+      "外观",
+      "播放器",
+      "Listening",
+      "收听"
+    ],
+    "anchor": "Player artwork style"
+  },
+  {
+    "id": "/settings/player#Progress bar",
+    "route": "/settings/player",
+    "title": "Progress bar",
+    "chinese": "播放进度条",
+    "section": "Player",
+    "breadcrumbs": [
+      "Appearance",
+      "Player"
+    ],
+    "aliases": [
+      "Player & lyrics",
+      "播放器与歌词",
+      "Player carousel",
+      "播放器转轮",
+      "Now playing strip",
+      "显示正在播放栏",
+      "Original layout style",
+      "跟随播放器布局",
+      "Normal",
+      "标准",
+      "Thin",
+      "细线",
+      "Thick",
+      "粗线",
+      "Wavy",
+      "波浪",
+      "Dots",
+      "圆点",
+      "With a gap",
+      "断点",
+      "Segments",
+      "分段",
+      "Times inside",
+      "时间内嵌",
+      "外观",
+      "播放器",
+      "Listening",
+      "收听"
+    ],
+    "anchor": "Progress bar"
   },
   {
     "id": "/settings/player#Player background",
     "route": "/settings/player",
     "title": "Player background",
     "chinese": "播放器背景",
-    "section": "Player & lyrics",
+    "section": "Player",
     "breadcrumbs": [
-      "Player & lyrics"
+      "Appearance",
+      "Player"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
+      "Player carousel",
+      "播放器转轮",
+      "Now playing strip",
+      "显示正在播放栏",
       "Plain",
       "纯色",
       "Cover color",
       "封面色",
       "Blurred cover",
-      "模糊封面"
+      "模糊封面",
+      "外观",
+      "播放器",
+      "Listening",
+      "收听"
     ],
     "anchor": "Player background"
   },
@@ -4466,12 +7175,22 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/player",
     "title": "Full-screen artwork",
     "chinese": "全屏封面",
-    "section": "Player & lyrics",
+    "section": "Player",
     "breadcrumbs": [
-      "Player & lyrics"
+      "Appearance",
+      "Player"
     ],
     "aliases": [
-      "播放器与歌词"
+      "Player & lyrics",
+      "播放器与歌词",
+      "Player carousel",
+      "播放器转轮",
+      "Now playing strip",
+      "显示正在播放栏",
+      "外观",
+      "播放器",
+      "Listening",
+      "收听"
     ],
     "anchor": "Full-screen artwork"
   },
@@ -4480,12 +7199,22 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/player",
     "title": "Artwork palette in full player",
     "chinese": "全屏播放器使用封面配色",
-    "section": "Player & lyrics",
+    "section": "Player",
     "breadcrumbs": [
-      "Player & lyrics"
+      "Appearance",
+      "Player"
     ],
     "aliases": [
-      "播放器与歌词"
+      "Player & lyrics",
+      "播放器与歌词",
+      "Player carousel",
+      "播放器转轮",
+      "Now playing strip",
+      "显示正在播放栏",
+      "外观",
+      "播放器",
+      "Listening",
+      "收听"
     ],
     "anchor": "Artwork palette in full player"
   },
@@ -4494,12 +7223,22 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/player",
     "title": "Live audio spectrum",
     "chinese": "实时音频频谱",
-    "section": "Player & lyrics",
+    "section": "Player",
     "breadcrumbs": [
-      "Player & lyrics"
+      "Appearance",
+      "Player"
     ],
     "aliases": [
-      "播放器与歌词"
+      "Player & lyrics",
+      "播放器与歌词",
+      "Player carousel",
+      "播放器转轮",
+      "Now playing strip",
+      "显示正在播放栏",
+      "外观",
+      "播放器",
+      "Listening",
+      "收听"
     ],
     "anchor": "Live audio spectrum"
   },
@@ -4508,12 +7247,18 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/player",
     "title": "Floating popup glass",
     "chinese": "悬浮弹窗玻璃",
-    "section": "Player & lyrics",
+    "section": "Player",
     "breadcrumbs": [
-      "Player & lyrics"
+      "Appearance",
+      "Player"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
+      "Player carousel",
+      "播放器转轮",
+      "Now playing strip",
+      "显示正在播放栏",
       "Same as bottom bar",
       "与底栏一致",
       "Same as More menu",
@@ -4521,7 +7266,11 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "Untinted glass",
       "无着色玻璃",
       "Previous appearance",
-      "之前的外观"
+      "之前的外观",
+      "外观",
+      "播放器",
+      "Listening",
+      "收听"
     ],
     "anchor": "Floating popup glass"
   },
@@ -4530,12 +7279,22 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/player",
     "title": "Mini player blur",
     "chinese": "迷你播放器模糊效果",
-    "section": "Player & lyrics",
+    "section": "Player",
     "breadcrumbs": [
-      "Player & lyrics"
+      "Appearance",
+      "Player"
     ],
     "aliases": [
-      "播放器与歌词"
+      "Player & lyrics",
+      "播放器与歌词",
+      "Player carousel",
+      "播放器转轮",
+      "Now playing strip",
+      "显示正在播放栏",
+      "外观",
+      "播放器",
+      "Listening",
+      "收听"
     ],
     "anchor": "Mini player blur"
   },
@@ -4544,12 +7303,18 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/player",
     "title": "Buttons next to play",
     "chinese": "播放按钮旁的按钮",
-    "section": "Player & lyrics",
+    "section": "Player",
     "breadcrumbs": [
-      "Player & lyrics"
+      "Appearance",
+      "Player"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
+      "Player carousel",
+      "播放器转轮",
+      "Now playing strip",
+      "显示正在播放栏",
       "Favorite",
       "收藏",
       "Next",
@@ -4557,7 +7322,11 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "Previous and next",
       "上一首和下一首",
       "None",
-      "无"
+      "无",
+      "外观",
+      "播放器",
+      "Listening",
+      "收听"
     ],
     "anchor": "Buttons next to play"
   },
@@ -4566,12 +7335,22 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/player",
     "title": "Fit cover art",
     "chinese": "完整显示封面",
-    "section": "Player & lyrics",
+    "section": "Player",
     "breadcrumbs": [
-      "Player & lyrics"
+      "Appearance",
+      "Player"
     ],
     "aliases": [
-      "播放器与歌词"
+      "Player & lyrics",
+      "播放器与歌词",
+      "Player carousel",
+      "播放器转轮",
+      "Now playing strip",
+      "显示正在播放栏",
+      "外观",
+      "播放器",
+      "Listening",
+      "收听"
     ],
     "anchor": "Fit cover art"
   },
@@ -4580,12 +7359,22 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/player",
     "title": "Animated cover background",
     "chinese": "动态封面背景",
-    "section": "Player & lyrics",
+    "section": "Player",
     "breadcrumbs": [
-      "Player & lyrics"
+      "Appearance",
+      "Player"
     ],
     "aliases": [
-      "播放器与歌词"
+      "Player & lyrics",
+      "播放器与歌词",
+      "Player carousel",
+      "播放器转轮",
+      "Now playing strip",
+      "显示正在播放栏",
+      "外观",
+      "播放器",
+      "Listening",
+      "收听"
     ],
     "anchor": "Animated cover background"
   },
@@ -4594,12 +7383,22 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/player",
     "title": "On cover tap",
     "chinese": "点按封面时",
-    "section": "Player & lyrics",
+    "section": "Player",
     "breadcrumbs": [
-      "Player & lyrics"
+      "Appearance",
+      "Player"
     ],
     "aliases": [
-      "播放器与歌词"
+      "Player & lyrics",
+      "播放器与歌词",
+      "Player carousel",
+      "播放器转轮",
+      "Now playing strip",
+      "显示正在播放栏",
+      "外观",
+      "播放器",
+      "Listening",
+      "收听"
     ],
     "anchor": "On cover tap"
   },
@@ -4608,12 +7407,22 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/player",
     "title": "On cover double tap",
     "chinese": "双击封面时",
-    "section": "Player & lyrics",
+    "section": "Player",
     "breadcrumbs": [
-      "Player & lyrics"
+      "Appearance",
+      "Player"
     ],
     "aliases": [
-      "播放器与歌词"
+      "Player & lyrics",
+      "播放器与歌词",
+      "Player carousel",
+      "播放器转轮",
+      "Now playing strip",
+      "显示正在播放栏",
+      "外观",
+      "播放器",
+      "Listening",
+      "收听"
     ],
     "anchor": "On cover double tap"
   },
@@ -4621,13 +7430,23 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "id": "/settings/player#Show system volume",
     "route": "/settings/player",
     "title": "Show system volume",
-    "chinese": "显示系统音量条",
-    "section": "Player & lyrics",
+    "chinese": "显示播放器音量条",
+    "section": "Player",
     "breadcrumbs": [
-      "Player & lyrics"
+      "Appearance",
+      "Player"
     ],
     "aliases": [
-      "播放器与歌词"
+      "Player & lyrics",
+      "播放器与歌词",
+      "Player carousel",
+      "播放器转轮",
+      "Now playing strip",
+      "显示正在播放栏",
+      "外观",
+      "播放器",
+      "Listening",
+      "收听"
     ],
     "anchor": "Show system volume"
   },
@@ -4636,12 +7455,22 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/player",
     "title": "Show output device name",
     "chinese": "显示输出设备名称",
-    "section": "Player & lyrics",
+    "section": "Player",
     "breadcrumbs": [
-      "Player & lyrics"
+      "Appearance",
+      "Player"
     ],
     "aliases": [
-      "播放器与歌词"
+      "Player & lyrics",
+      "播放器与歌词",
+      "Player carousel",
+      "播放器转轮",
+      "Now playing strip",
+      "显示正在播放栏",
+      "外观",
+      "播放器",
+      "Listening",
+      "收听"
     ],
     "anchor": "Show output device name"
   },
@@ -4650,12 +7479,22 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/player",
     "title": "Show album & year",
     "chinese": "显示专辑和年份",
-    "section": "Player & lyrics",
+    "section": "Player",
     "breadcrumbs": [
-      "Player & lyrics"
+      "Appearance",
+      "Player"
     ],
     "aliases": [
-      "播放器与歌词"
+      "Player & lyrics",
+      "播放器与歌词",
+      "Player carousel",
+      "播放器转轮",
+      "Now playing strip",
+      "显示正在播放栏",
+      "外观",
+      "播放器",
+      "Listening",
+      "收听"
     ],
     "anchor": "Show album & year"
   },
@@ -4664,12 +7503,22 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/player",
     "title": "Show quality label",
     "chinese": "显示音质标签",
-    "section": "Player & lyrics",
+    "section": "Player",
     "breadcrumbs": [
-      "Player & lyrics"
+      "Appearance",
+      "Player"
     ],
     "aliases": [
-      "播放器与歌词"
+      "Player & lyrics",
+      "播放器与歌词",
+      "Player carousel",
+      "播放器转轮",
+      "Now playing strip",
+      "显示正在播放栏",
+      "外观",
+      "播放器",
+      "Listening",
+      "收听"
     ],
     "anchor": "Show quality label"
   },
@@ -4678,12 +7527,22 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/player",
     "title": "Show rating",
     "chinese": "显示评分",
-    "section": "Player & lyrics",
+    "section": "Player",
     "breadcrumbs": [
-      "Player & lyrics"
+      "Appearance",
+      "Player"
     ],
     "aliases": [
-      "播放器与歌词"
+      "Player & lyrics",
+      "播放器与歌词",
+      "Player carousel",
+      "播放器转轮",
+      "Now playing strip",
+      "显示正在播放栏",
+      "外观",
+      "播放器",
+      "Listening",
+      "收听"
     ],
     "anchor": "Show rating"
   },
@@ -4692,12 +7551,22 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/player",
     "title": "Scroll long titles",
     "chinese": "滚动显示长标题",
-    "section": "Player & lyrics",
+    "section": "Player",
     "breadcrumbs": [
-      "Player & lyrics"
+      "Appearance",
+      "Player"
     ],
     "aliases": [
-      "播放器与歌词"
+      "Player & lyrics",
+      "播放器与歌词",
+      "Player carousel",
+      "播放器转轮",
+      "Now playing strip",
+      "显示正在播放栏",
+      "外观",
+      "播放器",
+      "Listening",
+      "收听"
     ],
     "anchor": "Scroll long titles"
   },
@@ -4706,12 +7575,22 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/player",
     "title": "Show artist card",
     "chinese": "显示艺术家卡片",
-    "section": "Player & lyrics",
+    "section": "Player",
     "breadcrumbs": [
-      "Player & lyrics"
+      "Appearance",
+      "Player"
     ],
     "aliases": [
-      "播放器与歌词"
+      "Player & lyrics",
+      "播放器与歌词",
+      "Player carousel",
+      "播放器转轮",
+      "Now playing strip",
+      "显示正在播放栏",
+      "外观",
+      "播放器",
+      "Listening",
+      "收听"
     ],
     "anchor": "Show artist card"
   },
@@ -4720,18 +7599,28 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/player",
     "title": "Quality badge style",
     "chinese": "音质徽标样式",
-    "section": "Player & lyrics",
+    "section": "Player",
     "breadcrumbs": [
-      "Player & lyrics"
+      "Appearance",
+      "Player"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
+      "Player carousel",
+      "播放器转轮",
+      "Now playing strip",
+      "显示正在播放栏",
       "Text only",
       "仅文字",
       "Icon only",
       "仅图标",
       "Icon and text",
-      "图标和文字"
+      "图标和文字",
+      "外观",
+      "播放器",
+      "Listening",
+      "收听"
     ],
     "anchor": "Quality badge style"
   },
@@ -4740,26 +7629,70 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/player",
     "title": "Color badges by quality",
     "chinese": "按音质等级着色",
-    "section": "Player & lyrics",
+    "section": "Player",
     "breadcrumbs": [
-      "Player & lyrics"
+      "Appearance",
+      "Player"
     ],
     "aliases": [
-      "播放器与歌词"
+      "Player & lyrics",
+      "播放器与歌词",
+      "Player carousel",
+      "播放器转轮",
+      "Now playing strip",
+      "显示正在播放栏",
+      "外观",
+      "播放器",
+      "Listening",
+      "收听"
     ],
     "anchor": "Color badges by quality"
+  },
+  {
+    "id": "/settings/player#Keep queue in order",
+    "route": "/settings/player",
+    "title": "Keep queue in order",
+    "chinese": "保持队列原位",
+    "section": "Player",
+    "breadcrumbs": [
+      "Appearance",
+      "Player"
+    ],
+    "aliases": [
+      "Player & lyrics",
+      "播放器与歌词",
+      "Player carousel",
+      "播放器转轮",
+      "Now playing strip",
+      "显示正在播放栏",
+      "外观",
+      "播放器",
+      "Listening",
+      "收听"
+    ],
+    "anchor": "Keep queue in order"
   },
   {
     "id": "/settings/player#Show previous tracks",
     "route": "/settings/player",
     "title": "Show previous tracks",
     "chinese": "显示已播放曲目",
-    "section": "Player & lyrics",
+    "section": "Player",
     "breadcrumbs": [
-      "Player & lyrics"
+      "Appearance",
+      "Player"
     ],
     "aliases": [
-      "播放器与歌词"
+      "Player & lyrics",
+      "播放器与歌词",
+      "Player carousel",
+      "播放器转轮",
+      "Now playing strip",
+      "显示正在播放栏",
+      "外观",
+      "播放器",
+      "Listening",
+      "收听"
     ],
     "anchor": "Show previous tracks"
   },
@@ -4768,12 +7701,22 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/player",
     "title": "Swap favorite and menu",
     "chinese": "交换收藏与菜单按钮",
-    "section": "Player & lyrics",
+    "section": "Player",
     "breadcrumbs": [
-      "Player & lyrics"
+      "Appearance",
+      "Player"
     ],
     "aliases": [
-      "播放器与歌词"
+      "Player & lyrics",
+      "播放器与歌词",
+      "Player carousel",
+      "播放器转轮",
+      "Now playing strip",
+      "显示正在播放栏",
+      "外观",
+      "播放器",
+      "Listening",
+      "收听"
     ],
     "anchor": "Swap favorite and menu"
   },
@@ -4782,14 +7725,24 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/player",
     "title": "Skip buttons",
     "chinese": "跳转按钮",
-    "section": "Player & lyrics",
+    "section": "Player",
     "breadcrumbs": [
-      "Player & lyrics"
+      "Appearance",
+      "Player"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
+      "Player carousel",
+      "播放器转轮",
+      "Now playing strip",
+      "显示正在播放栏",
       "No",
-      "无"
+      "无",
+      "外观",
+      "播放器",
+      "Listening",
+      "收听"
     ],
     "anchor": "Skip buttons"
   },
@@ -4798,12 +7751,22 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/player",
     "title": "Keep paused when skipping",
     "chinese": "跳过时保持暂停",
-    "section": "Player & lyrics",
+    "section": "Player",
     "breadcrumbs": [
-      "Player & lyrics"
+      "Appearance",
+      "Player"
     ],
     "aliases": [
-      "播放器与歌词"
+      "Player & lyrics",
+      "播放器与歌词",
+      "Player carousel",
+      "播放器转轮",
+      "Now playing strip",
+      "显示正在播放栏",
+      "外观",
+      "播放器",
+      "Listening",
+      "收听"
     ],
     "anchor": "Keep paused when skipping"
   },
@@ -4812,16 +7775,26 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/settings/player",
     "title": "Previous button",
     "chinese": "上一首按钮",
-    "section": "Player & lyrics",
+    "section": "Player",
     "breadcrumbs": [
-      "Player & lyrics"
+      "Appearance",
+      "Player"
     ],
     "aliases": [
+      "Player & lyrics",
       "播放器与歌词",
+      "Player carousel",
+      "播放器转轮",
+      "Now playing strip",
+      "显示正在播放栏",
       "Restart, then previous track",
       "第一次点击后从头开始播放，再切换到上一首",
       "Always previous track",
-      "始终切换到上一首"
+      "始终切换到上一首",
+      "外观",
+      "播放器",
+      "Listening",
+      "收听"
     ],
     "anchor": "Previous button"
   },
@@ -4832,13 +7805,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "歌单导入与导出",
     "section": "Playlist import and export",
     "breadcrumbs": [
+      "Sync & backup",
       "Backup & transfer",
       "Playlist import and export"
     ],
     "aliases": [
       "备份与迁移",
-      "歌单导入与导出",
-      "Playlist import and export"
+      "同步与备份",
+      "Import, export & transfer",
+      "导入、导出与传输"
     ],
     "legacyIds": [
       "/settings/library#Playlist import and export",
@@ -4852,12 +7827,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "导出 JSON 歌单",
     "section": "Playlist import and export",
     "breadcrumbs": [
+      "Sync & backup",
       "Backup & transfer",
       "Playlist import and export"
     ],
     "aliases": [
       "备份与迁移",
-      "歌单导入与导出"
+      "歌单导入与导出",
+      "同步与备份",
+      "Import, export & transfer",
+      "导入、导出与传输"
     ],
     "anchor": "Export JSON playlist"
   },
@@ -4868,12 +7847,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "导出 M3U8 歌单",
     "section": "Playlist import and export",
     "breadcrumbs": [
+      "Sync & backup",
       "Backup & transfer",
       "Playlist import and export"
     ],
     "aliases": [
       "备份与迁移",
-      "歌单导入与导出"
+      "歌单导入与导出",
+      "同步与备份",
+      "Import, export & transfer",
+      "导入、导出与传输"
     ],
     "anchor": "Export M3U8 playlist"
   },
@@ -4884,12 +7867,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "选择歌单文件",
     "section": "Playlist import and export",
     "breadcrumbs": [
+      "Sync & backup",
       "Backup & transfer",
       "Playlist import and export"
     ],
     "aliases": [
       "备份与迁移",
-      "歌单导入与导出"
+      "歌单导入与导出",
+      "同步与备份",
+      "Import, export & transfer",
+      "导入、导出与传输"
     ],
     "anchor": "Choose playlist file"
   },
@@ -4900,12 +7887,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "导入歌单并保留缺曲占位",
     "section": "Playlist import and export",
     "breadcrumbs": [
+      "Sync & backup",
       "Backup & transfer",
       "Playlist import and export"
     ],
     "aliases": [
       "备份与迁移",
-      "歌单导入与导出"
+      "歌单导入与导出",
+      "同步与备份",
+      "Import, export & transfer",
+      "导入、导出与传输"
     ],
     "anchor": "Import with missing-track placeholders"
   },
@@ -4916,12 +7907,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "保存未匹配的歌曲",
     "section": "Playlist import and export",
     "breadcrumbs": [
+      "Sync & backup",
       "Backup & transfer",
       "Playlist import and export"
     ],
     "aliases": [
       "备份与迁移",
-      "歌单导入与导出"
+      "歌单导入与导出",
+      "同步与备份",
+      "Import, export & transfer",
+      "导入、导出与传输"
     ],
     "anchor": "Save unmatched tracks"
   },
@@ -4932,12 +7927,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "跳过这首歌曲",
     "section": "Playlist import and export",
     "breadcrumbs": [
+      "Sync & backup",
       "Backup & transfer",
       "Playlist import and export"
     ],
     "aliases": [
       "备份与迁移",
-      "歌单导入与导出"
+      "歌单导入与导出",
+      "同步与备份",
+      "Import, export & transfer",
+      "导入、导出与传输"
     ],
     "anchor": "Skip this track"
   },
@@ -4948,13 +7947,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "歌单缺曲找回",
     "section": "Playlist recovery",
     "breadcrumbs": [
+      "Sync & backup",
       "Backup & transfer",
       "Playlist recovery"
     ],
     "aliases": [
       "备份与迁移",
-      "歌单缺曲找回",
-      "Playlist recovery"
+      "同步与备份",
+      "Recovery & pending changes",
+      "恢复与待同步更改"
     ],
     "legacyIds": [
       "/settings/music-tools#Playlist recovery"
@@ -4967,12 +7968,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "继续中断的恢复",
     "section": "Playlist recovery",
     "breadcrumbs": [
+      "Sync & backup",
       "Backup & transfer",
       "Playlist recovery"
     ],
     "aliases": [
       "备份与迁移",
-      "歌单缺曲找回"
+      "歌单缺曲找回",
+      "同步与备份",
+      "Recovery & pending changes",
+      "恢复与待同步更改"
     ],
     "anchor": "Resume interrupted recovery"
   },
@@ -4983,12 +7988,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "清除恢复计划并重新核对",
     "section": "Playlist recovery",
     "breadcrumbs": [
+      "Sync & backup",
       "Backup & transfer",
       "Playlist recovery"
     ],
     "aliases": [
       "备份与迁移",
-      "歌单缺曲找回"
+      "歌单缺曲找回",
+      "同步与备份",
+      "Recovery & pending changes",
+      "恢复与待同步更改"
     ],
     "anchor": "Discard recovery intent and review again"
   },
@@ -4999,12 +8008,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "扫描曲库并查找缺曲",
     "section": "Playlist recovery",
     "breadcrumbs": [
+      "Sync & backup",
       "Backup & transfer",
       "Playlist recovery"
     ],
     "aliases": [
       "备份与迁移",
-      "歌单缺曲找回"
+      "歌单缺曲找回",
+      "同步与备份",
+      "Recovery & pending changes",
+      "恢复与待同步更改"
     ],
     "anchor": "Scan library for missing tracks"
   },
@@ -5015,12 +8028,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "按原位补回已选歌曲",
     "section": "Playlist recovery",
     "breadcrumbs": [
+      "Sync & backup",
       "Backup & transfer",
       "Playlist recovery"
     ],
     "aliases": [
       "备份与迁移",
-      "歌单缺曲找回"
+      "歌单缺曲找回",
+      "同步与备份",
+      "Recovery & pending changes",
+      "恢复与待同步更改"
     ],
     "anchor": "Restore selected matches in place"
   },
@@ -5031,12 +8048,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "保留缺曲占位",
     "section": "Playlist recovery",
     "breadcrumbs": [
+      "Sync & backup",
       "Backup & transfer",
       "Playlist recovery"
     ],
     "aliases": [
       "备份与迁移",
-      "歌单缺曲找回"
+      "歌单缺曲找回",
+      "同步与备份",
+      "Recovery & pending changes",
+      "恢复与待同步更改"
     ],
     "anchor": "Keep as missing track"
   },
@@ -5047,13 +8068,21 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "播客存储",
     "section": "Podcast storage",
     "breadcrumbs": [
-      "Downloads & storage",
+      "Playback",
+      "Podcasts & long audio",
       "Podcast storage"
     ],
     "aliases": [
+      "Downloads & storage",
       "下载与存储",
-      "播客存储",
-      "Podcast storage"
+      "播放",
+      "播客与长音频",
+      "Podcasts",
+      "播客",
+      "Library",
+      "资料库",
+      "Download & offline rules",
+      "下载与离线规则"
     ],
     "legacyIds": [
       "/settings/downloads#Podcast storage"
@@ -5066,12 +8095,22 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "播客总占用",
     "section": "Podcast storage",
     "breadcrumbs": [
-      "Downloads & storage",
+      "Playback",
+      "Podcasts & long audio",
       "Podcast storage"
     ],
     "aliases": [
+      "Downloads & storage",
       "下载与存储",
-      "播客存储"
+      "播客存储",
+      "播放",
+      "播客与长音频",
+      "Podcasts",
+      "播客",
+      "Library",
+      "资料库",
+      "Download & offline rules",
+      "下载与离线规则"
     ],
     "anchor": "Total podcast storage"
   },
@@ -5082,12 +8121,22 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "已下载的播客音频",
     "section": "Podcast storage",
     "breadcrumbs": [
-      "Downloads & storage",
+      "Playback",
+      "Podcasts & long audio",
       "Podcast storage"
     ],
     "aliases": [
+      "Downloads & storage",
       "下载与存储",
-      "播客存储"
+      "播客存储",
+      "播放",
+      "播客与长音频",
+      "Podcasts",
+      "播客",
+      "Library",
+      "资料库",
+      "Download & offline rules",
+      "下载与离线规则"
     ],
     "anchor": "Downloaded podcast audio"
   },
@@ -5098,12 +8147,22 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "播客离线封面",
     "section": "Podcast storage",
     "breadcrumbs": [
-      "Downloads & storage",
+      "Playback",
+      "Podcasts & long audio",
       "Podcast storage"
     ],
     "aliases": [
+      "Downloads & storage",
       "下载与存储",
-      "播客存储"
+      "播客存储",
+      "播放",
+      "播客与长音频",
+      "Podcasts",
+      "播客",
+      "Library",
+      "资料库",
+      "Download & offline rules",
+      "下载与离线规则"
     ],
     "anchor": "Offline podcast covers"
   },
@@ -5114,12 +8173,22 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "播客节目目录缓存",
     "section": "Podcast storage",
     "breadcrumbs": [
-      "Downloads & storage",
+      "Playback",
+      "Podcasts & long audio",
       "Podcast storage"
     ],
     "aliases": [
+      "Downloads & storage",
       "下载与存储",
-      "播客存储"
+      "播客存储",
+      "播放",
+      "播客与长音频",
+      "Podcasts",
+      "播客",
+      "Library",
+      "资料库",
+      "Download & offline rules",
+      "下载与离线规则"
     ],
     "anchor": "Cached podcast catalog"
   },
@@ -5130,12 +8199,22 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "目录内可复用空间",
     "section": "Podcast storage",
     "breadcrumbs": [
-      "Downloads & storage",
+      "Playback",
+      "Podcasts & long audio",
       "Podcast storage"
     ],
     "aliases": [
+      "Downloads & storage",
       "下载与存储",
-      "播客存储"
+      "播客存储",
+      "播放",
+      "播客与长音频",
+      "Podcasts",
+      "播客",
+      "Library",
+      "资料库",
+      "Download & offline rules",
+      "下载与离线规则"
     ],
     "anchor": "Reusable catalog space"
   },
@@ -5146,12 +8225,22 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "刷新存储占用",
     "section": "Podcast storage",
     "breadcrumbs": [
-      "Downloads & storage",
+      "Playback",
+      "Podcasts & long audio",
       "Podcast storage"
     ],
     "aliases": [
+      "Downloads & storage",
       "下载与存储",
-      "播客存储"
+      "播客存储",
+      "播放",
+      "播客与长音频",
+      "Podcasts",
+      "播客",
+      "Library",
+      "资料库",
+      "Download & offline rules",
+      "下载与离线规则"
     ],
     "anchor": "Refresh storage usage"
   },
@@ -5162,12 +8251,22 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "清理播客音频下载",
     "section": "Podcast storage",
     "breadcrumbs": [
-      "Downloads & storage",
+      "Playback",
+      "Podcasts & long audio",
       "Podcast storage"
     ],
     "aliases": [
+      "Downloads & storage",
       "下载与存储",
-      "播客存储"
+      "播客存储",
+      "播放",
+      "播客与长音频",
+      "Podcasts",
+      "播客",
+      "Library",
+      "资料库",
+      "Download & offline rules",
+      "下载与离线规则"
     ],
     "anchor": "Clear podcast audio downloads"
   },
@@ -5178,12 +8277,22 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "清理播客离线封面",
     "section": "Podcast storage",
     "breadcrumbs": [
-      "Downloads & storage",
+      "Playback",
+      "Podcasts & long audio",
       "Podcast storage"
     ],
     "aliases": [
+      "Downloads & storage",
       "下载与存储",
-      "播客存储"
+      "播客存储",
+      "播放",
+      "播客与长音频",
+      "Podcasts",
+      "播客",
+      "Library",
+      "资料库",
+      "Download & offline rules",
+      "下载与离线规则"
     ],
     "anchor": "Clear offline podcast covers"
   },
@@ -5194,12 +8303,22 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "清理可重建的节目目录",
     "section": "Podcast storage",
     "breadcrumbs": [
-      "Downloads & storage",
+      "Playback",
+      "Podcasts & long audio",
       "Podcast storage"
     ],
     "aliases": [
+      "Downloads & storage",
       "下载与存储",
-      "播客存储"
+      "播客存储",
+      "播放",
+      "播客与长音频",
+      "Podcasts",
+      "播客",
+      "Library",
+      "资料库",
+      "Download & offline rules",
+      "下载与离线规则"
     ],
     "anchor": "Clear rebuildable podcast catalog"
   },
@@ -5210,12 +8329,22 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "已听完的自动下载",
     "section": "Podcast storage",
     "breadcrumbs": [
-      "Downloads & storage",
+      "Playback",
+      "Podcasts & long audio",
       "Podcast storage"
     ],
     "aliases": [
+      "Downloads & storage",
       "下载与存储",
-      "播客存储"
+      "播客存储",
+      "播放",
+      "播客与长音频",
+      "Podcasts",
+      "播客",
+      "Library",
+      "资料库",
+      "Download & offline rules",
+      "下载与离线规则"
     ],
     "anchor": "Finished automatic downloads"
   },
@@ -5226,12 +8355,22 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "未订阅的节目缓存",
     "section": "Podcast storage",
     "breadcrumbs": [
-      "Downloads & storage",
+      "Playback",
+      "Podcasts & long audio",
       "Podcast storage"
     ],
     "aliases": [
+      "Downloads & storage",
       "下载与存储",
-      "播客存储"
+      "播客存储",
+      "播放",
+      "播客与长音频",
+      "Podcasts",
+      "播客",
+      "Library",
+      "资料库",
+      "Download & offline rules",
+      "下载与离线规则"
     ],
     "anchor": "Unsubscribed cached catalog"
   },
@@ -5242,12 +8381,22 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "清理时机",
     "section": "Podcast storage",
     "breadcrumbs": [
-      "Downloads & storage",
+      "Playback",
+      "Podcasts & long audio",
       "Podcast storage"
     ],
     "aliases": [
+      "Downloads & storage",
       "下载与存储",
-      "播客存储"
+      "播客存储",
+      "播放",
+      "播客与长音频",
+      "Podcasts",
+      "播客",
+      "Library",
+      "资料库",
+      "Download & offline rules",
+      "下载与离线规则"
     ],
     "anchor": "Cleanup schedule"
   },
@@ -5258,12 +8407,22 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "上次自动清理",
     "section": "Podcast storage",
     "breadcrumbs": [
-      "Downloads & storage",
+      "Playback",
+      "Podcasts & long audio",
       "Podcast storage"
     ],
     "aliases": [
+      "Downloads & storage",
       "下载与存储",
-      "播客存储"
+      "播客存储",
+      "播放",
+      "播客与长音频",
+      "Podcasts",
+      "播客",
+      "Library",
+      "资料库",
+      "Download & offline rules",
+      "下载与离线规则"
     ],
     "anchor": "Last automatic cleanup"
   },
@@ -5274,12 +8433,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "设置备份与重置",
     "section": "Settings backup & reset",
     "breadcrumbs": [
+      "Sync & backup",
       "Backup & transfer",
       "Settings backup & reset"
     ],
     "aliases": [
       "备份与迁移",
-      "设置备份与重置"
+      "同步与备份",
+      "Backup & restore",
+      "备份与恢复"
     ]
   },
   {
@@ -5289,12 +8451,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "导出设置",
     "section": "Settings backup & reset",
     "breadcrumbs": [
+      "Sync & backup",
       "Backup & transfer",
       "Settings backup & reset"
     ],
     "aliases": [
       "备份与迁移",
-      "设置备份与重置"
+      "设置备份与重置",
+      "同步与备份",
+      "Backup & restore",
+      "备份与恢复"
     ],
     "anchor": "Export settings"
   },
@@ -5305,12 +8471,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "导入设置",
     "section": "Settings backup & reset",
     "breadcrumbs": [
+      "Sync & backup",
       "Backup & transfer",
       "Settings backup & reset"
     ],
     "aliases": [
       "备份与迁移",
-      "设置备份与重置"
+      "设置备份与重置",
+      "同步与备份",
+      "Backup & restore",
+      "备份与恢复"
     ],
     "anchor": "Import settings"
   },
@@ -5321,12 +8491,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "恢复默认设置",
     "section": "Settings backup & reset",
     "breadcrumbs": [
+      "Sync & backup",
       "Backup & transfer",
       "Settings backup & reset"
     ],
     "aliases": [
       "备份与迁移",
-      "设置备份与重置"
+      "设置备份与重置",
+      "同步与备份",
+      "Backup & restore",
+      "备份与恢复"
     ],
     "anchor": "Restore default settings"
   },
@@ -5337,14 +8511,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "快捷网格",
     "section": "Quick grid",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
+      "Home & browsing",
       "Quick grid"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
-      "快捷网格",
-      "Quick grid",
-      "首页与浏览"
+      "首页与浏览",
+      "外观"
     ],
     "legacyIds": [
       "/settings/home-layout#Quick grid",
@@ -5358,12 +8533,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "显示快捷网格",
     "section": "Quick grid",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
+      "Home & browsing",
       "Quick grid"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
-      "快捷网格"
+      "快捷网格",
+      "外观",
+      "首页与浏览"
     ],
     "anchor": "Show quick grid"
   },
@@ -5374,12 +8553,17 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "最近删除",
     "section": "Recently deleted",
     "breadcrumbs": [
-      "Backup & transfer",
+      "Library",
       "Recently deleted"
     ],
     "aliases": [
+      "Backup & transfer",
       "备份与迁移",
-      "最近删除"
+      "资料库",
+      "Sync & backup",
+      "同步与备份",
+      "Recovery & pending changes",
+      "恢复与待同步更改"
     ]
   },
   {
@@ -5389,13 +8573,13 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "播放上报",
     "section": "Scrobbling",
     "breadcrumbs": [
-      "Playback & sound",
+      "Services & integrations",
       "Scrobbling"
     ],
     "aliases": [
+      "Playback & sound",
       "播放与声音",
-      "播放上报",
-      "Scrobbling"
+      "服务与集成"
     ],
     "legacyIds": [
       "/settings/playback#Scrobbling"
@@ -5408,12 +8592,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "歌曲比例",
     "section": "Scrobbling",
     "breadcrumbs": [
-      "Playback & sound",
+      "Services & integrations",
       "Scrobbling"
     ],
     "aliases": [
+      "Playback & sound",
       "播放与声音",
-      "播放上报"
+      "播放上报",
+      "服务与集成"
     ],
     "anchor": "Part of the song"
   },
@@ -5424,12 +8610,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "已播放时长",
     "section": "Scrobbling",
     "breadcrumbs": [
-      "Playback & sound",
+      "Services & integrations",
       "Scrobbling"
     ],
     "aliases": [
+      "Playback & sound",
       "播放与声音",
-      "播放上报"
+      "播放上报",
+      "服务与集成"
     ],
     "anchor": "Time played"
   },
@@ -5440,12 +8628,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "恢复默认",
     "section": "Scrobbling",
     "breadcrumbs": [
-      "Playback & sound",
+      "Services & integrations",
       "Scrobbling"
     ],
     "aliases": [
+      "Playback & sound",
       "播放与声音",
-      "播放上报"
+      "播放上报",
+      "服务与集成"
     ],
     "anchor": "Restore defaults"
   },
@@ -5456,17 +8646,17 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "随机连播曲组",
     "section": "Linked songs in shuffle",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound",
       "Linked songs in shuffle"
     ],
     "aliases": [
       "播放与声音",
-      "随机连播曲组",
-      "Linked songs in shuffle",
+      "Podcasts & long audio",
       "播客与长音频",
+      "Listening tools",
       "收听工具",
-      "Listening sessions",
-      "收听状态"
+      "播放"
     ],
     "legacyIds": [
       "/settings/listening-tools#Linked songs in shuffle",
@@ -5480,12 +8670,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "上一首",
     "section": "Linked songs in shuffle",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound",
       "Linked songs in shuffle"
     ],
     "aliases": [
       "播放与声音",
-      "随机连播曲组"
+      "随机连播曲组",
+      "播放"
     ],
     "anchor": "Previous"
   },
@@ -5496,12 +8688,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "下一首",
     "section": "Linked songs in shuffle",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound",
       "Linked songs in shuffle"
     ],
     "aliases": [
       "播放与声音",
-      "随机连播曲组"
+      "随机连播曲组",
+      "播放"
     ],
     "anchor": "Next"
   },
@@ -5512,13 +8706,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "随机播放偏好",
     "section": "Shuffle preferences",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound",
       "Shuffle preferences"
     ],
     "aliases": [
       "播放与声音",
-      "随机播放偏好",
-      "Shuffle preference"
+      "Shuffle preference",
+      "播放"
     ],
     "legacyIds": [
       "/settings/playback#Shuffle preference",
@@ -5532,12 +8727,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "沿用已保存的转场",
     "section": "Shuffle preferences",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound",
       "Shuffle preferences"
     ],
     "aliases": [
       "播放与声音",
-      "随机播放偏好"
+      "随机播放偏好",
+      "播放"
     ],
     "anchor": "Follow saved transitions"
   },
@@ -5548,12 +8745,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "无法保存随机播放偏好。点按重新读取已保存的设置。",
     "section": "Shuffle preferences",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound",
       "Shuffle preferences"
     ],
     "aliases": [
       "播放与声音",
-      "随机播放偏好"
+      "随机播放偏好",
+      "播放"
     ],
     "anchor": "Could not save shuffle preferences. Retry reading saved settings."
   },
@@ -5564,14 +8763,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "跳过歌曲首尾静音",
     "section": "Skip song-edge silence",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound",
       "Skip song-edge silence"
     ],
     "aliases": [
       "播放与声音",
-      "跳过歌曲首尾静音",
       "Skip leading and trailing silence",
-      "跳过开头和结尾的静音"
+      "跳过开头和结尾的静音",
+      "播放"
     ],
     "legacyIds": [
       "/settings/playback#Skip leading and trailing silence",
@@ -5585,12 +8785,13 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "跳过歌曲首尾静音",
     "section": "Skip song-edge silence",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound",
       "Skip song-edge silence"
     ],
     "aliases": [
       "播放与声音",
-      "跳过歌曲首尾静音"
+      "播放"
     ],
     "anchor": "Skip song-edge silence"
   },
@@ -5601,12 +8802,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "静音判定阈值",
     "section": "Skip song-edge silence",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound",
       "Skip song-edge silence"
     ],
     "aliases": [
       "播放与声音",
-      "跳过歌曲首尾静音"
+      "跳过歌曲首尾静音",
+      "播放"
     ],
     "anchor": "Silence threshold"
   },
@@ -5617,12 +8820,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "最短静音时长",
     "section": "Skip song-edge silence",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound",
       "Skip song-edge silence"
     ],
     "aliases": [
       "播放与声音",
-      "跳过歌曲首尾静音"
+      "跳过歌曲首尾静音",
+      "播放"
     ],
     "anchor": "Minimum detected silence"
   },
@@ -5633,12 +8838,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "单侧最长扫描时间",
     "section": "Skip song-edge silence",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound",
       "Skip song-edge silence"
     ],
     "aliases": [
       "播放与声音",
-      "跳过歌曲首尾静音"
+      "跳过歌曲首尾静音",
+      "播放"
     ],
     "anchor": "Maximum scan per edge"
   },
@@ -5649,12 +8856,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "当前歌曲",
     "section": "Skip song-edge silence",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound",
       "Skip song-edge silence"
     ],
     "aliases": [
       "播放与声音",
-      "跳过歌曲首尾静音"
+      "跳过歌曲首尾静音",
+      "播放"
     ],
     "anchor": "Current song"
   },
@@ -5665,12 +8874,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "分析状态",
     "section": "Skip song-edge silence",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound",
       "Skip song-edge silence"
     ],
     "aliases": [
       "播放与声音",
-      "跳过歌曲首尾静音"
+      "跳过歌曲首尾静音",
+      "播放"
     ],
     "anchor": "Analysis status"
   },
@@ -5681,12 +8892,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "跳过的开头静音",
     "section": "Skip song-edge silence",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound",
       "Skip song-edge silence"
     ],
     "aliases": [
       "播放与声音",
-      "跳过歌曲首尾静音"
+      "跳过歌曲首尾静音",
+      "播放"
     ],
     "anchor": "Leading silence trimmed"
   },
@@ -5697,12 +8910,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "跳过的结尾静音",
     "section": "Skip song-edge silence",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound",
       "Skip song-edge silence"
     ],
     "aliases": [
       "播放与声音",
-      "跳过歌曲首尾静音"
+      "跳过歌曲首尾静音",
+      "播放"
     ],
     "anchor": "Trailing silence trimmed"
   },
@@ -5713,12 +8928,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "分析当前歌曲",
     "section": "Skip song-edge silence",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound",
       "Skip song-edge silence"
     ],
     "aliases": [
       "播放与声音",
-      "跳过歌曲首尾静音"
+      "跳过歌曲首尾静音",
+      "播放"
     ],
     "anchor": "Analyze current song"
   },
@@ -5729,12 +8946,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "恢复静音跳过默认设置",
     "section": "Skip song-edge silence",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound",
       "Skip song-edge silence"
     ],
     "aliases": [
       "播放与声音",
-      "跳过歌曲首尾静音"
+      "跳过歌曲首尾静音",
+      "播放"
     ],
     "anchor": "Restore default silence settings"
   },
@@ -5745,13 +8964,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "智能播放列表",
     "section": "Smart playlists",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "Smart playlists"
     ],
     "aliases": [
       "曲库与元数据",
-      "智能播放列表",
-      "Smart playlists"
+      "资料库",
+      "Organize & explore",
+      "整理与探索"
     ],
     "legacyIds": [
       "/settings/library#Smart playlists"
@@ -5764,6 +8985,7 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "已保存的智能播放列表",
     "section": "Smart playlists",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "Smart playlists"
     ],
@@ -5771,7 +8993,10 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "曲库与元数据",
       "智能播放列表",
       "New smart playlist",
-      "新建智能播放列表"
+      "新建智能播放列表",
+      "资料库",
+      "Organize & explore",
+      "整理与探索"
     ],
     "anchor": "Saved smart playlists"
   },
@@ -5782,12 +9007,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "仅收藏歌曲",
     "section": "Smart playlists",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "Smart playlists"
     ],
     "aliases": [
       "曲库与元数据",
-      "智能播放列表"
+      "智能播放列表",
+      "资料库",
+      "Organize & explore",
+      "整理与探索"
     ],
     "anchor": "Favorites only"
   },
@@ -5798,12 +9027,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "无播放记录",
     "section": "Smart playlists",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "Smart playlists"
     ],
     "aliases": [
       "曲库与元数据",
-      "智能播放列表"
+      "智能播放列表",
+      "资料库",
+      "Organize & explore",
+      "整理与探索"
     ],
     "anchor": "No recorded plays"
   },
@@ -5814,6 +9047,7 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "最低评分",
     "section": "Smart playlists",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "Smart playlists"
     ],
@@ -5821,7 +9055,10 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "曲库与元数据",
       "智能播放列表",
       "Any",
-      "不限"
+      "不限",
+      "资料库",
+      "Organize & explore",
+      "整理与探索"
     ],
     "anchor": "Minimum rating"
   },
@@ -5832,6 +9069,7 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "加入时间",
     "section": "Smart playlists",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "Smart playlists"
     ],
@@ -5847,7 +9085,10 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "Last 90 days",
       "最近 90 天",
       "Last 365 days",
-      "最近 365 天"
+      "最近 365 天",
+      "资料库",
+      "Organize & explore",
+      "整理与探索"
     ],
     "anchor": "Added within"
   },
@@ -5858,6 +9099,7 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "排序方式",
     "section": "Smart playlists",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "Smart playlists"
     ],
@@ -5869,7 +9111,10 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "Recently added",
       "最近添加",
       "Most played",
-      "播放最多"
+      "播放最多",
+      "资料库",
+      "Organize & explore",
+      "整理与探索"
     ],
     "anchor": "Sort by"
   },
@@ -5880,12 +9125,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "结果数量上限",
     "section": "Smart playlists",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "Smart playlists"
     ],
     "aliases": [
       "曲库与元数据",
-      "智能播放列表"
+      "智能播放列表",
+      "资料库",
+      "Organize & explore",
+      "整理与探索"
     ],
     "anchor": "Result limit"
   },
@@ -5896,14 +9145,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "歌曲列表",
     "section": "Song lists",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
+      "Page layouts",
       "Song lists"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
-      "歌曲列表",
-      "Song lists",
-      "页面布局"
+      "页面布局",
+      "外观"
     ],
     "legacyIds": [
       "/settings/page-layouts#Song lists",
@@ -5917,16 +9167,20 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "列表密度",
     "section": "Song lists",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
+      "Page layouts",
       "Song lists"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
       "歌曲列表",
       "Default",
       "默认",
       "Spacious",
-      "宽松"
+      "宽松",
+      "外观",
+      "页面布局"
     ],
     "anchor": "List density"
   },
@@ -5937,12 +9191,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "显示封面",
     "section": "Song lists",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
+      "Page layouts",
       "Song lists"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
-      "歌曲列表"
+      "歌曲列表",
+      "外观",
+      "页面布局"
     ],
     "anchor": "Show artwork"
   },
@@ -5953,12 +9211,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "显示歌曲时长",
     "section": "Song lists",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
+      "Page layouts",
       "Song lists"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
-      "歌曲列表"
+      "歌曲列表",
+      "外观",
+      "页面布局"
     ],
     "anchor": "Show song duration"
   },
@@ -5969,12 +9231,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "显示评分",
     "section": "Song lists",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
+      "Page layouts",
       "Song lists"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
-      "歌曲列表"
+      "歌曲列表",
+      "外观",
+      "页面布局"
     ],
     "anchor": "Show rating"
   },
@@ -5985,12 +9251,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "显示限制级标记",
     "section": "Song lists",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
+      "Page layouts",
       "Song lists"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
-      "歌曲列表"
+      "歌曲列表",
+      "外观",
+      "页面布局"
     ],
     "anchor": "Show explicit tag"
   },
@@ -6001,12 +9271,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "显示说明",
     "section": "Song lists",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
+      "Page layouts",
       "Song lists"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
-      "歌曲列表"
+      "歌曲列表",
+      "外观",
+      "页面布局"
     ],
     "anchor": "Show description"
   },
@@ -6017,12 +9291,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "显示艺术家头像",
     "section": "Song lists",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
+      "Page layouts",
       "Song lists"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
-      "歌曲列表"
+      "歌曲列表",
+      "外观",
+      "页面布局"
     ],
     "anchor": "Show artist photo"
   },
@@ -6033,12 +9311,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "显示碟片标题",
     "section": "Song lists",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
+      "Page layouts",
       "Song lists"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
-      "歌曲列表"
+      "歌曲列表",
+      "外观",
+      "页面布局"
     ],
     "anchor": "Show disc titles"
   },
@@ -6049,12 +9331,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "显示流派",
     "section": "Song lists",
     "breadcrumbs": [
-      "Appearance & layout",
+      "Appearance",
+      "Page layouts",
       "Song lists"
     ],
     "aliases": [
+      "Appearance & layout",
       "外观与布局",
-      "歌曲列表"
+      "歌曲列表",
+      "外观",
+      "页面布局"
     ],
     "anchor": "Show genres"
   },
@@ -6065,10 +9351,11 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "下载与存储",
     "section": "Downloads & storage",
     "breadcrumbs": [
+      "Library",
       "Downloads & storage"
     ],
     "aliases": [
-      "下载与存储"
+      "资料库"
     ]
   },
   {
@@ -6078,13 +9365,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "主题",
     "section": "Theme",
     "breadcrumbs": [
+      "Appearance",
       "Appearance & layout",
       "Theme"
     ],
     "aliases": [
       "外观与布局",
-      "主题",
-      "Theme"
+      "App icon",
+      "应用图标",
+      "外观"
     ],
     "legacyIds": [
       "/settings/personalization#Theme"
@@ -6097,12 +9386,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "模式",
     "section": "Theme",
     "breadcrumbs": [
+      "Appearance",
       "Appearance & layout",
       "Theme"
     ],
     "aliases": [
       "外观与布局",
       "主题",
+      "App icon",
+      "应用图标",
       "System",
       "跟随系统",
       "Dark",
@@ -6110,7 +9402,8 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "Light",
       "浅色",
       "Scheduled",
-      "定时切换"
+      "定时切换",
+      "外观"
     ],
     "anchor": "Mode",
     "legacyIds": [
@@ -6127,12 +9420,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "浅色模式开始时间",
     "section": "Theme",
     "breadcrumbs": [
+      "Appearance",
       "Appearance & layout",
       "Theme"
     ],
     "aliases": [
       "外观与布局",
-      "主题"
+      "主题",
+      "App icon",
+      "应用图标",
+      "外观"
     ],
     "anchor": "Light from"
   },
@@ -6143,12 +9440,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "深色模式开始时间",
     "section": "Theme",
     "breadcrumbs": [
+      "Appearance",
       "Appearance & layout",
       "Theme"
     ],
     "aliases": [
       "外观与布局",
-      "主题"
+      "主题",
+      "App icon",
+      "应用图标",
+      "外观"
     ],
     "anchor": "Dark from"
   },
@@ -6159,12 +9460,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "纯黑",
     "section": "Theme",
     "breadcrumbs": [
+      "Appearance",
       "Appearance & layout",
       "Theme"
     ],
     "aliases": [
       "外观与布局",
-      "主题"
+      "主题",
+      "App icon",
+      "应用图标",
+      "外观"
     ],
     "anchor": "Pure black"
   },
@@ -6175,16 +9480,20 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "主题色",
     "section": "Theme",
     "breadcrumbs": [
+      "Appearance",
       "Appearance & layout",
       "Theme"
     ],
     "aliases": [
       "外观与布局",
       "主题",
+      "App icon",
+      "应用图标",
       "Choose a color",
       "手动选择",
       "Follow album artwork",
-      "自动 · 跟随专辑封面"
+      "自动 · 跟随专辑封面",
+      "外观"
     ],
     "anchor": "Accent color",
     "legacyIds": [
@@ -6199,13 +9508,13 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "更新内容",
     "section": "What's new",
     "breadcrumbs": [
-      "About & diagnostics",
+      "About",
       "What's new"
     ],
     "aliases": [
+      "About & diagnostics",
       "关于与诊断",
-      "更新内容",
-      "What's new"
+      "关于"
     ],
     "legacyIds": [
       "/settings/about#What's new"
@@ -6218,12 +9527,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "重试",
     "section": "What's new",
     "breadcrumbs": [
-      "About & diagnostics",
+      "About",
       "What's new"
     ],
     "aliases": [
+      "About & diagnostics",
       "关于与诊断",
-      "更新内容"
+      "更新内容",
+      "关于"
     ],
     "anchor": "Retry"
   },
@@ -6234,13 +9545,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "Wi-Fi 传歌",
     "section": "Wi-Fi music transfer",
     "breadcrumbs": [
-      "Backup & transfer",
+      "Sync & backup",
       "Wi-Fi music transfer"
     ],
     "aliases": [
+      "Backup & transfer",
       "备份与迁移",
-      "Wi-Fi 传歌",
-      "Wi-Fi music transfer"
+      "同步与备份",
+      "Import, export & transfer",
+      "导入、导出与传输"
     ],
     "legacyIds": [
       "/settings/listening-tools#Wi-Fi music transfer",
@@ -6254,12 +9567,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "选择要分享的音频文件",
     "section": "Wi-Fi music transfer",
     "breadcrumbs": [
-      "Backup & transfer",
+      "Sync & backup",
       "Wi-Fi music transfer"
     ],
     "aliases": [
+      "Backup & transfer",
       "备份与迁移",
-      "Wi-Fi 传歌"
+      "Wi-Fi 传歌",
+      "同步与备份",
+      "Import, export & transfer",
+      "导入、导出与传输"
     ],
     "anchor": "Choose audio files to share"
   },
@@ -6270,12 +9587,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "分享当前已下载曲目",
     "section": "Wi-Fi music transfer",
     "breadcrumbs": [
-      "Backup & transfer",
+      "Sync & backup",
       "Wi-Fi music transfer"
     ],
     "aliases": [
+      "Backup & transfer",
       "备份与迁移",
-      "Wi-Fi 传歌"
+      "Wi-Fi 传歌",
+      "同步与备份",
+      "Import, export & transfer",
+      "导入、导出与传输"
     ],
     "anchor": "Share current downloaded track"
   },
@@ -6286,43 +9607,122 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "复制地址",
     "section": "Wi-Fi music transfer",
     "breadcrumbs": [
-      "Backup & transfer",
+      "Sync & backup",
       "Wi-Fi music transfer"
     ],
     "aliases": [
+      "Backup & transfer",
       "备份与迁移",
-      "Wi-Fi 传歌"
+      "Wi-Fi 传歌",
+      "同步与备份",
+      "Import, export & transfer",
+      "导入、导出与传输"
     ],
     "anchor": "Copy address"
   },
   {
     "id": "/metadata",
     "route": "/metadata",
-    "title": "Metadata centre",
-    "chinese": "元数据中心",
-    "section": "Metadata centre",
+    "title": "Metadata & scraping",
+    "chinese": "元数据与刮削",
+    "section": "Metadata & scraping",
     "breadcrumbs": [
-      "Library & metadata",
-      "Metadata centre"
+      "Library",
+      "Metadata & scraping"
     ],
     "aliases": [
+      "Library & metadata",
       "曲库与元数据",
-      "元数据中心"
+      "Metadata centre",
+      "元数据中心",
+      "Metadata center",
+      "Metadata and local artwork",
+      "元数据与本地封面",
+      "Find metadata for this song",
+      "为这首歌曲查找元数据",
+      "资料库",
+      "Metadata & lyrics",
+      "元数据与歌词"
     ]
+  },
+  {
+    "id": "/metadata#Automatically look up lyrics",
+    "route": "/metadata",
+    "title": "Automatically look up lyrics",
+    "chinese": "自动在线查找歌词",
+    "section": "Metadata & scraping",
+    "breadcrumbs": [
+      "Library",
+      "Metadata & scraping"
+    ],
+    "aliases": [
+      "Library & metadata",
+      "曲库与元数据",
+      "元数据与刮削",
+      "Metadata centre",
+      "元数据中心",
+      "Metadata center",
+      "Metadata and local artwork",
+      "元数据与本地封面",
+      "Find metadata for this song",
+      "为这首歌曲查找元数据",
+      "资料库",
+      "Metadata & lyrics",
+      "元数据与歌词"
+    ],
+    "anchor": "Automatically look up lyrics"
+  },
+  {
+    "id": "/metadata#Fill missing artwork during playback",
+    "route": "/metadata",
+    "title": "Fill missing artwork during playback",
+    "chinese": "播放时补齐缺失封面",
+    "section": "Metadata & scraping",
+    "breadcrumbs": [
+      "Library",
+      "Metadata & scraping"
+    ],
+    "aliases": [
+      "Library & metadata",
+      "曲库与元数据",
+      "元数据与刮削",
+      "Metadata centre",
+      "元数据中心",
+      "Metadata center",
+      "Metadata and local artwork",
+      "元数据与本地封面",
+      "Find metadata for this song",
+      "为这首歌曲查找元数据",
+      "资料库",
+      "Metadata & lyrics",
+      "元数据与歌词"
+    ],
+    "anchor": "Fill missing artwork during playback"
   },
   {
     "id": "/metadata#Choose local artwork",
     "route": "/metadata",
     "title": "Choose local artwork",
     "chinese": "选择本机封面",
-    "section": "Metadata centre",
+    "section": "Metadata & scraping",
     "breadcrumbs": [
-      "Library & metadata",
-      "Metadata centre"
+      "Library",
+      "Metadata & scraping"
     ],
     "aliases": [
+      "Library & metadata",
       "曲库与元数据",
-      "元数据中心"
+      "元数据与刮削",
+      "Metadata centre",
+      "元数据中心",
+      "Metadata center",
+      "Metadata and local artwork",
+      "元数据与本地封面",
+      "Find metadata for this song",
+      "为这首歌曲查找元数据",
+      "资料库",
+      "Metadata & lyrics",
+      "元数据与歌词"
     ],
     "anchor": "Choose local artwork"
   },
@@ -6331,32 +9731,189 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/metadata",
     "title": "Find a sourced biography",
     "chinese": "查找有来源的简介",
-    "section": "Metadata centre",
+    "section": "Metadata & scraping",
     "breadcrumbs": [
-      "Library & metadata",
-      "Metadata centre"
+      "Library",
+      "Metadata & scraping"
     ],
     "aliases": [
+      "Library & metadata",
       "曲库与元数据",
-      "元数据中心"
+      "元数据与刮削",
+      "Metadata centre",
+      "元数据中心",
+      "Metadata center",
+      "Metadata and local artwork",
+      "元数据与本地封面",
+      "Find metadata for this song",
+      "为这首歌曲查找元数据",
+      "资料库",
+      "Metadata & lyrics",
+      "元数据与歌词"
     ],
     "anchor": "Find a sourced biography"
+  },
+  {
+    "id": "/metadata#Retry",
+    "route": "/metadata",
+    "title": "Retry",
+    "chinese": "重试",
+    "section": "Metadata & scraping",
+    "breadcrumbs": [
+      "Library",
+      "Metadata & scraping"
+    ],
+    "aliases": [
+      "Library & metadata",
+      "曲库与元数据",
+      "元数据与刮削",
+      "Metadata centre",
+      "元数据中心",
+      "Metadata center",
+      "Metadata and local artwork",
+      "元数据与本地封面",
+      "Find metadata for this song",
+      "为这首歌曲查找元数据",
+      "资料库",
+      "Metadata & lyrics",
+      "元数据与歌词"
+    ],
+    "anchor": "Retry"
   },
   {
     "id": "/metadata#Only fill missing tag fields",
     "route": "/metadata",
     "title": "Only fill missing tag fields",
     "chinese": "仅补全缺失的标签",
-    "section": "Metadata centre",
+    "section": "Metadata & scraping",
     "breadcrumbs": [
-      "Library & metadata",
-      "Metadata centre"
+      "Library",
+      "Metadata & scraping"
     ],
     "aliases": [
+      "Library & metadata",
       "曲库与元数据",
-      "元数据中心"
+      "元数据与刮削",
+      "Metadata centre",
+      "元数据中心",
+      "Metadata center",
+      "Metadata and local artwork",
+      "元数据与本地封面",
+      "Find metadata for this song",
+      "为这首歌曲查找元数据",
+      "资料库",
+      "Metadata & lyrics",
+      "元数据与歌词"
     ],
     "anchor": "Only fill missing tag fields"
+  },
+  {
+    "id": "/metadata#Reset scraping preferences",
+    "route": "/metadata",
+    "title": "Reset scraping preferences",
+    "chinese": "恢复默认刮削设置",
+    "section": "Metadata & scraping",
+    "breadcrumbs": [
+      "Library",
+      "Metadata & scraping"
+    ],
+    "aliases": [
+      "Library & metadata",
+      "曲库与元数据",
+      "元数据与刮削",
+      "Metadata centre",
+      "元数据中心",
+      "Metadata center",
+      "Metadata and local artwork",
+      "元数据与本地封面",
+      "Find metadata for this song",
+      "为这首歌曲查找元数据",
+      "资料库",
+      "Metadata & lyrics",
+      "元数据与歌词"
+    ],
+    "anchor": "Reset scraping preferences"
+  },
+  {
+    "id": "/metadata#Fill missing metadata",
+    "route": "/metadata",
+    "title": "Fill missing metadata",
+    "chinese": "补齐缺失元数据",
+    "section": "Metadata & scraping",
+    "breadcrumbs": [
+      "Library",
+      "Metadata & scraping"
+    ],
+    "aliases": [
+      "Library & metadata",
+      "曲库与元数据",
+      "元数据与刮削",
+      "Metadata centre",
+      "元数据中心",
+      "Metadata center",
+      "Metadata and local artwork",
+      "元数据与本地封面",
+      "Find metadata for this song",
+      "为这首歌曲查找元数据",
+      "资料库",
+      "Metadata & lyrics",
+      "元数据与歌词"
+    ],
+    "anchor": "Fill missing metadata"
+  },
+  {
+    "id": "/metadata#Rescrape library",
+    "route": "/metadata",
+    "title": "Rescrape library",
+    "chinese": "重新刮削整个曲库",
+    "section": "Metadata & scraping",
+    "breadcrumbs": [
+      "Library",
+      "Metadata & scraping"
+    ],
+    "aliases": [
+      "Library & metadata",
+      "曲库与元数据",
+      "元数据与刮削",
+      "Metadata centre",
+      "元数据中心",
+      "Metadata center",
+      "Metadata and local artwork",
+      "元数据与本地封面",
+      "Find metadata for this song",
+      "为这首歌曲查找元数据",
+      "资料库",
+      "Metadata & lyrics",
+      "元数据与歌词"
+    ],
+    "anchor": "Rescrape library"
+  },
+  {
+    "id": "/metadata#Reread embedded tags",
+    "route": "/metadata",
+    "title": "Reread embedded tags",
+    "chinese": "重读内嵌标签",
+    "section": "Metadata & scraping",
+    "breadcrumbs": [
+      "Library",
+      "Metadata & scraping"
+    ],
+    "aliases": [
+      "Library & metadata",
+      "曲库与元数据",
+      "元数据与刮削",
+      "Metadata centre",
+      "元数据中心",
+      "Metadata center",
+      "Metadata and local artwork",
+      "元数据与本地封面",
+      "Find metadata for this song",
+      "为这首歌曲查找元数据",
+      "资料库",
+      "Metadata & lyrics",
+      "元数据与歌词"
+    ],
+    "anchor": "Reread embedded tags"
   },
   {
     "id": "/metadata/bulk",
@@ -6365,14 +9922,22 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "批量刮削元数据",
     "section": "Batch scrape metadata",
     "breadcrumbs": [
-      "Library & metadata",
+      "Library",
+      "Metadata & scraping",
       "Batch scrape metadata"
     ],
     "aliases": [
+      "Library & metadata",
       "曲库与元数据",
-      "批量刮削元数据",
-      "Batch scrape metadata",
-      "元数据中心"
+      "元数据与刮削",
+      "Metadata centre",
+      "元数据中心",
+      "Metadata center",
+      "Metadata and local artwork",
+      "元数据与本地封面",
+      "Find metadata for this song",
+      "为这首歌曲查找元数据",
+      "资料库"
     ],
     "legacyIds": [
       "/metadata#Batch scrape metadata"
@@ -6385,10 +9950,12 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "刮削范围",
     "section": "Batch scrape metadata",
     "breadcrumbs": [
-      "Library & metadata",
+      "Library",
+      "Metadata & scraping",
       "Batch scrape metadata"
     ],
     "aliases": [
+      "Library & metadata",
       "曲库与元数据",
       "批量刮削元数据",
       "All music",
@@ -6402,7 +9969,9 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "Choose an artist",
       "选择艺人",
       "Choose a playlist",
-      "选择播放列表"
+      "选择播放列表",
+      "资料库",
+      "元数据与刮削"
     ],
     "anchor": "Music range"
   },
@@ -6413,14 +9982,146 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "替换所选的已有字段",
     "section": "Batch scrape metadata",
     "breadcrumbs": [
-      "Library & metadata",
+      "Library",
+      "Metadata & scraping",
       "Batch scrape metadata"
     ],
     "aliases": [
+      "Library & metadata",
       "曲库与元数据",
-      "批量刮削元数据"
+      "批量刮削元数据",
+      "资料库",
+      "元数据与刮削"
     ],
     "anchor": "Replace selected existing fields"
+  },
+  {
+    "id": "/metadata/rules",
+    "route": "/metadata/rules",
+    "title": "Rules",
+    "chinese": "Rules",
+    "section": "Rules",
+    "breadcrumbs": [
+      "Library",
+      "Metadata & scraping",
+      "Rules"
+    ],
+    "aliases": [
+      "Library & metadata",
+      "曲库与元数据",
+      "Field rules",
+      "刮削字段规则",
+      "元数据与刮削",
+      "Metadata centre",
+      "元数据中心",
+      "Metadata center",
+      "Metadata and local artwork",
+      "元数据与本地封面",
+      "Find metadata for this song",
+      "为这首歌曲查找元数据",
+      "Batch scrape metadata",
+      "批量刮削元数据",
+      "资料库"
+    ],
+    "legacyIds": [
+      "/metadata#Field rules",
+      "/metadata/bulk#Field rules"
+    ]
+  },
+  {
+    "id": "/metadata/rules#Retry",
+    "route": "/metadata/rules",
+    "title": "Retry",
+    "chinese": "重试",
+    "section": "Rules",
+    "breadcrumbs": [
+      "Library",
+      "Metadata & scraping",
+      "Rules"
+    ],
+    "aliases": [
+      "Library & metadata",
+      "曲库与元数据",
+      "资料库",
+      "元数据与刮削"
+    ],
+    "anchor": "Retry"
+  },
+  {
+    "id": "/metadata/rules#Use source order",
+    "route": "/metadata/rules",
+    "title": "Use source order",
+    "chinese": "按刮削源顺序",
+    "section": "Rules",
+    "breadcrumbs": [
+      "Library",
+      "Metadata & scraping",
+      "Rules"
+    ],
+    "aliases": [
+      "Library & metadata",
+      "曲库与元数据",
+      "资料库",
+      "元数据与刮削"
+    ],
+    "anchor": "Use source order"
+  },
+  {
+    "id": "/metadata/rules#Only fill missing tag fields",
+    "route": "/metadata/rules",
+    "title": "Only fill missing tag fields",
+    "chinese": "仅补全缺失的标签",
+    "section": "Rules",
+    "breadcrumbs": [
+      "Library",
+      "Metadata & scraping",
+      "Rules"
+    ],
+    "aliases": [
+      "Library & metadata",
+      "曲库与元数据",
+      "资料库",
+      "元数据与刮削"
+    ],
+    "anchor": "Only fill missing tag fields"
+  },
+  {
+    "id": "/metadata/rules#Apply to all fields",
+    "route": "/metadata/rules",
+    "title": "Apply to all fields",
+    "chinese": "应用到所有字段",
+    "section": "Rules",
+    "breadcrumbs": [
+      "Library",
+      "Metadata & scraping",
+      "Rules"
+    ],
+    "aliases": [
+      "Library & metadata",
+      "曲库与元数据",
+      "资料库",
+      "元数据与刮削"
+    ],
+    "anchor": "Apply to all fields"
+  },
+  {
+    "id": "/metadata/rules#Clear field overrides",
+    "route": "/metadata/rules",
+    "title": "Clear field overrides",
+    "chinese": "重置字段规则",
+    "section": "Rules",
+    "breadcrumbs": [
+      "Library",
+      "Metadata & scraping",
+      "Rules"
+    ],
+    "aliases": [
+      "Library & metadata",
+      "曲库与元数据",
+      "资料库",
+      "元数据与刮削"
+    ],
+    "anchor": "Clear field overrides"
   },
   {
     "id": "/metadata/sources",
@@ -6429,18 +10130,146 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "自定义刮削源",
     "section": "Custom scraping sources",
     "breadcrumbs": [
-      "Library & metadata",
+      "Library",
+      "Metadata & scraping",
       "Custom scraping sources"
     ],
     "aliases": [
+      "Library & metadata",
       "曲库与元数据",
-      "自定义刮削源",
-      "Custom scraping sources",
-      "元数据中心"
+      "元数据与刮削",
+      "Metadata centre",
+      "元数据中心",
+      "Metadata center",
+      "Metadata and local artwork",
+      "元数据与本地封面",
+      "Find metadata for this song",
+      "为这首歌曲查找元数据",
+      "资料库"
     ],
     "legacyIds": [
       "/metadata#Custom scraping sources"
     ]
+  },
+  {
+    "id": "/metadata/sources#Retry",
+    "route": "/metadata/sources",
+    "title": "Retry",
+    "chinese": "重试",
+    "section": "Custom scraping sources",
+    "breadcrumbs": [
+      "Library",
+      "Metadata & scraping",
+      "Custom scraping sources"
+    ],
+    "aliases": [
+      "Library & metadata",
+      "曲库与元数据",
+      "自定义刮削源",
+      "资料库",
+      "元数据与刮削"
+    ],
+    "anchor": "Retry"
+  },
+  {
+    "id": "/metadata/sources#Enabled",
+    "route": "/metadata/sources",
+    "title": "Enabled",
+    "chinese": "启用",
+    "section": "Custom scraping sources",
+    "breadcrumbs": [
+      "Library",
+      "Metadata & scraping",
+      "Custom scraping sources"
+    ],
+    "aliases": [
+      "Library & metadata",
+      "曲库与元数据",
+      "自定义刮削源",
+      "资料库",
+      "元数据与刮削"
+    ],
+    "anchor": "Enabled"
+  },
+  {
+    "id": "/metadata/sources#Edit configuration",
+    "route": "/metadata/sources",
+    "title": "Edit configuration",
+    "chinese": "编辑配置",
+    "section": "Custom scraping sources",
+    "breadcrumbs": [
+      "Library",
+      "Metadata & scraping",
+      "Custom scraping sources"
+    ],
+    "aliases": [
+      "Library & metadata",
+      "曲库与元数据",
+      "自定义刮削源",
+      "资料库",
+      "元数据与刮削"
+    ],
+    "anchor": "Edit configuration"
+  },
+  {
+    "id": "/metadata/sources#Share configuration",
+    "route": "/metadata/sources",
+    "title": "Share configuration",
+    "chinese": "分享配置",
+    "section": "Custom scraping sources",
+    "breadcrumbs": [
+      "Library",
+      "Metadata & scraping",
+      "Custom scraping sources"
+    ],
+    "aliases": [
+      "Library & metadata",
+      "曲库与元数据",
+      "自定义刮削源",
+      "资料库",
+      "元数据与刮削"
+    ],
+    "anchor": "Share configuration"
+  },
+  {
+    "id": "/metadata/sources#Remove source",
+    "route": "/metadata/sources",
+    "title": "Remove source",
+    "chinese": "移除来源",
+    "section": "Custom scraping sources",
+    "breadcrumbs": [
+      "Library",
+      "Metadata & scraping",
+      "Custom scraping sources"
+    ],
+    "aliases": [
+      "Library & metadata",
+      "曲库与元数据",
+      "自定义刮削源",
+      "资料库",
+      "元数据与刮削"
+    ],
+    "anchor": "Remove source"
+  },
+  {
+    "id": "/metadata/sources#Import scraping source",
+    "route": "/metadata/sources",
+    "title": "Import scraping source",
+    "chinese": "导入刮削源",
+    "section": "Custom scraping sources",
+    "breadcrumbs": [
+      "Library",
+      "Metadata & scraping",
+      "Custom scraping sources"
+    ],
+    "aliases": [
+      "Library & metadata",
+      "曲库与元数据",
+      "自定义刮削源",
+      "资料库",
+      "元数据与刮削"
+    ],
+    "anchor": "Import scraping source"
   },
   {
     "id": "/metadata/sources#Requested domains",
@@ -6449,12 +10278,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "请求域名",
     "section": "Custom scraping sources",
     "breadcrumbs": [
-      "Library & metadata",
+      "Library",
+      "Metadata & scraping",
       "Custom scraping sources"
     ],
     "aliases": [
+      "Library & metadata",
       "曲库与元数据",
-      "自定义刮削源"
+      "自定义刮削源",
+      "资料库",
+      "元数据与刮削"
     ],
     "anchor": "Requested domains"
   },
@@ -6465,12 +10298,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "请求方式",
     "section": "Custom scraping sources",
     "breadcrumbs": [
-      "Library & metadata",
+      "Library",
+      "Metadata & scraping",
       "Custom scraping sources"
     ],
     "aliases": [
+      "Library & metadata",
       "曲库与元数据",
-      "自定义刮削源"
+      "自定义刮削源",
+      "资料库",
+      "元数据与刮削"
     ],
     "anchor": "Request methods"
   },
@@ -6481,30 +10318,83 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "连接协议",
     "section": "Custom scraping sources",
     "breadcrumbs": [
-      "Library & metadata",
+      "Library",
+      "Metadata & scraping",
       "Custom scraping sources"
     ],
     "aliases": [
+      "Library & metadata",
       "曲库与元数据",
-      "自定义刮削源"
+      "自定义刮削源",
+      "资料库",
+      "元数据与刮削"
     ],
     "anchor": "Connection protocol"
   },
   {
-    "id": "/metadata/sources#Contains private headers",
+    "id": "/metadata/sources#Contains parsing scripts",
     "route": "/metadata/sources",
-    "title": "Contains private headers",
-    "chinese": "包含私有请求头",
+    "title": "Contains parsing scripts",
+    "chinese": "包含解析脚本",
     "section": "Custom scraping sources",
     "breadcrumbs": [
-      "Library & metadata",
+      "Library",
+      "Metadata & scraping",
       "Custom scraping sources"
     ],
     "aliases": [
+      "Library & metadata",
       "曲库与元数据",
-      "自定义刮削源"
+      "自定义刮削源",
+      "资料库",
+      "元数据与刮削"
     ],
-    "anchor": "Contains private headers"
+    "anchor": "Contains parsing scripts"
+  },
+  {
+    "id": "/metadata/sources#This source is disabled",
+    "route": "/metadata/sources",
+    "title": "This source is disabled",
+    "chinese": "此刮削源将保持停用",
+    "section": "Custom scraping sources",
+    "breadcrumbs": [
+      "Library",
+      "Metadata & scraping",
+      "Custom scraping sources"
+    ],
+    "aliases": [
+      "Library & metadata",
+      "曲库与元数据",
+      "自定义刮削源",
+      "资料库",
+      "元数据与刮削"
+    ],
+    "anchor": "This source is disabled"
+  },
+  {
+    "id": "/metadata/sources#Contains private headers or secrets",
+    "route": "/metadata/sources",
+    "title": "Contains private headers or secrets",
+    "chinese": "包含私密请求头或密钥",
+    "section": "Custom scraping sources",
+    "breadcrumbs": [
+      "Library",
+      "Metadata & scraping",
+      "Custom scraping sources"
+    ],
+    "aliases": [
+      "Library & metadata",
+      "曲库与元数据",
+      "自定义刮削源",
+      "Contains private headers",
+      "包含私有请求头",
+      "资料库",
+      "元数据与刮削"
+    ],
+    "anchor": "Contains private headers or secrets",
+    "legacyIds": [
+      "/metadata/sources#Contains private headers"
+    ]
   },
   {
     "id": "/metadata/sources#This source ID already exists",
@@ -6513,14 +10403,118 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "此来源编号已存在",
     "section": "Custom scraping sources",
     "breadcrumbs": [
-      "Library & metadata",
+      "Library",
+      "Metadata & scraping",
       "Custom scraping sources"
     ],
     "aliases": [
+      "Library & metadata",
       "曲库与元数据",
-      "自定义刮削源"
+      "自定义刮削源",
+      "资料库",
+      "元数据与刮削"
     ],
     "anchor": "This source ID already exists"
+  },
+  {
+    "id": "/metadata/sources#Save reviewed scraping sources",
+    "route": "/metadata/sources",
+    "title": "Save reviewed scraping sources",
+    "chinese": "保存已核对的刮削源",
+    "section": "Custom scraping sources",
+    "breadcrumbs": [
+      "Library",
+      "Metadata & scraping",
+      "Custom scraping sources"
+    ],
+    "aliases": [
+      "Library & metadata",
+      "曲库与元数据",
+      "自定义刮削源",
+      "资料库",
+      "元数据与刮削"
+    ],
+    "anchor": "Save reviewed scraping sources"
+  },
+  {
+    "id": "/metadata/sources#Preview configuration",
+    "route": "/metadata/sources",
+    "title": "Preview configuration",
+    "chinese": "预览配置",
+    "section": "Custom scraping sources",
+    "breadcrumbs": [
+      "Library",
+      "Metadata & scraping",
+      "Custom scraping sources"
+    ],
+    "aliases": [
+      "Library & metadata",
+      "曲库与元数据",
+      "自定义刮削源",
+      "资料库",
+      "元数据与刮削"
+    ],
+    "anchor": "Preview configuration"
+  },
+  {
+    "id": "/metadata/sources#Choose configuration file",
+    "route": "/metadata/sources",
+    "title": "Choose configuration file",
+    "chinese": "选择配置文件",
+    "section": "Custom scraping sources",
+    "breadcrumbs": [
+      "Library",
+      "Metadata & scraping",
+      "Custom scraping sources"
+    ],
+    "aliases": [
+      "Library & metadata",
+      "曲库与元数据",
+      "自定义刮削源",
+      "资料库",
+      "元数据与刮削"
+    ],
+    "anchor": "Choose configuration file"
+  },
+  {
+    "id": "/metadata/sources#Show a configuration example",
+    "route": "/metadata/sources",
+    "title": "Show a configuration example",
+    "chinese": "显示配置示例",
+    "section": "Custom scraping sources",
+    "breadcrumbs": [
+      "Library",
+      "Metadata & scraping",
+      "Custom scraping sources"
+    ],
+    "aliases": [
+      "Library & metadata",
+      "曲库与元数据",
+      "自定义刮削源",
+      "资料库",
+      "元数据与刮削"
+    ],
+    "anchor": "Show a configuration example"
+  },
+  {
+    "id": "/metadata/sources#Cancel request",
+    "route": "/metadata/sources",
+    "title": "Cancel request",
+    "chinese": "取消请求",
+    "section": "Custom scraping sources",
+    "breadcrumbs": [
+      "Library",
+      "Metadata & scraping",
+      "Custom scraping sources"
+    ],
+    "aliases": [
+      "Library & metadata",
+      "曲库与元数据",
+      "自定义刮削源",
+      "资料库",
+      "元数据与刮削"
+    ],
+    "anchor": "Cancel request"
   },
   {
     "id": "/playback-range",
@@ -6529,14 +10523,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "A-B 片段循环",
     "section": "A-B repeat",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound",
       "A-B repeat"
     ],
     "aliases": [
       "播放与声音",
-      "A-B 片段循环",
       "A–B repeat",
-      "A–B 区间循环"
+      "A–B 区间循环",
+      "播放"
     ],
     "legacyIds": [
       "/settings/playback#A–B repeat"
@@ -6549,12 +10544,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "将当前位置设为起点 A",
     "section": "A-B repeat",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound",
       "A-B repeat"
     ],
     "aliases": [
       "播放与声音",
-      "A-B 片段循环"
+      "A-B 片段循环",
+      "播放"
     ],
     "anchor": "Mark A at current position"
   },
@@ -6565,12 +10562,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "将当前位置设为终点 B",
     "section": "A-B repeat",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound",
       "A-B repeat"
     ],
     "aliases": [
       "播放与声音",
-      "A-B 片段循环"
+      "A-B 片段循环",
+      "播放"
     ],
     "anchor": "Mark B at current position"
   },
@@ -6581,12 +10580,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "开始 A-B 循环",
     "section": "A-B repeat",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound",
       "A-B repeat"
     ],
     "aliases": [
       "播放与声音",
-      "A-B 片段循环"
+      "A-B 片段循环",
+      "播放"
     ],
     "anchor": "Start A-B repeat"
   },
@@ -6597,12 +10598,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "关闭 A-B 循环",
     "section": "A-B repeat",
     "breadcrumbs": [
+      "Playback",
       "Playback & sound",
       "A-B repeat"
     ],
     "aliases": [
       "播放与声音",
-      "A-B 片段循环"
+      "A-B 片段循环",
+      "播放"
     ],
     "anchor": "Turn off A-B repeat"
   },
@@ -6613,12 +10616,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "CUE 分轨播放",
     "section": "CUE virtual tracks",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "CUE virtual tracks"
     ],
     "aliases": [
       "曲库与元数据",
-      "CUE 分轨播放"
+      "资料库",
+      "Metadata & lyrics",
+      "元数据与歌词"
     ]
   },
   {
@@ -6628,12 +10634,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "选择 CUE 文件",
     "section": "CUE virtual tracks",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "CUE virtual tracks"
     ],
     "aliases": [
       "曲库与元数据",
-      "CUE 分轨播放"
+      "CUE 分轨播放",
+      "资料库",
+      "Metadata & lyrics",
+      "元数据与歌词"
     ],
     "anchor": "Choose CUE sheet"
   },
@@ -6644,12 +10654,16 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "选择音频并导入",
     "section": "CUE virtual tracks",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "CUE virtual tracks"
     ],
     "aliases": [
       "曲库与元数据",
-      "CUE 分轨播放"
+      "CUE 分轨播放",
+      "资料库",
+      "Metadata & lyrics",
+      "元数据与歌词"
     ],
     "anchor": "Select audio files and import"
   },
@@ -6660,30 +10674,37 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "清理已导入的 CUE 分轨",
     "section": "CUE virtual tracks",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
       "CUE virtual tracks"
     ],
     "aliases": [
       "曲库与元数据",
-      "CUE 分轨播放"
+      "CUE 分轨播放",
+      "资料库",
+      "Metadata & lyrics",
+      "元数据与歌词"
     ],
     "anchor": "Clear imported CUE tracks"
   },
   {
     "id": "/media-collections",
     "route": "/media-collections",
-    "title": "Folders and tags",
-    "chinese": "文件夹与标签",
-    "section": "Folders and tags",
+    "title": "Media folders and tags",
+    "chinese": "播客与电台文件夹及标签",
+    "section": "Media folders and tags",
     "breadcrumbs": [
+      "Library",
       "Library & metadata",
-      "Folders and tags"
+      "Media folders and tags"
     ],
     "aliases": [
       "曲库与元数据",
+      "Folders and tags",
       "文件夹与标签",
-      "Media folders and tags",
-      "播客与电台文件夹及标签"
+      "资料库",
+      "Organize & explore",
+      "整理与探索"
     ],
     "legacyIds": [
       "/settings/music-tools#Media folders and tags"
@@ -6692,19 +10713,21 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
   {
     "id": "/listening-intents",
     "route": "/listening-intents",
-    "title": "Listening intentions",
-    "chinese": "想听什么",
-    "section": "Listening intentions",
+    "title": "Listening scenes",
+    "chinese": "听歌情景",
+    "section": "Listening scenes",
     "breadcrumbs": [
+      "Playback",
       "Podcasts & long audio",
-      "Listening intentions"
+      "Listening scenes"
     ],
     "aliases": [
       "播客与长音频",
+      "Listening intentions",
       "想听什么",
-      "Listening scenes",
-      "听歌情景",
-      "Listening intentions"
+      "播放",
+      "Listening sessions",
+      "收听状态"
     ],
     "legacyIds": [
       "/settings/discovery-layout#Listening intentions",
@@ -6716,16 +10739,20 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "route": "/listening-intents",
     "title": "Restore hidden intentions",
     "chinese": "恢复隐藏的场景",
-    "section": "Listening intentions",
+    "section": "Listening scenes",
     "breadcrumbs": [
+      "Playback",
       "Podcasts & long audio",
-      "Listening intentions"
+      "Listening scenes"
     ],
     "aliases": [
       "播客与长音频",
+      "Listening intentions",
       "想听什么",
-      "Listening scenes",
-      "听歌情景"
+      "播放",
+      "听歌情景",
+      "Listening sessions",
+      "收听状态"
     ],
     "anchor": "Restore hidden intentions"
   },
@@ -6736,12 +10763,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "本机播客",
     "section": "Local podcasts",
     "breadcrumbs": [
+      "Playback",
       "Podcasts & long audio",
       "Local podcasts"
     ],
     "aliases": [
       "播客与长音频",
-      "本机播客"
+      "播放",
+      "Podcasts",
+      "播客"
     ]
   },
   {
@@ -6751,6 +10781,7 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "节目",
     "section": "Local podcasts",
     "breadcrumbs": [
+      "Playback",
       "Podcasts & long audio",
       "Local podcasts"
     ],
@@ -6764,7 +10795,10 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "Unplayed",
       "未播放",
       "Played",
-      "已播放"
+      "已播放",
+      "播放",
+      "Podcasts",
+      "播客"
     ],
     "anchor": "Episodes"
   },
@@ -6775,6 +10809,7 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
     "chinese": "排序方式",
     "section": "Local podcasts",
     "breadcrumbs": [
+      "Playback",
       "Podcasts & long audio",
       "Local podcasts"
     ],
@@ -6788,25 +10823,31 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [...[
       "Oldest added first",
       "最早添加优先",
       "Title",
-      "歌曲名称"
+      "歌曲名称",
+      "播放",
+      "Podcasts",
+      "播客"
     ],
     "anchor": "Sort by"
   },
   {
     "id": "/radio-discover",
     "route": "/radio-discover",
-    "title": "Discover radio",
-    "chinese": "发现电台",
-    "section": "Discover radio",
+    "title": "Discover internet radio",
+    "chinese": "发现网络电台",
+    "section": "Discover internet radio",
     "breadcrumbs": [
+      "Playback",
       "Podcasts & long audio",
-      "Discover radio"
+      "Discover internet radio"
     ],
     "aliases": [
       "播客与长音频",
+      "Discover radio",
       "发现电台",
-      "Discover internet radio",
-      "发现网络电台"
+      "播放",
+      "Listening sessions",
+      "收听状态"
     ],
     "legacyIds": [
       "/settings/music-tools#Discover internet radio"

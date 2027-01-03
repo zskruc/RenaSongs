@@ -3,10 +3,10 @@
  * The track itself carries progress; no separate thumb covers the artwork tint.
  */
 import type { SliderProps } from '@react-native-community/slider';
-import { useCallback, useLayoutEffect, useMemo, useRef, type ComponentType } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, type ComponentType, type ReactNode } from 'react';
 import { I18nManager, StyleSheet, type ColorValue } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, { Easing, type SharedValue, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 
 import {
@@ -21,6 +21,8 @@ export type PlayerSliderProps = SliderProps & {
   /** Changing song/output invalidates a gesture even if its range is unchanged. */
   interactionKey?: string | number;
   playbackRate?: number;
+  /** A custom seek-bar face reuses the same gesture, UI clock and interaction guards. */
+  drawTrack?: (progress: SharedValue<number>, reversed: boolean) => ReactNode;
 };
 export type PlayerSliderComponent = ComponentType<PlayerSliderProps>;
 
@@ -30,7 +32,7 @@ const RELEASE_SPRING = { damping: 12, stiffness: 200, mass: 1, reduceMotion: mot
 const BOUNCE_SPRING = { damping: 12, stiffness: 300, mass: 1, reduceMotion: motion.reduceMotion.decorative };
 
 export function AmllSlider({
-  style, value = 0, minimumValue = 0, maximumValue = 1, step = 0,
+  style, drawTrack, value = 0, minimumValue = 0, maximumValue = 1, step = 0,
   lowerLimit, upperLimit, inverted = false, disabled = false, interactionKey, playbackRate = 0,
   activeTrackTintColor, minimumTrackTintColor, maximumTrackTintColor,
   onSlidingStart, onValueChange, onSlidingComplete, onSlidingCancel,
@@ -237,12 +239,19 @@ export function AmllSlider({
           onLayout?.(event);
         }}
       >
+        {drawTrack ? (
+          <Animated.View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants"
+            accessibilityElementsHidden style={styles.customTrack}>
+            {drawTrack(progress, reversed)}
+          </Animated.View>
+        ) : (
         <Animated.View pointerEvents="none" style={[styles.track,
           { backgroundColor: maximumTrackTintColor ?? '#FFFFFF26' }, trackStyle]}>
           <Animated.View style={[StyleSheet.absoluteFill,
             { backgroundColor: activeTrackTintColor ?? minimumTrackTintColor ?? '#FFFFFF',
               transformOrigin: reversed ? 'right center' : 'left center' }, fillStyle]} />
         </Animated.View>
+        )}
       </Animated.View>
     </GestureDetector>
   );
@@ -250,6 +259,7 @@ export function AmllSlider({
 
 const styles = StyleSheet.create({
   touchArea: { height: 44, minHeight: 44, justifyContent: 'center', alignSelf: 'stretch' },
+  customTrack: { marginHorizontal: TRACK_INSET, height: 28 },
   track: { marginHorizontal: TRACK_INSET, overflow: 'hidden' },
   disabled: { opacity: 0.45 },
 });

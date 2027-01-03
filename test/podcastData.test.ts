@@ -227,6 +227,7 @@ test('podcast resume treats short clips, unknown duration and invalid values saf
 });
 
 function apiHarness() {
+  let offline = false;
   const h = databaseHarness();
   const owner = { username: 'one', serverUrl: 'https://one.test' };
   const useAuthStore = createStore(() => ({ auth: owner, offline: false }));
@@ -235,16 +236,20 @@ function apiHarness() {
   const requests: { url: string; headers: Record<string, string>; signal: AbortSignal }[] = [];
   const downloaded: { channel: any; episodes: any[]; automatic: boolean }[] = [];
   const invalidations: string[] = [];
+  const usePodcastDownloads = createStore(() => ({ scope: hash('one'), files: {} as Record<string, string>,
+    download: async (channel: any, episodes: any[], automatic: boolean) => downloaded.push({ channel, episodes, automatic }),
+    deleteEpisodes: async () => {}, deleteShow: async () => {} }));
   const imports = {
     '@/lib/httpCooldown': { readDiscoveryEndpoint: createEndpointReader() },
     'expo/fetch': { fetch: async (url: string, options: any) => {
       requests.push({ url, ...options });
+      if (offline) throw new TypeError("Network request failed");
       return { status, ok: status >= 200 && status < 300, headers: { get: (name: string) => name === 'etag' ? etag : null },
         text: async () => { if (bodyWait) await bodyWait; return xml; } };
     } },
-    './netGate': { assertCanRequest() {}, isManualOffline: () => false, OfflineError: class extends Error {} },
+    '@/store/networkType': { noNetwork: async () => offline }, './netGate': { assertCanRequest() {}, isManualOffline: () => false, OfflineError: class extends Error {} },
     '@/store/auth': { profileScopeId, useAuthStore },
-    '@/store/podcastDownloads': { usePodcastDownloads: { getState: () => ({ download: async (channel: any, episodes: any[], automatic: boolean) => downloaded.push({ channel, episodes, automatic }), deleteEpisodes: async () => {}, deleteShow: async () => {} }) } },
+    '@/store/podcastDownloads': { usePodcastDownloads },
     '@/store/player': { usePlayerStore: { getState: () => ({ playQueue: async () => {} }) } },
     '@/lib/podcastProgress': { markPodcastPlayed: async () => {} },
     '@/lib/episodeResume': { episodePlayed },
@@ -258,7 +263,7 @@ function apiHarness() {
   };
   const Api = compile('../src/api/podcasts.ts', imports);
   const feed = (ids: string[]) => `<rss><channel><title>Example show</title>${ids.map((id, i) => `<item><guid>${id}</guid><title>${id}</title><pubDate>${new Date(2026, 0, 20 - i).toUTCString()}</pubDate><enclosure url="https://audio.test/${id}.mp3" type="audio/mpeg"/></item>`).join('')}</channel></rss>`;
-  return { ...h, Api, downloaded, useAuthStore, requests, setFeed: (ids: string[]) => { xml = feed(ids); },
+  return { ...h, Api, disconnect: (value: boolean) => { offline = value; }, downloaded, useAuthStore, requests, usePodcastDownloads, invalidations, setFeed: (ids: string[]) => { xml = feed(ids); },
     setXml: (value: string) => { xml = value; }, setStatus: (value: number) => { status = value; },
     setEtag: (value: string) => { etag = value; }, waitBody: (value?: Promise<void>) => { bodyWait = value; } };
 }
@@ -440,4 +445,157 @@ test('manual progress marking and account change prevent old player reads/ticks 
   assert.equal(M.ownsPodcastProgress(song, owner, oldToken), false, 'bounded eviction must never restore a previously valid token');
   await M.writePodcastProgress(song, 12, 300, owner, oldToken, true);
   assert.equal((await h.Db.getEpisodeProgress(hash(owner), 'ep')).positionSec, 300);
+});
+
+test('a publisher GUID change migrates offline audio, manual protection, favorites and progress without treating it as new', async () => {
+  const h = apiHarness(), scope = hash('one'), url = 'https://feed.test/rss';
+  h.setFeed(['old', 'favorite-only', 'ordinary']);
+  const ch = await h.Api.subscribe(url);
+  const [old, heart] = await h.Db.listAllEpisodes(scope, ch.id);
+  for (const ep of [old, heart]) await h.Db.toggleFavorite(scope, ep.id, 'episode', ch.id);
+  await h.Api.setChannelAutoDownload(ch.id, true);
+  await h.Db.saveDownload(scope, old, 'file:///saved.mp3', 80, () => true, true);
+  await h.Db.markDownloadsManual(scope, [old.id]);
+  await h.Db.saveEpisodeProgress(scope, { id: old.id, channelId: ch.id, positionSec: 92, durationSec: 100 });
+  const raw = h.databases.get(`/sandbox/podcasts/${scope}/`);
+  raw.prepare('INSERT INTO podcast_transcript_cache VALUES(?,?,?,?,?)').run(old.id, ch.id, 'text', '[]', 1);
+  h.usePodcastDownloads.setState({ files: { [old.id]: 'file:///saved.mp3' } });
+  h.setXml('<rss><channel><title>Example show</title><item><guid>new</guid><title>Renamed</title>'
+    + '<enclosure url="https://audio.test/old.mp3" type="audio/mpeg"/></item></channel></rss>');
+  const refreshed = await h.Api.refreshChannel(url);
+  assert.equal(refreshed.newSinceAt, undefined); assert.equal(h.downloaded.length, 0);
+  const rows = await h.Db.listAllEpisodes(scope, ch.id);
+  const renamed = rows.find((e: any) => e.title === 'Renamed');
+  assert.equal(rows.length, 2); assert.notEqual(renamed.id, old.id); assert.equal(renamed.firstSeenAt, old.firstSeenAt);
+  assert.deepEqual([...await h.Db.favoriteIds(scope)].sort(), [renamed.id, heart.id].sort());
+  assert.deepEqual(plain(h.usePodcastDownloads.getState().files), { [renamed.id]: 'file:///saved.mp3' });
+  assert.ok(h.invalidations.includes('podcastFavorites'));
+  for (const table of ['podcast_progress', 'podcast_manual_downloads', 'podcast_downloads', 'podcast_transcript_cache']) {
+    assert.equal(raw.prepare(`SELECT episode_id FROM ${table}`).get().episode_id, renamed.id);
+  }
+  assert.equal(raw.prepare('SELECT automatic FROM podcast_downloads').get().automatic, 0);
+  assert.equal(raw.prepare('SELECT position_sec FROM podcast_progress').get().position_sec, 92);
+  assert.ok(raw.prepare('SELECT finished_at FROM podcast_progress').get().finished_at);
+});
+
+test('ambiguous enclosures cannot steal another episode’s download or favorite', async () => {
+  const { Db } = databaseHarness();
+  const old = { id: 'show/old', channelId: 'show', title: 'old', url: 'https://audio.test/one.mp3' };
+  await Db.replaceEpisodes('a', 'show', [old]);
+  await Db.saveDownload('a', old, 'file:///old.mp3', 95);
+  await Db.toggleFavorite('a', old.id, 'episode', 'show');
+  await Db.replaceEpisodes('a', 'show', ['show/b', 'show/c'].map((id) => ({ ...old, id })));
+  assert.equal((await Db.listAllEpisodes('a', 'show')).length, 3);
+  assert.deepEqual(plain(await Db.listDownloads('a')), { [old.id]: 'file:///old.mp3' });
+  assert.deepEqual([...await Db.favoriteIds('a')], [old.id]);
+});
+
+test('batch refresh skips preview shows and does not age or mark subscriptions on a lost connection', async () => {
+  const h = apiHarness(), scope = hash('one'), url = 'https://feed.test/added';
+  h.setFeed(['one']);
+  const subscribed = await h.Api.subscribe(url);
+  await h.Api.refreshChannel('https://feed.test/preview');
+  assert.deepEqual(plain(await h.Db.listFeeds(scope)), [url]);
+  const before = await h.Db.getChannel(scope, subscribed.id);
+  h.disconnect(true);
+  await assert.rejects(h.Api.refreshChannel(url), (e: any) => e.code === 'offline');
+  assert.deepEqual(plain(await h.Api.refreshAll()), { total: 1, failed: 0, stopped: true });
+  const after = await h.Db.getChannel(scope, subscribed.id);
+  assert.equal(after.error, undefined);
+  assert.equal(after.refreshedAt, before.refreshedAt);
+  h.disconnect(false);
+  assert.deepEqual(plain(await h.Api.refreshAll()), { total: 1, failed: 0, stopped: false });
+});
+
+test('Home keeps the previous shelf while overdue RSS loads, shows newly published episodes without restart and respects auto-download', async () => {
+  const h = apiHarness(), scope = hash('one');
+  h.setFeed(['old']);
+  const normal = await h.Api.subscribe('https://normal.test/rss'), auto = await h.Api.subscribe('https://auto.test/rss');
+  await h.Api.setChannelAutoDownload(auto.id, true);
+  for (const channel of [normal, auto]) await h.Db.saveChannel(scope, { ...channel, refreshedAt: 1 });
+  h.setFeed(['newest', 'old']);
+  h.invalidations.length = 0;
+  let release!: () => void;
+  h.waitBody(new Promise(resolve => { release = resolve; }));
+  const work = h.Api.refreshStaleFavoriteShows(); await turn();
+  assert.equal((await h.Api.listRecentEpisodes(1, 'one'))[0].episode.title, 'old');
+  assert.equal(h.requests.length, 3, 'only one feed in flight');
+  release(); await work;
+  assert.equal(h.requests.length, 4);
+  assert.ok(h.requests.slice(2).every(request => request.headers['if-none-match'] === 'test-etag'));
+  assert.ok((await h.Api.listRecentEpisodes(2, 'one')).every((row: any) => row.episode.title === 'newest'));
+  assert.ok(h.invalidations.includes('podcastRecentEpisodes') && h.invalidations.includes('podcastEpisodes')
+    && h.invalidations.includes('podcastChannel'));
+  assert.equal(h.downloaded.length, 1); assert.equal(h.downloaded[0].channel.id, auto.id);
+  assert.equal(h.downloaded[0].episodes[0].title, 'newest');
+  assert.equal((await h.Api.favoriteIds()).size, 0);
+});
+
+test('Home pull checks feeds after two minutes, skips immediate repetitions, and disconnected checks stay retryable', async () => {
+  const h = apiHarness(), scope = hash('one');
+  h.setFeed(['previous']);
+  const show = await h.Api.subscribe('https://normal.test/rss');
+  await h.Db.saveChannel(scope, { ...show, refreshedAt: Date.now() - 125_000 });
+  await h.Api.refreshStaleFavoriteShows();
+  assert.equal(h.requests.length, 1, 'not due for scheduled refresh');
+  h.disconnect(true);
+  await h.Api.refreshStaleFavoriteShows({ home: true, expectedProfile: 'one' });
+  assert.equal(h.requests.length, 1, 'no connection skips HTTP entirely');
+  h.disconnect(false); h.setFeed(['new', 'previous']);
+  await h.Api.refreshStaleFavoriteShows({ home: true, expectedProfile: 'one' });
+  await h.Api.refreshStaleFavoriteShows({ home: true, expectedProfile: 'one' });
+  assert.equal(h.requests.length, 2);
+  assert.equal((await h.Api.listRecentEpisodes(1, 'one'))[0].episode.title, 'new');
+  assert.equal(h.downloaded.length, 0);
+  h.invalidations.length = 0;
+  await h.Db.saveChannel(scope, { ...await h.Db.getChannel(scope, show.id), refreshedAt: 1 });
+  h.setStatus(304);
+  await h.Api.refreshStaleFavoriteShows();
+  assert.equal(h.requests.length, 3);
+  assert.equal(h.invalidations.includes('podcastEpisodes'), false, '304 cannot refetch all opened pages');
+});
+
+test('automatic subscriptions take the oldest twelve, leave the rest due and never consider preview-only rows', async () => {
+  const h = databaseHarness();
+  for (let i = 15; i >= 0; i--) {
+    await h.Db.saveChannel('one', { id: String(i), title: 'show', feedUrl: 'https://test.invalid/' + i, refreshedAt: i });
+    if (i !== 0) await h.Db.addChannel('one', String(i));
+  }
+  const due = await h.Db.duePodcastFeeds('one', 14);
+  assert.deepEqual(Array.from(due, (row: any) => row.id), Array.from({ length: 12 }, (_, i) => String(i + 1)));
+  assert.equal((await h.Db.duePodcastFeeds('two', 14)).length, 0);
+  for (const row of due) await h.Db.saveChannel('one', { ...await h.Db.getChannel('one', row.id), refreshedAt: 1000 });
+  assert.deepEqual(Array.from(await h.Db.duePodcastFeeds('one', 14), (row: any) => row.id), ['13', '14']);
+});
+
+test('twelve malformed publishers do not monopolize the next pass or retry on Home pull; removed subscriptions stay skipped', async () => {
+  const h = apiHarness(), scope = hash('one');
+  h.setFeed(['old']);
+  const shows = [];
+  for (let i = 0; i < 14; i++) {
+    const channel = await h.Api.subscribe(`https://feed${i}.test/rss`);
+    shows.push(channel);
+    await h.Db.saveChannel(scope, { ...channel, refreshedAt: i + 1 });
+  }
+  h.setXml('<rss><channel><title>Broken XML</title><item><guid>new</guid></item>');
+  await h.Api.refreshStaleFavoriteShows();
+  assert.equal(h.requests.length, 26);
+  assert.equal((await h.Api.listRecentEpisodes()).length, 14, 'original rows survive broken replacements');
+  const remaining = await h.Db.duePodcastFeeds(scope, Date.now() - 120_000);
+  assert.deepEqual(Array.from(remaining, (row: any) => row.id), [shows[12].id, shows[13].id]);
+  h.setXml('<rss><channel><title>Healthy feed</title><item><guid>fresh</guid><title>fresh</title>'
+    + '<pubDate>Wed, 21 Jan 2026 12:00:00 GMT</pubDate><enclosure url="https://audio.test/fresh.mp3" type="audio/mpeg"/></item></channel></rss>');
+  let resume!: () => void;
+  h.waitBody(new Promise(resolve => { resume = resolve; }));
+  const again = h.Api.refreshStaleFavoriteShows({ home: true, expectedProfile: 'one' });
+  await turn();
+  const raw = h.databases.get('/sandbox/podcasts/' + scope + '/');
+  raw.prepare('DELETE FROM podcast_added WHERE channel_id=?').run(shows[13].id);
+  resume(); await again;
+  assert.equal(h.requests.length, 27, 'removed subscription is not touched while its catalog remains');
+  assert.equal(h.requests.at(-1)?.url, shows[12].feedUrl);
+  assert.equal((await h.Api.listRecentEpisodes(1))[0].episode.title, 'fresh');
+  assert.equal((await h.Db.getChannel(scope, shows[13].id)).refreshedAt, 14);
+  await h.Api.refreshStaleFavoriteShows({ home: true, expectedProfile: 'one' });
+  assert.equal(h.requests.length, 27);
 });

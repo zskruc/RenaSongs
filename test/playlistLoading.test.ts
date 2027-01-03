@@ -1,3 +1,5 @@
+import { libraryPages } from './helpers/libraryPages';
+import { defaultCustomizationBoundary } from './helpers/defaultCustomizationBoundary';
 import * as playlistMembership from '../src/lib/playlistMembership';
 import { createLocalRefreshScheduler } from '../src/lib/localRefreshScheduler';
 import * as localPaths from '../src/lib/localPaths';
@@ -22,14 +24,15 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 function load(path: string, dependencies: Record<string, unknown>) {
-  dependencies = { './localRefreshScheduler': { createLocalRefreshScheduler }, './localPaths': localPaths,
+  dependencies = { './localPlaylistDb': { nativePlaylists: false }, './localRefreshScheduler': { createLocalRefreshScheduler }, './localPaths': localPaths,
     './albumEdition': { albumEditionSearchText }, '@/lib/librarySort': { byFolderName }, ...dependencies };
   const output = ts.transpileModule(readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   const exported: Record<string, any> = {};
   runInNewContext(output, { exports: exported, setTimeout, clearTimeout, __DEV__: false,
-    require(name: string) { const customization = defaultCustomizationBoundary(name); if (customization) return customization;
+    require(name: string) { if (name === './libraryPages') return libraryPages(dependencies);
+      const customization = defaultCustomizationBoundary(name); if (customization) return customization;
       assert.ok(Object.hasOwn(dependencies, name), `Unexpected ${path} import ${name}`);
       return dependencies[name];
     } });
@@ -53,7 +56,9 @@ function serverHarness() {
   const files: Record<string, string> = {};
   const settings = { hideUnavailableOffline: false };
   let catalogReads = 0;
-  const mirror = { load: async () => {}, playlistDetail: () => readMirror(), playlists: async () => [],
+  const localQueries: string[][] = [];
+  const mirror = { load: async () => {}, playlistDetail: () => readMirror(), playlists: async () => saved ? [saved.playlist] : [],
+    playlistSongIds: async () => new Map(saved ? [[saved.playlist.id, saved.songs.map(s => s.id)]] : []),
     songs: async (ids: string[]) => {
       queried.push(ids);
       const known = new Map((saved?.songs ?? []).map((value) => [value.id, value]));
@@ -63,11 +68,14 @@ function serverHarness() {
     savePlaylistDetail: (...args: unknown[]) => { writes.push(args); } };
   const dependencies: Record<string, unknown> = {
     '@/lib/playlistMembership': playlistMembership,
-    '@/lib/downloadsDb': {},
+    '@/lib/downloadsDb': { songsByIds: async (_dir: string, ids: string[]) => {
+      localQueries.push(ids);
+      return new Map(ids.map(id => [id, song(id)]));
+    } },
     '@/lib/downloadedPlaylists': { completeDownloadedPlaylists },
     '@/lib/downloadedBrowse': { guardDownloadedRead: async (read: () => Promise<unknown>) => read() },
     '@/store/auth': { useAuthStore: { getState: () => state }, profileScopeId: () => scope },
-    '@/store/downloads': { useDownloads: { getState: () => ({ files }) }, getDownloadShelf: async () => ({}),
+    '@/store/downloads': { activeServerDir: () => 'file:///dl/', useDownloads: { getState: () => ({ files }) }, getDownloadShelf: async () => ({}),
       getDownloadsCatalog: async () => { catalogReads++; return { songs: [], albums: [], artists: [] }; } },
     '@/store/libraryMirror': { useLibraryMirror: { getState: () => mirror } },
     '@/store/offlineQueue': { useOfflineQueue: { getState: () => ({ data: queue, load: async () => {} }) } },
@@ -81,10 +89,11 @@ function serverHarness() {
     '@/store/playHistory', './netGate', '@/lib/localLyrics', './navidrome', './subsonic', '@/lib/mediaCacheDb',
     'expo-file-system/legacy', '@/lib/netBudget', '@/lib/lyricsLookupError', '@/lib/lyricLibraryDb', '@/lib/lyricOwner', '@/lib/lyricAudioUri']) dependencies[name] = {};
   const data = load('api/data.ts', dependencies);
-  return { client, state, request, queue, queried, writes, mirrorSongs, files, settings,
+  return { client, state, request, queue, queried, localQueries, writes, mirrorSongs, files, settings,
     catalogReads: () => catalogReads, setScope: (value: string) => { scope = value; },
     setMirror: (value: ReturnType<typeof detail> | undefined) => { saved = value; },
     setReader: (reader: typeof readMirror) => { readMirror = reader; },
+    getPlaylists: () => data.getPlaylists() as Promise<ReturnType<typeof detail>['playlist'][]>,
     getPlaylist: () => data.getPlaylist('all') as Promise<ReturnType<typeof detail>>,
     fetch: () => {
       const work = client.fetchQuery({ queryKey: ['playlist', 'all'], queryFn: () => data.getPlaylist('all') });
@@ -200,6 +209,13 @@ test('hide-unavailable still applies after reusing the complete offline mirror',
   const result = await h.getPlaylist();
   assert.deepEqual(result.songs.map((value) => value.id), ['b', 'b']);
   assert.equal(result.playlist.songCount, 2);
+  assert.equal((await h.getPlaylists())[0].songCount, 2, 'offline card counts both available occurrences');
+  h.queue.playlists = { all: { name: 'Pending', songIds: ['b', 'a', 'b', 'b'] } };
+  assert.equal((await h.getPlaylists())[0].songCount, 3);
+  assert.equal((await h.getPlaylist()).songs.length, 3);
+  h.settings.hideUnavailableOffline = false;
+  assert.equal((await h.getPlaylists())[0].songCount, 4);
+  assert.equal((await h.getPlaylist()).songs.length, 4);
 });
 
 test('the actual local playlist query asks only for this list, retaining duplicates and skipping removed source songs', async () => {
@@ -232,4 +248,13 @@ test('the actual local playlist query asks only for this list, retaining duplica
   assert.equal(scans, 1, 'an empty list need not open or scan the catalog');
   assert.equal(requested.length, 1);
 });
-import { defaultCustomizationBoundary } from './helpers/defaultCustomizationBoundary';
+
+test('offline playlist misses query only missing downloaded IDs, preserving duplicate positions', async (t) => {
+  const h = serverHarness(); t.after(() => h.client.clear()); h.state.offline = true;
+  h.queue.playlists = { all: { name: 'Offline', songIds: ['z', 'a', 'z', 'b'] } };
+  h.files.z = 'file:///dl/z.mp3';
+  const result = await h.getPlaylist();
+  assert.deepEqual(Array.from(result.songs, row => row.id), ['z', 'a', 'z', 'b']);
+  assert.deepEqual(h.localQueries.map(ids => Array.from(ids)), [['z']]);
+  assert.equal(h.catalogReads(), 0);
+});

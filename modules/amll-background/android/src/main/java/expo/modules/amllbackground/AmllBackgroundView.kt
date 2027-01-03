@@ -37,8 +37,8 @@ class AmllBackgroundView(context: Context, appContext: AppContext) : ExpoView(co
   private val destination = RectF()
   private var buffer: Bitmap? = null
   private var bufferCanvas: Canvas? = null
-  private var bufferViewWidth = 0
-  private var bufferViewHeight = 0
+  private var fieldWidth = 0
+  private var fieldHeight = 0
 
   private val frameCallback = Choreographer.FrameCallback { timestamp ->
     framePosted = false
@@ -153,42 +153,55 @@ class AmllBackgroundView(context: Context, appContext: AppContext) : ExpoView(co
   override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
     super.onSizeChanged(w, h, oldw, oldh)
     destination.set(0f, 0f, w.toFloat(), h.toFloat())
+    val (fw, fh) = ArtworkFieldMath.bufferSize(w, h)
+    if (fieldWidth != fw || fieldHeight != fh) {
+      fieldWidth = fw
+      fieldHeight = fh
+      buffer = null
+      bufferCanvas = null
+      vignettePaint.shader = RadialGradient(fw * 0.5f, fh * 0.43f, maxOf(fw, fh) * 0.70f,
+        intArrayOf(Color.TRANSPARENT, 0x66000000), floatArrayOf(0.12f, 1f), Shader.TileMode.CLAMP)
+    }
     renderField()
     scheduleFrames()
   }
 
-  private fun ensureBuffer(): Boolean {
-    if (width <= 0 || height <= 0) return false
-    if (buffer != null && bufferViewWidth == width && bufferViewHeight == height) return true
-    bufferViewWidth = width
-    bufferViewHeight = height
-    val (w, h) = ArtworkFieldMath.bufferSize(width, height)
-    if (buffer?.width == w && buffer?.height == h) return true
-    // Only size changes allocate, not animation frames. Old buffers may still be in a display list.
-    buffer = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-    bufferCanvas = Canvas(buffer!!)
-    vignettePaint.shader = RadialGradient(w * 0.5f, h * 0.43f, maxOf(w, h) * 0.70f,
-      intArrayOf(Color.TRANSPARENT, 0x66000000), floatArrayOf(0.12f, 1f), Shader.TileMode.CLAMP)
-    return true
+  private fun renderField() {
+    if (texture != null && fieldWidth > 0 && fieldHeight > 0) {
+      ArtworkFieldMath.fillVertices(vertices, fieldWidth, fieldHeight, clock.seconds)
+    }
   }
 
-  private fun renderField() {
-    if (!ensureBuffer()) return
-    val target = buffer!!
-    val canvas = bufferCanvas!!
-    canvas.drawColor(ArtworkFieldMath.NEUTRAL)
-    val artwork = texture ?: return
-    ArtworkFieldMath.fillVertices(vertices, target.width, target.height, clock.seconds)
+  private fun drawField(canvas: Canvas, artwork: Bitmap) {
     canvas.drawBitmapMesh(artwork, ArtworkFieldMath.MESH_SIZE, ArtworkFieldMath.MESH_SIZE,
       vertices, 0, null, 0, texturePaint)
-    canvas.drawRect(0f, 0f, target.width.toFloat(), target.height.toFloat(), vignettePaint)
+    canvas.drawRect(0f, 0f, fieldWidth.toFloat(), fieldHeight.toFloat(), vignettePaint)
   }
 
   override fun onDraw(canvas: Canvas) {
     super.onDraw(canvas)
-    val field = buffer
-    if (field == null) canvas.drawColor(ArtworkFieldMath.NEUTRAL)
-    else canvas.drawBitmap(field, null, destination, outputPaint)
+    val artwork = texture
+    if (artwork == null || fieldWidth <= 0 || fieldHeight <= 0) {
+      canvas.drawColor(ArtworkFieldMath.NEUTRAL)
+      return
+    }
+    // Record the same opaque, overscanned mesh and vignette directly into the
+    // display list. Only the vertices move; never raster/upload a bitmap per tick.
+    if (canvas.isHardwareAccelerated) {
+      val saved = canvas.save()
+      canvas.clipRect(destination)
+      canvas.scale(width.toFloat() / fieldWidth, height.toFloat() / fieldHeight)
+      drawField(canvas, artwork)
+      canvas.restoreToCount(saved)
+      return
+    }
+    // Software snapshots still need the old bounded raster, not a full-screen one.
+    if (buffer == null) {
+      buffer = Bitmap.createBitmap(fieldWidth, fieldHeight, Bitmap.Config.ARGB_8888)
+      bufferCanvas = Canvas(buffer!!)
+    }
+    drawField(bufferCanvas!!, artwork)
+    canvas.drawBitmap(buffer!!, null, destination, outputPaint)
   }
 }
 

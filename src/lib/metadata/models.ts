@@ -22,15 +22,52 @@ export interface ScrapeRequest { title: string; artist?: string; album?: string;
 export interface ScrapeOperation { scope: CustomizationScope; current: () => boolean; signal?: AbortSignal; }
 export interface MetadataTarget { scope: CustomizationScope; kind: MetadataKind; id?: string; title?: string; songs: Song[]; current?: () => boolean; }
 export interface MetadataInsight { text: string; url: string; source: 'Wikipedia'; language: string; fetchedAt: number; }
-export interface MetadataArtwork { uri: string; bytes: number; mime: string; updatedAt: number; }
-export interface MetadataSettings { version: 1; onlyMissing: boolean; enabled: string[]; order: string[]; }
+export interface MetadataArtwork { uri: string; bytes: number; mime: string; updatedAt: number; embedded?: true; }
+export const FIELD_MODES = ['inherit', 'skip', 'fillMissing', 'overwrite'] as const;
+export type FieldMode = typeof FIELD_MODES[number];
+export type RuleField = Exclude<ScrapeField, 'mediaKind'>;
+export const RULE_FIELDS = SCRAPE_FIELDS.filter((field): field is RuleField => field !== 'mediaKind');
+export type FieldPreference = { mode: FieldMode; preferredSource?: string };
+export type FieldRules = Partial<Record<RuleField, FieldPreference>>;
+export interface MetadataSettings { version: 1; onlyMissing: boolean; enabled: string[]; order: string[]; rules?: FieldRules; }
+
+export function validFieldRules(input: unknown): input is FieldRules {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return false;
+  return Object.entries(input).every(([name, rule]) =>
+    RULE_FIELDS.includes(name as RuleField) && rule && typeof rule === 'object' &&
+    Object.keys(rule).every(key => key === 'mode' || key === 'preferredSource') &&
+    FIELD_MODES.includes(rule.mode) && (rule.preferredSource === undefined ||
+      typeof rule.preferredSource === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(rule.preferredSource)));
+}
+
+/** 'Missing' is an absolute limit even for a field explicitly set to replace. */
+export function fieldPlan(fields: readonly ScrapeField[], rules: FieldRules | undefined, replace: boolean, fillOnly = false) {
+  const selected: ScrapeField[] = [], overwrite: ScrapeField[] = [];
+  for (const field of fields) {
+    const mode = field === 'mediaKind' ? 'inherit' : rules?.[field]?.mode ?? 'inherit';
+    if (mode === 'skip') continue;
+    selected.push(field);
+    if (!fillOnly && (mode === 'overwrite' || mode === 'inherit' && replace)) overwrite.push(field);
+  }
+  return { selected, overwrite };
+}
+
+/** Recheck non-replaceable fields after the network request, before committing. */
+export async function neededFields(fields: readonly ScrapeField[], overwrite: readonly ScrapeField[],
+  missing: (preserve: ScrapeField[]) => Promise<ScrapeField[]>) {
+  const preserve = fields.filter(field => !overwrite.includes(field));
+  const absent = preserve.length ? await missing(preserve) : [];
+  return fields.filter(field => overwrite.includes(field) || absent.includes(field));
+}
+
 export const BUILTIN_PROVIDERS = ['itunes', 'musicbrainz', 'lrclib', 'amll'] as const;
 export const DEFAULT_METADATA_SETTINGS: MetadataSettings = { version: 1, onlyMissing: true, enabled: ['itunes', 'musicbrainz', 'lrclib', 'amll'], order: [...BUILTIN_PROVIDERS] };
 export function validMetadataSettings(raw: unknown): raw is MetadataSettings {
   const value = raw as MetadataSettings;
   const ids = (items: unknown) => Array.isArray(items) && items.length <= 100 && new Set(items).size === items.length
     && items.every((item) => typeof item === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(item));
-  return !!value && value.version === 1 && typeof value.onlyMissing === 'boolean' && ids(value.enabled) && ids(value.order);
+  return !!value && value.version === 1 && typeof value.onlyMissing === 'boolean' && ids(value.enabled) && ids(value.order)
+    && (value.rules === undefined || validFieldRules(value.rules));
 }
 export function validMetadataInsight(raw: unknown): raw is MetadataInsight {
   const value = raw as MetadataInsight;

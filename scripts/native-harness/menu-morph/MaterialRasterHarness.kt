@@ -1,5 +1,6 @@
 package expo.modules.liquidglass.menumotion
 
+import expo.modules.liquidglass.MenuLayerCapacity
 import expo.modules.liquidglass.MenuMaterialRaster
 import expo.modules.liquidglass.MenuMaterialRasterEpoch
 import kotlin.math.abs
@@ -14,6 +15,47 @@ fun main() {
   val sizes = listOf(1 to 1, 8 to 3120, 1440 to 8, 512 to 512, 1170 to 2400,
     1440 to 2790, 1440 to 3120, 2048 to 4096, 8192 to 8192, Int.MAX_VALUE to 1,
     1 to Int.MAX_VALUE, Int.MAX_VALUE to Int.MAX_VALUE)
+  // QHD player. The live clip used to cross both thresholds near 190 ms.
+  for (portrait in listOf(true, false)) {
+    val w = if (portrait) 1440 else 2820
+    val h = if (portrait) 2820 else 1440
+    val guarded = if (portrait) MenuLayerCapacity(1312, 2624) else MenuLayerCapacity(2624, 1312)
+    val original = MenuMaterialRaster().apply { reserve(w, h); setAnimating(true) }
+    val player = MenuMaterialRaster().apply { reserve(w, h, filteredCard = guarded); setAnimating(true) }
+    verify(player.scale in original.scale * .9f..original.scale && player.scale < original.scale,
+      "Filtered card must fit the nearby class without a large loss of detail")
+    verify(player.pixels(1312) <= 512 && player.pixels(2624) <= 1024,
+      "Spring envelope crossed a second allocation class")
+    verify(!player.setAnimating(false, retainFilteredLayer = true) && !player.setAnimating(true),
+      "Reversing a filtered card changed the retained backing")
+    verify(!player.reserve(w, h, filteredCard = guarded), "The same envelope must not reallocate")
+    val diagnostic = MenuMaterialRaster(forceFullResolution = true)
+    diagnostic.reserve(w, h, filteredCard = guarded)
+    verify(diagnostic.animationScale == 1f, "Changed explicit full-resolution path")
+    for (other in listOf(MenuLayerCapacity(1000, 2000), MenuLayerCapacity(2400, 2400))) {
+      val untouched = MenuMaterialRaster().apply { reserve(w, h, filteredCard = other) }
+      verify(untouched.animationScale == original.scale, "Rescaled unrelated small or wide card")
+    }
+  }
+  // Same viewport as a large toolbar menu. Holding or reversing a menu
+  // must not change its backing dimensions between spring samples.
+  for (full in listOf(false, true)) {
+    val menu = MenuMaterialRaster(forceFullResolution = full)
+    menu.reserve(1280, 3180)
+    menu.setAnimating(true)
+    val motionSize = menu.width to menu.height
+    verify(full == (menu.scale == 1f), "Diagnostic raster not respected")
+    repeat(8) { i ->
+      verify(!menu.setAnimating(i % 2 == 1, retainFilteredLayer = true), "Filtered menu changed raster at rest")
+      verify(motionSize == (menu.width to menu.height), "Filtered backing reallocated")
+    }
+    menu.setAnimating(false, retainFilteredLayer = false)
+    verify(menu.scale == 1f, "Clear glass needs native resolution at rest")
+    menu.clear()
+    menu.reserve(450, 470)
+    menu.setAnimating(false, retainFilteredLayer = true)
+    verify(menu.width == 450 && menu.height == 470, "Small menu must be native after reuse")
+  }
   var checkerSamples = 0
   var negativeRoundingDetected = false
   var negativeFitDetected = false

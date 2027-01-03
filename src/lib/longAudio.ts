@@ -99,6 +99,14 @@ export class LongAudioRepository {
     this.publish({ ...state, entries: bounded });
     return saved;
   }
+  replace(profile: string, entries: LongAudioEntries): Promise<boolean> {
+    const state = this.snapshot;
+    if (profile !== this.access.currentProfile() || state.profile !== profile || !state.hydrated
+      || Object.keys(entries).length > LONG_AUDIO_TRACK_LIMIT) return Promise.resolve(false);
+    const saved = this.save(profile, entries);
+    this.publish({ ...state, entries });
+    return saved;
+  }
   private save(profile: string, entries: LongAudioEntries): Promise<boolean> {
     const payload = JSON.stringify(entries), deleted = this.deleted.get(profile) ?? 0;
     const task = (this.writes.get(profile) ?? Promise.resolve()).catch(() => {}).then(async () => {

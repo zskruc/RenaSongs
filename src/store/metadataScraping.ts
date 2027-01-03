@@ -11,9 +11,10 @@ import { sourceSong } from '@/lib/sourceSongMetadata';
 import { createMetadataJob, runMetadataJob, validMetadataJob, type MetadataJob } from '@/lib/metadata/jobs';
 import { applyMetadataCandidate } from '@/lib/metadata/apply';
 import { resolveMetadataCandidateForFields, searchMetadata } from '@/lib/metadata/providers';
+import { metadataMissingFields } from '@/lib/metadata/catalog';
 import { fetchMetadataArtwork } from '@/lib/metadata/artwork';
 import { listMetadataRecords, metadataOperation, readMetadataRecord, saveMetadataRecord } from '@/lib/metadata/repository';
-import { DEFAULT_METADATA_SETTINGS, metadataCheck, validMetadataSettings, validMetadataInsight, type MetadataArtwork, type MetadataInsight, type MetadataSettings, type MetadataTarget, type ScrapeCandidate, type ScrapeField } from '@/lib/metadata/models';
+import { DEFAULT_METADATA_SETTINGS, fieldPlan, neededFields, metadataCheck, validMetadataSettings, validMetadataInsight, type MetadataArtwork, type MetadataInsight, type MetadataSettings, type MetadataTarget, type ScrapeCandidate, type ScrapeField } from '@/lib/metadata/models';
 import { validateScraperProfile, type ScraperProfile } from '@/lib/metadata/config';
 import { clearMetadataArtworkRegistry, publishMetadataArtworkRegistry } from '@/lib/metadata/artworkRegistry';
 
@@ -25,7 +26,7 @@ export function installMetadataOwnerFence() {
   if (subscribed) return; subscribed = true;
   useAuthStore.subscribe((next, before) => {
     if (next.auth !== before.auth || next.offline !== before.offline || next.offlineSource !== before.offlineSource || next.autoOffline !== before.autoOffline) {
-      loadToken++; running?.controller.abort(); clearMetadataArtworkRegistry(); useMetadataScraping.setState({ target: null, ready: false, scope: '', artwork: {}, insights: {}, jobs: [], profiles: [] });
+      loadToken++; running?.controller.abort(); clearMetadataArtworkRegistry(); useMetadataScraping.setState({ target: null, ready: false, scope: '', settings: { ...DEFAULT_METADATA_SETTINGS }, artwork: {}, insights: {}, jobs: [], profiles: [] });
     }
   });
 }
@@ -67,7 +68,13 @@ export const useMetadataScraping = create<MetadataScrapingState>((set, get) => (
   },
   async saveSettings(settings) { const operation = metadataOperation(); await saveMetadataRecord('settings', 'main', settings, operation); metadataCheck(operation); set({ settings }); },
   async start(songs, title, fields, overwrite, candidates) {
-    const operation = metadataOperation(); const job = createMetadataJob(songs.map(sourceSong), title, fields, overwrite, candidates);
+    const operation = metadataOperation();
+    await get().hydrate(); metadataCheck(operation);
+    if (!get().ready || get().error) throw new Error('Metadata settings unavailable');
+    // An explicitly matched album or manual edit is a user decision, not an automated search.
+    const settings = candidates ? undefined : get().settings;
+    const job = createMetadataJob(songs.map(sourceSong), title, fieldPlan(fields, settings?.rules, overwrite).selected, overwrite, candidates);
+    if (settings) job.settings = settings;
     await saveMetadataRecord('job', job.id, job, operation); metadataCheck(operation);
     set((state) => ({ jobs: [job, ...state.jobs].slice(0, 5) })); void get().resume(job.id).catch(() => {}); return job.id;
   },
@@ -92,28 +99,36 @@ export const useMetadataScraping = create<MetadataScrapingState>((set, get) => (
         lease = await acquireBackgroundWork('metadata', { completed: job.items.filter((item) => item.status !== 'pending').length, total: job.items.length },
           (reason) => { interruptionStatus = reason === 'cancel' ? 'cancelled' : 'paused'; controller.abort(); }, operation.current, controller.signal);
         metadataCheck(operation);
+        const settings = job.settings ?? { ...get().settings, rules: undefined };
+        const plan = fieldPlan(job.fields, settings.rules, job.overwrite);
         await runMetadataJob(job, operation, {
           save: (next) => saveMetadataRecord('job', id, next, operation), publish: (next) => { publish(next); lease?.update({
             completed: next.items.filter((item) => item.status !== 'pending').length, total: next.items.length, failed: next.items.filter((item) => item.status === 'failed').length }); },
           find: async (song) => {
-            const result = await searchMetadata(song, get().settings, get().profiles, operation, job.fields.includes('lyrics') ? 'all' : 'metadata');
-            const candidate = await resolveMetadataCandidateForFields(result.candidates, job.fields, get().profiles, operation);
+            const result = await searchMetadata(song, settings, get().profiles, operation, job.fields.includes('lyrics') ? job.fields.length === 1 ? 'lyrics' : 'all' : 'metadata');
+            const candidate = await resolveMetadataCandidateForFields(result.candidates, job.fields, get().profiles, operation, settings, song);
             if (!candidate && result.issues.length && !result.candidates.length) throw new Error('Metadata providers are unavailable');
             return candidate;
           },
           prepare: async (song, candidate) => {
             if (!job.fields.includes('lyrics') || candidate.lyrics || candidate.lyricsChecked) return candidate;
             const lookup = { ...song, title: candidate.fields.title ?? song.title, artist: candidate.fields.artist ?? song.artist, album: candidate.fields.album ?? song.album };
-            const result = await searchMetadata(lookup, get().settings, get().profiles, operation, 'lyrics');
-            const lyric = await resolveMetadataCandidateForFields(result.candidates, ['lyrics'], get().profiles, operation);
+            const result = await searchMetadata(lookup, settings, get().profiles, operation, 'lyrics');
+            const lyric = await resolveMetadataCandidateForFields(result.candidates, ['lyrics'], get().profiles, operation, settings, lookup);
             return { ...candidate, lyricsChecked: true, ...(lyric?.lyrics ? { lyrics: lyric.lyrics, lyricsSource: { provider: lyric.provider, externalId: lyric.externalId } } : {}) };
           },
           apply: async (item, candidate) => {
             const resolved = await getSong(item.song.id); metadataCheck(operation);
             if (!resolved || lyricRecordingKey(sourceSong(resolved)) !== lyricRecordingKey(item.song)) throw new Error('Metadata recording changed');
-            await applyMetadataCandidate(sourceSong(resolved), candidate, job.fields, job.overwrite, operation, item.intentId, false);
+            const fields = await neededFields(plan.selected, plan.overwrite, keep => metadataMissingFields(resolved, keep, operation));
+            metadataCheck(operation);
+            if (!fields.length) return 'skipped';
+            await applyMetadataCandidate(sourceSong(resolved), candidate, fields, plan.overwrite, operation, item.intentId, false);
             committed++; if (committed >= 40 || Date.now() - lastPublication >= 5000) flush();
-            if (job.fields.includes('cover') && candidate.coverUrl) await fetchMetadataArtwork(candidate.coverUrl, 'song', item.song.id, operation);
+            if (fields.includes('cover') && candidate.coverUrl) await fetchMetadataArtwork(candidate.coverUrl, 'song', item.song.id, operation,
+              plan.overwrite.includes('cover') ? undefined : async () => {
+                if (!(await metadataMissingFields(resolved, ['cover'], operation)).length) throw new Error('Local metadata changed. Review again.');
+              });
           },
         });
       } catch {

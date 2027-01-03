@@ -207,3 +207,33 @@ test('cover cleanup leaves in-use show artwork and unrelated profile files; expl
     assert.equal((await h.Db.getChannel(h.scope, 'active')).artFile, active);
   } finally { h.close(); }
 });
+
+test('budget reclaims only old expendable previews and never a downloaded, protected, active or recent show', async () => {
+  const h = harness();
+  try {
+    h.setNow(8 * DAY);
+    const saved = await h.seed('manual', false, false, 'saved');
+    for (const id of ['oldest', 'recent', 'favorite', 'played', 'added', 'playing', 'small']) {
+      const ch = h.channel(id), ep = h.episode('one', id);
+      await h.Db.saveChannel(h.scope, ch);
+      await h.Db.replaceEpisodes(h.scope, id, [{ ...ep, description: id === 'oldest' ? 'a'.repeat(1_100_000) : '' }]);
+      await h.Db.touchChannel(h.scope, id, id === 'recent' ? 10 * DAY : id === 'small' ? 9 * DAY + 1 : 9 * DAY);
+      if (id === 'favorite') await h.Db.toggleFavorite(h.scope, ep.id, 'episode', id);
+      if (id === 'played') await h.Db.saveEpisodeProgress(h.scope, { id: ep.id, channelId: id, positionSec: 4, durationSec: 30 });
+      if (id === 'added') await h.Db.addChannel(h.scope, id);
+      if (id === 'playing') h.playing([{ ...ep, podcastChannelId: id }]);
+    }
+    await h.Db.touchChannel(h.scope, 'saved', 9 * DAY);
+    h.setNow(10 * DAY);
+    await h.Service.trimPodcastCatalogBudget({ catalogLimitMb: 0 });
+    await h.Service.trimPodcastCatalogBudget({ catalogLimitMb: 128 });
+    assert.ok(await h.Db.getChannel(h.scope, 'oldest'));
+    await h.Service.runPodcastMaintenance({ catalogLimitMb: 1 });
+    assert.equal(await h.Db.getChannel(h.scope, 'oldest'), undefined);
+    for (const id of ['recent', 'favorite', 'played', 'added', 'playing', 'small', 'saved']) {
+      assert.ok(await h.Db.getChannel(h.scope, id), id);
+      assert.equal((await h.Db.listAllEpisodes(h.scope, id)).length, 1);
+    }
+    assert.equal(h.disk.has(saved.file), true);
+  } finally { h.close(); }
+});

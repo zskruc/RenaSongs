@@ -20,6 +20,7 @@ import androidx.annotation.RequiresApi
 import expo.modules.liquidglass.menumotion.GlassMorphFrame
 import expo.modules.liquidglass.menumotion.MenuSourceOwnership
 import expo.modules.liquidglass.menumotion.menuSourcePixels
+import expo.modules.liquidglass.menumotion.hasMenuSourceInk
 import expo.modules.liquidglass.menumotion.MenuSourceCapture
 import expo.modules.liquidglass.menumotion.handoffMenuSourceAfterRegistration
 import java.io.File
@@ -38,6 +39,8 @@ internal object MenuTriggerSnapshots {
   private var active = WeakReference<MenuTriggerSnapshot>(null)
   private val capturedOwners = ArrayList<WeakReference<MenuTriggerSnapshot>>()
   private var captureDepth = 0
+  // No references to a View or Activity. Read on MAIN, after the software draw.
+  private val inkScratch = IntArray(8192)
   private var lastCapture: Map<String, Any> = emptyMap()
   private var captureSerial = 0L
   private val diagnosticRun = "menu-source-${Process.myPid()}-${SystemClock.uptimeMillis()}"
@@ -110,16 +113,25 @@ internal object MenuTriggerSnapshots {
       // its original JS/native background is not tinted/drawn a second time.
       if (groupedSource) (view as MenuTriggerGroupView).drawMenuForeground(software)
       else view.draw(software)
-      val pixels = IntArray(view.width * view.height)
-      mutable.getPixels(pixels, 0, view.width, 0, 0, view.width, view.height)
-      val stats = menuSourcePixels(view.width, view.height, pixels)
-      metadata["sourceBitmapAlphaPixels"] = stats.nonTransparent
-      metadata["sourceBitmapOpaquePixels"] = stats.opaque
-      metadata["sourceBitmapBrightPixels"] = stats.bright
-      metadata["sourceBitmapMaxAlpha"] = stats.maxAlpha
-      metadata["sourceBitmapAlphaSum"] = stats.alphaSum
-      metadata["sourceBitmapSha256"] = stats.sha256
-      if (!stats.hasContent) { metadata["sourceCaptureResult"] = "empty-rejected"; return null }
+      if (Log.isLoggable("ResonusGlassSource", Log.DEBUG) || Log.isLoggable("ResonusGlass", Log.DEBUG)) {
+        val pixels = IntArray(view.width * view.height)
+        mutable.getPixels(pixels, 0, view.width, 0, 0, view.width, view.height)
+        val stats = menuSourcePixels(view.width, view.height, pixels)
+        metadata["sourceBitmapAlphaPixels"] = stats.nonTransparent
+        metadata["sourceBitmapOpaquePixels"] = stats.opaque
+        metadata["sourceBitmapBrightPixels"] = stats.bright
+        metadata["sourceBitmapMaxAlpha"] = stats.maxAlpha
+        metadata["sourceBitmapAlphaSum"] = stats.alphaSum
+        metadata["sourceBitmapSha256"] = stats.sha256
+        if (!stats.hasContent) { metadata["sourceCaptureResult"] = "empty-rejected"; return null }
+      } else {
+        val image = mutable
+        val scratch = if (view.width <= inkScratch.size) inkScratch else IntArray(view.width)
+        val ink = hasMenuSourceInk(view.width, view.height, scratch) { y, rows, pixels ->
+          image.getPixels(pixels, 0, image.width, 0, y, image.width, rows)
+        }
+        if (!ink) { metadata["sourceCaptureResult"] = "empty-rejected"; return null }
+      }
       immutable = mutable.copy(Bitmap.Config.ARGB_8888, false) ?: run {
         metadata["sourceCaptureResult"] = "copy-rejected"; return null
       }
@@ -385,7 +397,7 @@ internal class MenuTriggerSnapshot internal constructor(view: View,
       root.overlay.remove(sourceOwner); overlayRoot.clear(); return false
     }
     sourceOwner.visibility = if (groupedRendering) View.INVISIBLE else View.VISIBLE
-    applyOwnerFrame()
+    if (!groupedRendering || diagnosticsEnabled) applyOwnerFrame()
     view.transitionAlpha = 0f
     sourceHiddenAtUptime = SystemClock.uptimeMillis()
     view.addOnAttachStateChangeListener(sourceAttachListener)
@@ -408,8 +420,11 @@ internal class MenuTriggerSnapshot internal constructor(view: View,
 
   fun updateOverlay(frame: GlassMorphFrame) {
     if (ownership.released) return
-    overlayFrame.copyFrom(frame)
     hasFrame = true
+    // A group already has a visible MenuGroupForeground. The hidden fallback
+    // View remains attached for the source lease, but needs no second blur.
+    if (groupedRendering && !diagnosticsEnabled) return
+    overlayFrame.copyFrom(frame)
     applyOwnerFrame()
     // Only RenderNode properties change during motion. The bitmap drawing body
     // remains valid; invalidating it here would re-record identical pixels each

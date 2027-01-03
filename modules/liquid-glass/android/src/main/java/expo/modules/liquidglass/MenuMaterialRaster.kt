@@ -6,7 +6,8 @@ import expo.modules.liquidglass.menumotion.GlassPortalBlur
 /**
  * A presentation reserves one raster density for the entire moving material,
  * including its native alpha group. Coordinates outside this helper stay in
- * physical pixels. At rest the original full-resolution recipe is restored.
+ * physical pixels. A filtered menu may retain its backing between the final
+ * opening sample and the first closing sample. Rows never use this raster.
  */
 internal class MenuMaterialRaster(
   private val maxPixels: Int = 720_000,
@@ -19,7 +20,8 @@ internal class MenuMaterialRaster(
   private var viewportWidth = 1
   private var viewportHeight = 1
 
-  fun reserve(width: Int, height: Int, smallerMotionBudget: Boolean = false): Boolean {
+  fun reserve(width: Int, height: Int, smallerMotionBudget: Boolean = false,
+    filteredCard: MenuLayerCapacity? = null): Boolean {
     val w = width.coerceAtLeast(1)
     val h = height.coerceAtLeast(1)
     val previous = animationScale
@@ -40,12 +42,27 @@ internal class MenuMaterialRaster(
         if (area(middle) <= budget) low = middle else high = middle
       }
       animationScale = Math.nextDown(low.toFloat()).coerceAtLeast(java.lang.Float.MIN_NORMAL)
+      // The player's growing contour can cross a GPU size class midway
+      // through opening although the capture window has never changed.
+      // Use the spring's guarded maximum, not the current frame. Only take
+      // a nearby smaller class for an already filtered, downsampled card.
+      // The viewport itself still includes the entire source-to-card path.
+      if (filteredCard != null && !smallerMotionBudget) {
+        val shortest = minOf(filteredCard.width, filteredCard.height)
+        val longest = maxOf(filteredCard.width, filteredCard.height)
+        if (shortest > 0 && longest > 0) {
+          val limit = minOf(512f / shortest, 1024f / longest)
+          if (limit < animationScale && limit >= animationScale * .90f) {
+            animationScale = Math.nextDown(limit)
+          }
+        }
+      }
     }
     return previous != animationScale
   }
 
-  fun setAnimating(animated: Boolean): Boolean {
-    val next = if (forceFullResolution || !animated) 1f else animationScale
+  fun setAnimating(animated: Boolean, retainFilteredLayer: Boolean = false): Boolean {
+    val next = if (forceFullResolution || (!animated && !retainFilteredLayer)) 1f else animationScale
     if (scale == next) return false
     scale = next
     return true

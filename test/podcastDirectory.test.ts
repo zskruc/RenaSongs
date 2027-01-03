@@ -86,7 +86,7 @@ function apiHarness() {
       requests.push({ url, options });
       const next = queue.shift(); assert.ok(next, `Unexpected request ${url}`); return next(url, options);
     } },
-    './netGate': { isManualOffline: () => state.offline, assertCanRequest: (allowed: boolean) => { if (!allowed) throw new OfflineError(); }, OfflineError },
+    '@/store/networkType': { noNetwork: async () => false }, './netGate': { isManualOffline: () => state.offline, assertCanRequest: (allowed: boolean) => { if (!allowed) throw new OfflineError(); }, OfflineError },
     '@/store/auth': { profileScopeId: () => state.auth.username, useAuthStore: auth },
     '@/store/podcastDownloads': {}, '@/store/player': {}, '@/lib/podcastProgress': {}, '@/lib/episodeResume': {},
     '@/lib/localLibrary': { hashKey: (value: string) => value }, '@/lib/query': {}, '@/lib/podcastDb': {}, '@/lib/podcastFeed': {},

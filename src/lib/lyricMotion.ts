@@ -19,6 +19,7 @@ export const WORD_SWEEP_EDGE_FRACTION = 0.12;
 
 /** Peak scale of the syllable bounce: 1 -> 1.05 -> 1. */
 export const WORD_BOUNCE_SCALE = 0.05;
+export const GENTLE_WORD_BOUNCE_SCALE = 0.02;
 
 /**
  * Primuse's depth model, calibrated for Android's stronger Gaussian filter.
@@ -68,6 +69,11 @@ export function lyricWordDurationMs(words: LyricWord[], index: number): number {
   if (word.end !== undefined) return duration;
   const inferredLimit = inferredDurationLimit(word.value);
   return nextStart === undefined ? inferredLimit : Math.min(duration, inferredLimit);
+}
+
+/** Some lyric sources overlap words, so an earlier syllable may finish last. */
+export function lyricSweepEndMs(words: LyricWord[], durations: number[]): number {
+  return words.reduce((end, word, index) => Math.max(end, word.start + durations[index]), 0);
 }
 
 /** Primuse's ease-out sweep, useful for deterministic tests and previews. */

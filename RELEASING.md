@@ -4,11 +4,20 @@
 
 目前正式 APK 在维护者本机使用既有签名构建，再上传到 GitHub Release。保留的上游 `Release APK` 和 iOS IPA 工作流只在原项目仓库运行，不负责发布 Glass。`Glass ARM64 test APK` 工作流每次生成临时测试签名，**不能替代当前手机安装使用的签名，也不能作为覆盖更新的正式安装包**。
 
-## 当前测试版
+## 测试与更新通道
 
-当前测试预发布为 [`v0.8.11.1-preview.7`](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.11.1-preview.7)，Android `versionCode 217`，使用现有 Glass 包名及签名。三星实测范围见 [更新日志](./CHANGELOG.md#08111-preview7---2026-12-22)，通过 GitHub Release 手动下载。下文以 `v0.8.4` 演示正式版发布流程。
+在「设置 → 关于 → 版本与更新 → 更新通道」选择稳定版或稳定版和测试版。默认只检查正式版，预发布需主动选入。两条通道单独计时，使用原有自动检查开关。测试通道在最近 30 个发行记录中选最高兼容版本，接受正式版及 preview、beta、rc 数字版本，排除草稿和独立 Jam 实验包。不会自动下载安装。
 
-预发布使用相应真实版本 tag、`--prerelease` 与版本匹配的 APK；不得把未做三星验收的本地动效实验放进该 tag 或附件。
+正式包和预发布均上传单个带版本的 arm64-v8a APK 和校验文件。下载使用 GitHub 返回的 SHA-256，APK 的签名证书、包名、版本名、递增版本号、架构和文件长度须通过本地原生验证，最后由 Android 确认安装。标签触发的 CI 包为临时签名，只做构建检查。
+
+每次发布执行 `npm run release:check`，包括类型、翻译、静态分析、完整测试、媒体解码、玻璃菜单、动画和局域网传输。本机完成签名后使用下列命令核对安装包并保存只读收据。APK 同目录要有同名的 `.sha256` 文件，收据如有未提交修改应先审阅并核对源码。发布标签需指向经验证的源码，发布附件与实测包逐字节一致。
+
+```bash
+npm run --silent release:verify -- "$APK" --previous "$PREVIOUS_APK" \
+  --bundle android/app/build/generated/assets/react/release/index.android.bundle > "$APK.verification.json"
+```
+
+预发布使用真实版本 tag 和 `--prerelease`。下文以历史版本 v0.8.4 演示正式发布流程。三星实机验收要独立检查断网续播、账号切换、长歌单、备份恢复、深浅模式与动画帧时间。
 
 ## 版本与更新内容
 

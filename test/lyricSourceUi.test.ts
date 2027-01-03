@@ -48,7 +48,7 @@ function harness(palette: TestPalette = { text: '#fff', textSecondary: '#ccc', a
   client.setQueryData(['lyricCandidates', 'A', 'song'], [candidate]);
   const selects: any[] = [], lookups: any[] = [], toasts: string[] = [];
   let fail = false;
-  const FlatList = ({ data, renderItem, ListHeaderComponent, ListFooterComponent }: any) => React.createElement('List', {},
+  const FlatList = ({ data, renderItem, ListHeaderComponent, ListFooterComponent, contentContainerStyle }: any) => React.createElement('List', { contentContainerStyle },
     ListHeaderComponent, ...data.map((item: any, index: number) => React.createElement(React.Fragment, { key: index }, renderItem({ item, index }))), ListFooterComponent);
   const common: Record<string, any> = {
     react: React, 'react/jsx-runtime': JSXRuntime, '@tanstack/react-query': Query,
@@ -66,7 +66,9 @@ function harness(palette: TestPalette = { text: '#fff', textSecondary: '#ccc', a
     '@/lib/lyricLibraryDb': { chosenLyricSource: async () => null, selectLyricCandidate: async (...args: any[]) => {
       if (fail) throw new Error('full'); selects.push(args); } },
     '@/components/glass': { GlassPressable },
-    '@/components/SettingsUI': { SettingsPage: 'SettingsPage', SettingsGroup: 'SettingsGroup', SettingRow: 'SettingRow' },
+    '@/components/DockScrollView': { DockScrollView: 'DockScrollView' },
+    '@/hooks/useScreenBottomPadding': { useScreenBottomPadding: () => 205 },
+    '@/components/SettingsUI': { SettingsPage: 'SettingsPage', SettingsGroup: 'SettingsGroup', SettingRow: 'SettingRow', settingsStyles: {} },
     'expo-router': { useRouter: () => ({ back() {} }), useIsFocused: () => true },
     '@/theme': { useTheme() {}, themed: (read: any) => read(palette), colors: palette,
       fontSize: { sm: 13, md: 16, lg: 20 }, spacing: { sm: 8, md: 12, lg: 20 }, radius: { pill: 100 } },
@@ -89,7 +91,10 @@ test('the lyric preview action retains its explicit accent fill and matching for
   const flatten = (style: any): Record<string, any> => Array.isArray(style) ? Object.assign({}, ...style.map(flatten)) : style ?? {};
   for (const palette of palettes) {
     const h = harness(palette); await h.mount();
+    const scroll = h.tree().root.findByType('DockScrollView' as any);
+    assert.ok(scroll.findAllByType('SettingsGroup' as any).some((group) => group.props.title === 'Companion lyrics'));
     await act(async () => { h.row('Server lyrics').props.onPress(); });
+    assert.equal(flatten(h.tree().root.findByType('List' as any).props.contentContainerStyle).paddingBottom, 205);
     const action = h.button('Use these lyrics');
     assert.equal(flatten(action.props.style).backgroundColor, palette.accent, 'the native button owns its fill, independently of glass material props');
     assert.equal(flatten(action.findByType('Text' as any).props.style).color, palette.onAccent);

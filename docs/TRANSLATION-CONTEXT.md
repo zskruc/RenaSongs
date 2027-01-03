@@ -5,7 +5,7 @@
      `src/i18n/context.jsonc`, and where a string shows up is read off the
      code, so both are fixed at the source and this page follows. -->
 
-Every string the app can show, under the screen it shows up on. 2389 of them.
+Every string the app can show, under the screen it shows up on. 2999 of them.
 The second column is only filled in where the English is ambiguous on its own
 If one tripped you up and the column is empty, that is worth telling us, and
 the answer goes into `src/i18n/context.jsonc` where the next translator of the
@@ -21,7 +21,6 @@ you are actually typing into, which is easier than reading it here.
 | --- | --- |
 | `Continue playing` |  |
 | `Couldn't load the album.` | Error on the screen, with a Retry button |
-| `Disc {n}` | Heading over the songs of one disc of a multi-disc album. `{n}` is its number |
 | `Frequently played songs` |  |
 | `More from {artist}` | Heading under an album: their other records. `{artist}` is the name |
 
@@ -64,10 +63,10 @@ you are actually typing into, which is easier than reading it here.
 | `1 week` | How long a shared link lasts, counted from the moment it is made |
 | `A–B repeat` |  |
 | `After {n} songs` |  |
-| `Align lyric words` |  |
 | `Allow downloads` | Whether whoever gets the link can download the music, not only listen to it |
 | `Android may stop playback in the background, interrupt downloads or delay the sleep timer. Allowing unrestricted battery use fixes it.` |  |
 | `Back online` | The toast shown when the server answers again and the app comes out of offline mode |
+| `Batch scrape metadata` |  |
 | `Battery optimization is on` | Title of the card warning that Android may cut playback off |
 | `BPM` | A property of the audio: beats per minute |
 | `Channels` | A property of the audio: mono, stereo |
@@ -76,14 +75,15 @@ you are actually typing into, which is easier than reading it here.
 | `Clean` | A value of `Content`: the edited version, with the explicit language taken out. Not "tidy" and not "free of noise" |
 | `Comment` | The file's comment tag, where people keep notes about a recording |
 | `Content` | Label of the parental advisory row: whether the recording is explicit. Not the song's lyrics, not what it is about |
+| `Copy {platform} link` |  |
+| `Couldn't copy the link` |  |
 | `Couldn't create the link` | The server would not make a share link |
 | `Couldn't find anything to mix with this song` | Toast: the server had nothing similar to carry on with |
-| `Couldn't save changes` |  |
+| `Couldn't open the link` |  |
 | `Couldn't save the file` | Toast: writing to the chosen folder failed |
 | `Couldn't send the file` | Toast: handing it to another app failed |
 | `Current lyrics` |  |
 | `Devices` | The audio output devices to cast to |
-| `Disc {n}` | Heading over the songs of one disc of a multi-disc album. `{n}` is its number |
 | `Display {hz} Hz · Drawn {fps} fps` |  |
 | `Don't remind me` | Its other button: never show this again |
 | `Duration` | Label of a field in the song information sheet: how long the song is |
@@ -92,7 +92,6 @@ you are actually typing into, which is easier than reading it here.
 | `Explicit` | A value of `Content`: the recording carries a parental advisory (strong language). Also read out for the E badge next to a title |
 | `Export “{name}”?` | Confirms getting the files of an album or playlist out of the app |
 | `Export as M3U` |  |
-| `Find metadata for this song` |  |
 | `Format` | The file format (FLAC, MP3…), written as the player writes it |
 | `Genre` | Label of a field in the song information sheet |
 | `Go to album` | Leave this sheet and open the album the song is on |
@@ -102,34 +101,35 @@ you are actually typing into, which is easier than reading it here.
 | `Late {count} · Max {ms} ms` |  |
 | `Library updated` | Toast after the phone finished going through its own files |
 | `Link` |  |
+| `Link copied` |  |
 | `Linked shuffle groups` |  |
 | `Listening time` |  |
 | `Local song metadata` |  |
 | `Long audio and bookmarks` |  |
 | `Lyric poster` |  |
-| `Metadata and local artwork` |  |
 | `min remaining` |  |
 | `Mix started` | The toast that says the app is now picking the songs |
 | `Moods` | Mood tags the server has on the song: mellow, energetic… |
+| `Music platform links` |  |
 | `Navigation bar` | Settings screen: which tabs are on the bar at the bottom, and in what order |
+| `NetEase Cloud Music` |  |
 | `Next episodes` |  |
 | `No listening history yet` |  |
-| `Offline lyric translation` |  |
 | `On` | An enabled switch, shown in the readable summary of glass parameters |
-| `Open settings` | Its confirm button: goes to Android's own settings, not the app's |
+| `Open on {platform}` |  |
 | `Organize playlist` |  |
 | `Pick a date…` | Opens the calendar to choose the day the link stops working |
 | `Pin to top` | Keep this at the top of its list, above everything else. `Unpin` undoes it |
 | `Play all episodes` |  |
-| `Play count` |  |
 | `Playback stopped` | The mini player when there is nothing playing any more |
-| `Playlist` | A list saved on the server. Not the queue |
 | `Playlist exported` |  |
 | `Plays` | How many times the song has been played |
 | `Podcast smart lists` |  |
+| `QQ Music` |  |
 | `Quality` | Audio quality of a shared link: the original file or a selected bitrate and codec |
 | `Rate` | Verb: give it stars. Used for a song and for an artist. Not "bitrate" |
 | `Rating` | The stars given to the song. Not a bitrate, not a review |
+| `Recently played` | A sort order and a chip: by when they were last played |
 | `Recents` | Library section and its sort order: recently opened items |
 | `Remove from playlist` | Menu action: take this song out of the playlist it was opened from |
 | `Removed from playlist` | Toast, with an undo button next to it |
@@ -152,6 +152,7 @@ you are actually typing into, which is easier than reading it here.
 | `Sleep timer off` | The toast that says it was turned off |
 | `Something went wrong` |  |
 | `Song information` | The menu action and the sheet's title: what is known about the track |
+| `Sonic discovery` |  |
 | `Start mix` | Start an auto-generated radio mix from this song |
 | `Subscribed podcasts` |  |
 | `The link expires in` | Heading over the choices below. They are spans from the moment the link is made, not times of day |
@@ -163,6 +164,7 @@ you are actually typing into, which is easier than reading it here.
 | `Unknown title` | Fallback when the file and the server have no title |
 | `Unpin` | Stop keeping it at the top of its list |
 | `Update available` |  |
+| `View comments` |  |
 | `View queue` | Read out by the screen reader for the button that opens the queue |
 | `When the song ends` | A value of the sleep timer: stop when this song finishes, however long that is |
 | `Will pause after {n} songs` |  |
@@ -174,11 +176,11 @@ you are actually typing into, which is easier than reading it here.
 
 | String | What it is |
 | --- | --- |
-| `About` | The heading over an artist's biography, and the name of the settings page about the app. Two very different uses of one English word, so `About::artist` and `About::app` exist for a language that needs two words |
 | `All releases` | In an artist's ⋯ menu: it opens everything they have released as one list, of no particular kind. "Releases" as the records themselves, the way a discography counts them |
 | `All songs` |  |
 | `Appears on` | Albums the artist appears on: features, compilations |
 | `Audio dramas` | Shelf heading: a play performed for the ear, with several voices rather than one narrator. Radio drama is the same thing where that name is the familiar one |
+| `Batch scrape metadata` |  |
 | `Broadcasts` | Shelf heading: records of something first put out on radio, television or as a podcast |
 | `Compilations` | Shelf heading: records collecting older recordings, a “best of” or a various-artists collection |
 | `Couldn't load the artist.` | Error on the screen, with a Retry button |
@@ -188,12 +190,12 @@ you are actually typing into, which is easier than reading it here.
 | `Downloaded` | Badge on something whose files are on the phone |
 | `EPs` | Shelf heading: records longer than a single and shorter than an album |
 | `Exact artist aliases` |  |
+| `Favorite songs` |  |
 | `Featured` |  |
 | `Field recordings` | Shelf heading: records made of the world itself, nature or a city, rather than of performed music |
 | `Frequently played songs` |  |
 | `Interviews` | Shelf heading: records of somebody being interviewed, usually the artist |
 | `Live` | Shelf heading: records of a performance in front of an audience. Not the verb, and not “currently playing” |
-| `Metadata and local artwork` |  |
 | `Mixtapes` | Shelf heading: MusicBrainz's “Mixtape/Street”, promotional records with new material, common in rap and hip hop. Kept as-is where the term travels |
 | `No songs here yet` |  |
 | `Play discography` | Play the lot, in order |
@@ -238,7 +240,6 @@ you are actually typing into, which is easier than reading it here.
 | `Export {songs}?` | The same title for a selection instead of a whole album. `{songs}` already reads as a count ("12 songs"), so it comes out like "Export 12 songs?" |
 | `No songs here yet` |  |
 | `Nothing to change` | Answer to favouriting a selection that already is one, or unfavouriting one that isn't |
-| `Only favorites` |  |
 | `Scrape selected songs` |  |
 | `Try exploring another artist.` |  |
 
@@ -246,11 +247,9 @@ you are actually typing into, which is easier than reading it here.
 
 | String | What it is |
 | --- | --- |
-| `Artist radios` |  |
 | `Could not load the radio` |  |
 | `Could not refresh the radio. Your saved tracks are kept.` |  |
 | `No tracks available for this radio` |  |
-| `Radio for {artist}` |  |
 | `Refresh radio` |  |
 
 ## Audiobooks
@@ -298,7 +297,6 @@ you are actually typing into, which is easier than reading it here.
 | `{size} copied into the folder you pick.` | The line under that one. Those go loose into the chosen folder, since a handful of songs has no name to give a folder of their own |
 | `A-Z` | Sort option: the order of a list |
 | `Date added` |  |
-| `Downloaded songs` |  |
 | `Export {songs}?` | The same title for a selection instead of a whole album. `{songs}` already reads as a count ("12 songs"), so it comes out like "Export 12 songs?" |
 | `Find a song` | The search box's placeholder on that screen |
 | `Locate current song` |  |
@@ -341,7 +339,6 @@ you are actually typing into, which is easier than reading it here.
 | `Find a playlist` | The search box's placeholder on that screen |
 | `No playlists yet` | Empty state heading |
 | `Only downloaded` |  |
-| `Only favorites` |  |
 
 ## Favorites
 
@@ -353,6 +350,7 @@ you are actually typing into, which is easier than reading it here.
 | `Couldn't load favorites.` | Error on the screen, with a Retry button |
 | `Find in favorites` | Placeholder of the search box that narrows the favourites already shown |
 | `Tap the heart on songs to see them here.` | The line under an empty state, saying how to fill it |
+| `Tap the star on songs to see them here.` |  |
 
 ## Favorites add
 
@@ -400,62 +398,12 @@ you are actually typing into, which is easier than reading it here.
 | `Today` | Heading over the songs played today, on the listening history screen |
 | `Yesterday` | Heading over the songs played yesterday |
 
-## Home
+## Home top artists
 
 | String | What it is |
 | --- | --- |
-| `A mix of favorites and discoveries` |  |
-| `another device` |  |
-| `Artist radios` |  |
-| `Automatic offline mode` | Fall into offline mode by itself when the server cannot be reached, and come back when it can |
-| `Back online` | The toast shown when the server answers again and the app comes out of offline mode |
-| `Checking…` |  |
-| `Connected to server` |  |
-| `Could not refresh recommendations. Your saved picks are kept.` |  |
-| `Couldn't reach the server. Check your connection.` | Error on Home when the server does not answer at all |
-| `Couldn't resume the queue` |  |
-| `Daily mix` |  |
-| `Discover` | Home section: discovery suggestions |
-| `Downloaded songs` |  |
-| `From the archives` |  |
-| `Go offline` |  |
-| `Go online` |  |
-| `Good afternoon` | Home's greeting. The hours it changes at are part of the language too, see TRANSLATING.md |
-| `Good evening` | Home's greeting. The hours it changes at are part of the language too, see TRANSLATING.md |
-| `Good morning` | Home's greeting. The hours it changes at are part of the language too, see TRANSLATING.md |
-| `Good night` | Home's greeting, for the small hours. Spanish uses the same words as for the evening, which is fine |
-| `Left on {player}` | Same card, when that app is no longer playing but its queue is the last one saved: where the person left off. {player} is the app's name |
-| `Loading covers…` | Still pulling the pictures out of the phone's own files |
-| `Looking for music…` | Reading the phone's own files, before anything can be shown |
-| `Made for you` |  |
-| `Most played albums` | A section of Home: the records played most |
-| `Most played songs` | A section of Home: the songs played most, as songs |
-| `Network` |  |
-| `Next episode` |  |
-| `Not responding` |  |
-| `Offline mode` | The app working with no server: downloads only |
-| `Older music worth revisiting` |  |
-| `Paused on {player}` |  |
-| `Picks for you` |  |
-| `Play here` |  |
-| `Playing on {player}` | Heading of the card at the top of Home: a song playing right now in another app or on another device of the same account. {player} is that app's name, like Feishin |
-| `Radio for {artist}` |  |
-| `Random albums` | A section of Home: albums picked at random, to happen upon something |
-| `Random artists` | A section of Home: artists picked at random |
-| `Random songs` |  |
-| `Recent episodes` |  |
-| `Recent releases in your library` |  |
-| `Recently played songs` |  |
-| `Refresh recommendations` |  |
-| `Remove saved queue: {name}` |  |
-| `Resume queue: {name}` |  |
-| `Saved for today` |  |
-| `Saved queue` |  |
-| `Saved queue removed` |  |
-| `Saved queues` |  |
-| `Scanning your music…` | Going through the phone's own files |
-| `Server status: {status}` |  |
-| `Your saved recommendations` |  |
+| `No artists in your listening history yet` |  |
+| `Try again` |  |
 
 ## Library
 
@@ -483,9 +431,7 @@ you are actually typing into, which is easier than reading it here.
 | `No podcasts` |  |
 | `Nothing here yet` |  |
 | `Only downloaded` |  |
-| `Only favorites` |  |
 | `Organize playlists` |  |
-| `Playlist` | A list saved on the server. Not the queue |
 | `Playlist group already exists` |  |
 | `Podcast` |  |
 | `Public` |  |
@@ -541,7 +487,6 @@ you are actually typing into, which is easier than reading it here.
 | `Group library files marked as podcasts by album and author. Original files, IDs and server tags are unchanged; this is separate from RSS subscriptions.` |  |
 | `Local podcast profile changed` |  |
 | `Local podcasts` |  |
-| `Metadata centre` |  |
 | `No matching local podcast files. Set their content type to Podcast in local metadata editing.` |  |
 | `Oldest added first` |  |
 | `Recently added` | A sort order, and a section: newest first (in Favorites, last favorited first) |
@@ -568,7 +513,6 @@ you are actually typing into, which is easier than reading it here.
 | `Couldn't sign in` | Error when we do not know why it failed |
 | `Couldn't sign in; check the account` | Error when the server answered and refused the credentials |
 | `Installing updates needs permission` | Shown when the user came back from Android's «install unknown apps» screen without granting it |
-| `Its downloads and its offline copy of the library will be deleted from this device.` | The line under that title |
 | `Language` |  |
 | `Listen to music stored on your device, without a server. Choose where from:` | The line under `Music on your device`, before the two ways of finding it |
 | `Local profile` | The on-device profile, with no server account. Its library screen is `Local music` |
@@ -576,6 +520,8 @@ you are actually typing into, which is easier than reading it here.
 | `Music on your device` | Signing in to nothing at all and playing the phone's own files |
 | `Only the music in the folder you choose.` | The line under `Choose a folder (recommended)` |
 | `Plain-text password authentication` |  |
+| `Profile removal incomplete. Some files may already be gone. Try removing the profile again.` |  |
+| `Remove {name} and its downloads, podcasts, offline library and local edits from this device? Server files stay intact.` | Names the profile and types of device data removed when confirming profile removal |
 | `Remove profile?` | Dialog title: take a saved account off this phone |
 | `Requires a server with OpenSubsonic API key support.` |  |
 | `Saved profiles` | The accounts already signed in to, to pick one |
@@ -586,6 +532,7 @@ you are actually typing into, which is easier than reading it here.
 | `Subsonic server` | The type subtitle under Navidrome's logo, the same kind of line as `Media server` |
 | `Subsonic-compatible` | The subtitle under OpenSubsonic / Ampache |
 | `The music on your device is not touched.` | The rest of that warning: only the account's own downloads go |
+| `Update verification failed. Nothing was installed.` |  |
 | `Username` | The username field |
 | `We need permission to read your device music.` | Android has not granted access to the phone's files yet |
 
@@ -604,7 +551,6 @@ you are actually typing into, which is easier than reading it here.
 | `Cantonese` |  |
 | `Changing the service address or music source clears the saved token. Enter it again for the new service.` |  |
 | `Chinese` |  |
-| `Download the audio or choose a local file first` |  |
 | `French` |  |
 | `German` |  |
 | `Invalid alignment settings` |  |
@@ -657,11 +603,9 @@ you are actually typing into, which is easier than reading it here.
 | `Original timeline` | One of the values of “Export timeline” |
 | `Real word timestamps are preserved. Edit each word without replacing the whole line.` |  |
 | `Restore original source` |  |
-| `Romanization` |  |
 | `Save local lyrics` |  |
 | `Start time (mm:ss.mmm)` |  |
 | `Tap a line below to edit. Untimed lyrics export as TXT only.` |  |
-| `Translation` |  |
 | `Word text` |  |
 
 ## Lyric poster
@@ -672,7 +616,6 @@ you are actually typing into, which is easier than reading it here.
 | `Choose up to {lines} lines and {chars} characters.` |  |
 | `Could not create the lyric poster. Please try again.` |  |
 | `Create PNG and share` |  |
-| `Dark` | The appearance the app has always had, and what it uses unless the other is chosen. |
 | `Light` | The light appearance, in Settings › Theme |
 | `Lyric poster` |  |
 | `No lyrics available for this song.` | Empty state on the lyrics screen |
@@ -698,7 +641,6 @@ you are actually typing into, which is easier than reading it here.
 | `Korean` |  |
 | `Lyrics are too large` |  |
 | `Manage downloaded models` |  |
-| `Offline lyric translation` |  |
 | `On-device translation is available on Android` |  |
 | `Polish` |  |
 | `Portuguese` |  |
@@ -721,11 +663,21 @@ you are actually typing into, which is easier than reading it here.
 | String | What it is |
 | --- | --- |
 | `{n} lyric lines selected` |  |
+| `Cached lyrics` |  |
+| `Edited lyrics` |  |
+| `Embedded lyrics` |  |
+| `Interlude` |  |
+| `LRC` |  |
+| `Lyrics may belong to another version` |  |
 | `No lyrics available for this song.` | Empty state on the lyrics screen |
+| `Play from {time}` |  |
+| `Podcast transcript` |  |
 | `Select` |  |
-| `Show cover` | Lyrics screen: the button that goes back to the cover art |
+| `Selected lyrics` |  |
+| `Server lyrics` |  |
 | `Show remaining time` |  |
 | `Show total time` |  |
+| `TTML` |  |
 
 ## Media collections
 
@@ -749,37 +701,58 @@ you are actually typing into, which is easier than reading it here.
 
 | String | What it is |
 | --- | --- |
+| `{n} failed` |  |
+| `{n} failed::metadata` |  |
 | `{n} need review` |  |
-| `All music, missing fields, selected songs, albums, artists and playlists` |  |
-| `Apply policy` |  |
-| `Changes stay inside this app. NAS files, server tags, playback IDs and your glass settings are unchanged.` |  |
+| `A metadata task is already running` |  |
+| `Automatically look up lyrics` |  |
+| `Batch scrape metadata` |  |
+| `Changes stay on this device. Your audio files and server tags are never modified.` | The line under “Reset scraping preferences”, explaining it |
 | `Choose local artwork` |  |
 | `Choose songs first` |  |
-| `Could not complete this song` |  |
+| `Configure {name}` |  |
+| `Could not complete this action. Existing progress was kept.` |  |
 | `Could not continue this task. Resume to retry.` |  |
 | `Could not load metadata tasks` |  |
 | `Could not save metadata settings` |  |
+| `Couldn’t save playback preferences` |  |
 | `Custom scraping sources` |  |
-| `Existing tag fields and manual corrections are kept. Turn off to review replacements.` |  |
+| `Drag sources into priority order. The first reliable match for each field wins.` |  |
+| `During playback` |  |
+| `Field rules` |  |
+| `Field rules take priority over this default. Filling missing metadata never replaces existing values.` |  |
+| `Fill missing artwork during playback` |  |
+| `Fill missing metadata` |  |
 | `Find a sourced biography` |  |
-| `Import a JSON file or HTTPS configuration. Review domains and capabilities before enabling.` |  |
+| `Find metadata for this song` |  |
 | `Invalid catalogue song` |  |
 | `Invalid metadata catalogue page` |  |
 | `Invalid saved bulk task` |  |
 | `Invalid saved metadata item` |  |
-| `LRCLIB` |  |
-| `Metadata centre` |  |
+| `Look up an exact album match and save its cover in this app.` |  |
+| `Metadata` |  |
 | `Metadata profile is being removed` |  |
 | `Metadata recording changed. Review again.` |  |
 | `Metadata task item not found` |  |
 | `Metadata task record is too large` |  |
-| `Metadata tasks` |  |
-| `Move down` |  |
-| `Move up` |  |
+| `No metadata tasks yet` |  |
 | `Only fill missing tag fields` |  |
-| `Open a song, album or artist menu to choose what to edit.` |  |
-| `Sources in priority order` |  |
-| `Tasks start only after your action. Interrupted work can be resumed; paused tasks never restart automatically.` |  |
+| `Plain and synced lyrics` |  |
+| `Recent metadata tasks` |  |
+| `Recording details and artwork` |  |
+| `Rescrape library` |  |
+| `Reset` |  |
+| `Reset scraping preferences` |  |
+| `Restore built-in sources, priority and field rules. Custom sources will be kept but disabled. Saved metadata and playback preferences stay unchanged.` |  |
+| `Scanned {n} songs` |  |
+| `Scraping actions` |  |
+| `Scraping options` |  |
+| `Scraping sources` |  |
+| `Show all {n}` |  |
+| `Tags and album artwork` |  |
+| `Time-synced TTML lyrics` |  |
+| `Where to get lyrics from. Online search uses LRCLIB (sends the artist and title).` |  |
+| `Word by word` |  |
 
 ## Metadata › Artwork
 
@@ -814,6 +787,7 @@ you are actually typing into, which is easier than reading it here.
 | `Different recording version` |  |
 | `Different title` |  |
 | `Enter a four-digit year` |  |
+| `Fields allowed to replace existing values: {fields}` |  |
 | `Filter release tracks` |  |
 | `Find matching metadata for each song` | One of the values of “Batch action” |
 | `Genres separated by semicolons` |  |
@@ -835,9 +809,11 @@ you are actually typing into, which is easier than reading it here.
 
 | String | What it is |
 | --- | --- |
+| `{n} fields` |  |
 | `{n} songs selected` |  |
 | `All music` | One of the values of “Music range” |
-| `Change selection` | The line under “Music range”, explaining it |
+| `Change selection` |  |
+| `Changes stay on this device. Your audio files and server tags are never modified.` | The line under “Reset scraping preferences”, explaining it |
 | `Choose a playlist` |  |
 | `Choose a range once. The task reads and processes music in pages, including libraries larger than 1,000 songs.` |  |
 | `Choose an album` | One of the values of “Music range” |
@@ -848,18 +824,19 @@ you are actually typing into, which is easier than reading it here.
 | `Clear selection` |  |
 | `Confident matches are saved inside this app. Ambiguous recordings wait for review. NAS metadata and audio files are unchanged.` |  |
 | `Could not continue this task. Resume to retry.` |  |
-| `Could not load metadata tasks` |  |
 | `Could not read this music range. Retry without changing your selection.` |  |
 | `Could not start this metadata task. Your selection has been kept.` |  |
-| `Download the audio or choose a local file first` |  |
+| `Field rules` |  |
+| `Fields allowed to replace existing values: {fields}` |  |
 | `Find an album, artist or playlist` |  |
 | `Find songs to select` |  |
 | `Hide metadata fields` |  |
+| `Includes subfolders` |  |
 | `Invalid catalogue song` |  |
 | `Invalid metadata catalogue page` |  |
 | `Invalid saved bulk task` |  |
 | `Invalid saved metadata item` |  |
-| `Load more` |  |
+| `Loading scraping preferences…` |  |
 | `Local audio is unavailable` |  |
 | `Local audio owner changed` |  |
 | `Metadata profile is being removed` |  |
@@ -869,21 +846,25 @@ you are actually typing into, which is easier than reading it here.
 | `Music range` |  |
 | `No matches on this page. Continue loading or start the full task.` |  |
 | `No matching music in this range` |  |
-| `Off: only fill missing fields and keep existing artwork and lyrics.` |  |
 | `Only songs missing the selected fields enter the queue. Existing fields, artwork and lyrics are kept.` |  |
 | `Preparing metadata task…` |  |
 | `Range preview` |  |
+| `Reads only accessible local audio and downloads. Manual corrections and chosen artwork take priority. Changes stay inside this app.` |  |
 | `Replace selected existing fields` |  |
 | `Scrape {n} selected songs` |  |
 | `Select loaded songs` |  |
 | `Select songs manually` |  |
 | `Selected songs` |  |
 | `Showing up to seven songs. Starting processes the full chosen range; scrolling is not required.` |  |
+| `Skipped fields are excluded from this task.` |  |
 | `Songs with missing metadata` |  |
+| `Start rereading file tags` |  |
 | `Start scraping` |  |
+| `Task settings` |  |
 | `The local file identity could not be verified` |  |
 | `The music source changed. Reopen this page to choose songs again.` |  |
 | `The previous selection expired. Select songs again.` |  |
+| `This switch affects fields that use the default rule.` |  |
 
 ## Metadata › Bulk task
 
@@ -893,10 +874,8 @@ you are actually typing into, which is easier than reading it here.
 | `Cancel task` |  |
 | `Catalogue cursor did not advance` |  |
 | `Choose songs first` |  |
-| `Could not complete this action. Existing progress was kept.` |  |
 | `Could not complete this song` |  |
 | `Could not continue this task. Resume to retry.` |  |
-| `Could not load metadata tasks` |  |
 | `Could not load this metadata task. Tap retry.` |  |
 | `Could not resume this task` |  |
 | `Invalid catalogue song` |  |
@@ -911,6 +890,7 @@ you are actually typing into, which is easier than reading it here.
 | `Metadata task record is too large` |  |
 | `Next page` |  |
 | `No confident metadata match. Review this song.` |  |
+| `No new embedded metadata` |  |
 | `Pause task` |  |
 | `Previous page` |  |
 | `Processing queued songs` |  |
@@ -932,6 +912,36 @@ you are actually typing into, which is easier than reading it here.
 | `Open original source` |  |
 | `Remove local biography` |  |
 | `Sourced biography` |  |
+
+## Metadata › Rules
+
+| String | What it is |
+| --- | --- |
+| `Apply to all fields` |  |
+| `Artwork and lyrics` |  |
+| `Bulk changes` |  |
+| `Changes stay on this device. Your audio files and server tags are never modified.` | The line under “Reset scraping preferences”, explaining it |
+| `Clear field overrides` |  |
+| `Could not save metadata settings` |  |
+| `Default rule` |  |
+| `Do not scrape` |  |
+| `Enable a compatible source to scrape this field.` |  |
+| `Field rules` |  |
+| `Future automatic matches can replace all selected fields in this app. Missing-only tasks still keep existing values.` |  |
+| `If this source has no reliable match, try the other enabled sources in order.` |  |
+| `Only fill missing tag fields` |  |
+| `Only fill when missing` |  |
+| `Preferred source` |  |
+| `Replace existing value` |  |
+| `Replace existing values?` |  |
+| `Reset` |  |
+| `Restore the default mode and source order for all fields? Saved metadata will not change.` |  |
+| `Rules apply to automatic matches. Manual edits and explicitly chosen releases stay under your control.` | The line under “Use source order”, explaining it |
+| `Song tags` |  |
+| `The default follows your batch selection. A missing-only task always keeps existing values.` |  |
+| `This changes how all ten fields are filled. Preferred sources stay the same.` |  |
+| `Use default rule` |  |
+| `Use source order` |  |
 
 ## Metadata › Song
 
@@ -965,31 +975,49 @@ you are actually typing into, which is easier than reading it here.
 | String | What it is |
 | --- | --- |
 | `Add a search or lyrics endpoint` |  |
+| `Choose between 1 and 20 sources` |  |
 | `Choose configuration file` |  |
+| `Configuration is too large` |  |
 | `Configuration scripts only parse supplied responses in an isolated runtime. They cannot access app files, music-server credentials or make their own network requests.` |  |
 | `Connection protocol` |  |
-| `Contains private headers` |  |
+| `Contains parsing scripts` |  |
+| `Contains private headers or secrets` |  |
 | `Could not load this configuration. Check its format and network connection.` |  |
+| `Could not read the JSON configuration` |  |
+| `Could not share this source` |  |
 | `Custom scraping sources` |  |
-| `Download and preview configuration` |  |
 | `Edit configuration` |  |
-| `Headers and local secrets are stored separately and are excluded from exports and recently deleted items. Normal TLS validation stays enabled.` |  |
-| `HTTPS configuration URL` |  |
+| `Enabled` |  |
+| `Headers and local secrets are stored separately and are excluded from exports and recently deleted items. Normal TLS validation stays enabled.` | The line under “Save reviewed scraping sources”, explaining it |
+| `HTTP sends requests without encryption.` |  |
+| `HTTPS URL or scraper JSON` |  |
+| `Import scraping source` |  |
 | `Invalid parsing script` |  |
 | `Invalid scraper configuration` |  |
+| `Keep the original source ID when editing` |  |
+| `Metadata` |  |
 | `Preview configuration` |  |
+| `Put private body values in local secrets` |  |
+| `Put private query values in local secrets` |  |
+| `Remove {name}? Recently deleted items do not include credentials.` |  |
 | `Remove source` |  |
 | `Request methods` |  |
 | `Requested domains` |  |
 | `Save reviewed scraping sources` |  |
 | `Saved custom sources` |  |
-| `Saving replaces this configuration. Changing requests or scripts clears previous private headers and secrets.` |  |
+| `Saving replaces this configuration. Changing requests or scripts clears previous private headers and secrets.` | The line under “This source ID already exists”, explaining it |
 | `Scraper JSON` |  |
 | `Scraping sources saved` |  |
+| `Share configuration` |  |
+| `Shared files exclude private headers, cookies and local secrets.` |  |
 | `Show a configuration example` |  |
-| `They will stay in secure storage and will not be exported.` |  |
+| `Source ID is reserved or duplicated` |  |
+| `They will stay in secure storage and will not be exported.` | The line under “Contains private headers or secrets”, explaining it |
 | `This source ID already exists` |  |
+| `This source is disabled` |  |
+| `Too many saved sources` |  |
 | `Use an HTTP or HTTPS endpoint` |  |
+| `Use an HTTPS configuration URL` |  |
 
 ## Metadata › Task
 
@@ -1021,7 +1049,6 @@ you are actually typing into, which is easier than reading it here.
 | `All the music on your device.` | The line under `Scan the whole phone` |
 | `Choose a folder (recommended)` | One of the two ways to find the phone's own music: point at a folder |
 | `Exit` | Leave the local profile and go back to choosing a server |
-| `Offline mode` | The app working with no server: downloads only |
 | `Only the music in the folder you choose.` | The line under `Choose a folder (recommended)` |
 | `Scan the whole phone` | The other way: look everywhere for audio files |
 | `We need permission to read your device music.` | Android has not granted access to the phone's files yet |
@@ -1040,7 +1067,6 @@ you are actually typing into, which is easier than reading it here.
 | `Could not connect to OpenList. Check the address, login and folder.` |  |
 | `Index OpenList music` |  |
 | `Indexing failed. Your previous complete index has been kept.` |  |
-| `Load more` |  |
 | `Music folder path` |  |
 | `No indexed tracks found` |  |
 | `No music in this folder` |  |
@@ -1079,47 +1105,67 @@ you are actually typing into, which is easier than reading it here.
 | `Back {n} seconds` | Read out by the screen reader for the seek button. `{n}` is how many seconds it is set to |
 | `Bluetooth audio` |  |
 | `Cached audio` |  |
+| `Cached lyrics` |  |
+| `Comments` |  |
 | `Controls the connected playback device` |  |
 | `Currently playing on` | Heading above the output the music is coming out of right now, at the top of the output sheet |
 | `Devices` | The audio output devices to cast to |
 | `Downloaded audio` |  |
+| `Edited lyrics` |  |
+| `Embedded lyrics` |  |
 | `Enhance speech` |  |
 | `Explicit` | A value of `Content`: the recording carries a parental advisory (strong language). Also read out for the E badge next to a title |
 | `Forward {n} seconds` | Read out by the screen reader for the seek button. `{n}` is how many seconds it is set to |
 | `Headphones` |  |
+| `Independent app volume` |  |
+| `Interlude` |  |
 | `Keep original chapter and transcript timestamps.` |  |
 | `Local audio` |  |
+| `LRC` |  |
+| `Lyrics may belong to another version` |  |
 | `Media volume` |  |
 | `No devices found` |  |
 | `No lyrics available for this song.` | Empty state on the lyrics screen |
-| `Now playing` | Heading on the queue screen over the song sounding right now. The player's own label is `NOW PLAYING`, a different string |
 | `NOW PLAYING` | Small label above the cover, in the same place and style as `PLAYING FROM`, when there is nothing to name |
+| `Only this song` |  |
 | `Output` |  |
+| `Pitch` |  |
+| `Play from {time}` |  |
 | `Playback settings are saved for this show or audiobook.` |  |
 | `Playback stopped` | The mini player when there is nothing playing any more |
 | `PLAYING FROM` | Small label above the cover, followed by the name of the album, playlist or mix it is playing from, or by `Queue` while the song is one that was added to the queue by hand. Written in capitals by the design, so it can be capitals in your language too, or not, whichever reads right |
+| `Podcast transcript` |  |
 | `Quality & playback` |  |
 | `Quality badge preview` |  |
 | `Quality follows the source and playback settings; the output device may process audio separately.` |  |
 | `Remote volume` |  |
 | `Remove from the group` | The − beside `Add to the group`, and the same in reverse: it takes that room out of the group so it stops playing along. Read out by the screen reader, never shown, and Sonos only |
 | `Repeat` | Start again at the end |
+| `Repeat all songs` |  |
+| `Repeat one song` |  |
 | `Search again` |  |
 | `Searching for devices…` | In the output sheet: looking for speakers and TVs to cast to |
 | `Select` |  |
+| `Selected lyrics` |  |
+| `Semitones` |  |
+| `Server lyrics` |  |
 | `Server speakers (Jukebox)` | Playing out of the speakers attached to the server itself, rather than the phone. Subsonic calls this jukebox mode |
 | `Shorten silent pauses` |  |
-| `Show cover` | Lyrics screen: the button that goes back to the cover art |
 | `Show remaining time` |  |
 | `Show total time` |  |
 | `Sleep timer ({n} songs left)` |  |
 | `Song info` |  |
+| `Stage` |  |
 | `Streamed audio` |  |
 | `Synchronized with the phone volume buttons` |  |
 | `System audio output` |  |
 | `System output picker is unavailable; opened volume controls` |  |
+| `The player slider adjusts this app only. Hardware buttons still control system volume.` |  |
 | `This phone` | The on-device profile, with no server account |
+| `TTML` |  |
 | `Unknown` |  |
+| `Up next` |  |
+| `Use default spoken audio settings` |  |
 | `View queue` | Read out by the screen reader for the button that opens the queue |
 | `Volume is controlled by the output device` |  |
 
@@ -1144,10 +1190,8 @@ you are actually typing into, which is easier than reading it here.
 | `Couldn't update the cover` | Toast: the upload failed |
 | `Delete “{name}”?` | Dialog title. `{name}` is the playlist or station |
 | `Delete playlist` | Menu action, in red |
-| `Description` | The playlist's own description: what whoever made it wrote about it |
 | `Edit playlist` | Menu action, and the title of the sheet it opens |
 | `Organize playlist` |  |
-| `Playlist` | A list saved on the server. Not the queue |
 | `Playlist deleted` | Toast, with an undo button |
 | `Playlist import and export` |  |
 | `Playlist recovery` |  |
@@ -1189,6 +1233,7 @@ you are actually typing into, which is easier than reading it here.
 | `Rename playlist group` |  |
 | `Restore playlist` |  |
 | `Restore playlist group` |  |
+| `You can pin up to {n} items.` | Toast: there is no room for another pinned thing. `{n}` is the limit |
 
 ## Podcast
 
@@ -1243,7 +1288,6 @@ you are actually typing into, which is easier than reading it here.
 | `News` |  |
 | `No podcasts found` |  |
 | `Podcast region` |  |
-| `Preview {name}` |  |
 | `Religion & Spirituality` |  |
 | `Science` |  |
 | `Search podcasts or paste an Apple Podcasts link` |  |
@@ -1393,7 +1437,6 @@ you are actually typing into, which is easier than reading it here.
 | `Get the server's queue` | Queue screen action: replace what is playing here with the queue the server has, which is the one left on another player |
 | `Next from {name}` | Heading on the queue screen: what is coming, and where it comes from. `{name}` is an album, a playlist or a mix |
 | `Next in queue` | Queue screen header: the track that plays next |
-| `Now playing` | Heading on the queue screen over the song sounding right now. The player's own label is `NOW PLAYING`, a different string |
 | `Play a song or album to start the queue.` | The line under the empty queue |
 | `Queue brought over` | The toast that says it worked |
 | `Queue cleared` | Toast |
@@ -1539,28 +1582,37 @@ you are actually typing into, which is easier than reading it here.
 | `Background blur` |  |
 | `Change profile` | Go back to the list of saved profiles. The password is kept, so nothing has to be typed again |
 | `Clear recent settings` |  |
+| `Contains private headers` |  |
 | `Could not load settings search history` |  |
 | `Could not save settings search history` |  |
 | `Downloading · {n}` |  |
+| `Duplicates and versions` |  |
 | `Exit local mode` | Leave the profile that plays the phone's own files |
+| `Find metadata for this song` |  |
 | `Highlight intensity` |  |
 | `Highlight width` |  |
 | `Home and search layouts` |  |
+| `Interface & library` |  |
 | `Lens edge depth` |  |
+| `Listening` |  |
 | `Listening sessions, groups and chapters` |  |
 | `Local profile` | The on-device profile, with no server account. Its library screen is `Local music` |
 | `Lyric language fonts` |  |
-| `Network` |  |
+| `Maintenance` |  |
+| `Metadata and local artwork` |  |
+| `Metadata centre` |  |
 | `Offline · your downloads` | Settings subtitle shown in offline mode |
-| `Offline mode` | The app working with no server: downloads only |
 | `Pinyin library search` |  |
 | `Recent settings` |  |
 | `Refraction strength` |  |
 | `Search settings` |  |
 | `Search settings, English or pinyin` |  |
 | `Server account` |  |
+| `Server status` | The cloud icon in the Home header shows whether the music server is reachable |
 | `Settings` | The app's settings, and the button that opens them |
+| `This device` |  |
 | `Tint opacity` |  |
+| `Title preview` |  |
 
 ## Settings › About
 
@@ -1579,6 +1631,10 @@ you are actually typing into, which is easier than reading it here.
 | `Measure performance` | Timing, not analytics: how long the app takes to do things on this phone, kept on the phone. Nothing is sent anywhere. It is turned on when somebody is being walked through a slowdown |
 | `Report a bug` | Opens a new issue on GitHub |
 | `Share diagnostic report` | Settings › About, under “Report a bug”: hands over a plain-text report (setup and recent playback errors) through the share sheet |
+| `Stable and preview releases` |  |
+| `Stable releases` | One of the values of “Update channel” |
+| `Update channel` |  |
+| `Update verification failed. Nothing was installed.` |  |
 | `Version` | Which version of Resonus this is. Tapping it five times opens Diagnostics |
 | `Version & updates` |  |
 | `What's new` | Opens what changed in this version |
@@ -1640,14 +1696,30 @@ you are actually typing into, which is easier than reading it here.
 | `{used} of {limit}` |  |
 | `Cached {date}` |  |
 | `Cached songs` |  |
-| `Cached songs will be removed from this device. Your downloads stay.` |  |
+| `Clear {count} cached songs for {name} ({size})? Offline downloads are kept.` |  |
 | `Clear song cache` |  |
 | `Clear song cache?` |  |
 | `Nothing cached yet` |  |
 | `Played {date}` |  |
 | `Remove from cache` |  |
+| `Some cached songs could not be removed. Try again.` |  |
 | `Song cache cleared` |  |
 | `Songs you stream will show up here.` |  |
+
+## Settings › Car
+
+| String | What it is |
+| --- | --- |
+| `After the rain` |  |
+| `Always shown` | Said where a switch would be, on the Home tab, which cannot be taken off the bar |
+| `Android Auto` |  |
+| `Android Auto preview` |  |
+| `Android Auto shows up to {n}. If the car is connected, changes may need it to connect again.` |  |
+| `Home in the car` |  |
+| `Morning tide` |  |
+| `Night ferry` |  |
+| `No Home items selected` |  |
+| `Tabs in the car` |  |
 
 ## Settings › Chapters
 
@@ -1672,96 +1744,232 @@ you are actually typing into, which is easier than reading it here.
 | `This chapter cannot be selected for stopping.` |  |
 | `TXT example: 00:00 Introduction. JSON uses title, start and optional end. Maximum 1 MiB.` |  |
 
+## Settings › Comments
+
+| String | What it is |
+| --- | --- |
+| `Add comment service` |  |
+| `Add custom header` |  |
+| `Authorization & headers` |  |
+| `Blocked authors` |  |
+| `Check the URL, service name and headers. Each header needs a unique name and a value.` |  |
+| `Clear comment filters` |  |
+| `Comment service {n}` |  |
+| `Comment services` |  |
+| `Complete header value` |  |
+| `Configured` |  |
+| `Connected. Comments found: {n}` |  |
+| `Connected. No comments found for this song.` |  |
+| `Could not load comment settings. Tap to retry.` |  |
+| `Could not save comment settings. Please try again.` |  |
+| `Delete comment service` |  |
+| `Delete this comment service?` |  |
+| `Disabled` |  |
+| `Edit {name}` |  |
+| `Edit comment service` |  |
+| `Enabled` |  |
+| `Enabled services are tried from top to bottom. Tap a name to edit or test it.` |  |
+| `Header name` |  |
+| `Header value` |  |
+| `Hidden comments` |  |
+| `Hide {field}` |  |
+| `Local comment filters` |  |
+| `Move {name} down` |  |
+| `Move {name} up` |  |
+| `Name (optional)` |  |
+| `Optional` |  |
+| `Paste the complete Primuse-compatible URL, including any query parameters. Use only a service you trust.` |  |
+| `Play a song first to test this service.` |  |
+| `Priority {n}` |  |
+| `Remove header {n}` |  |
+| `Service priority` |  |
+| `Service URL` |  |
+| `Show {field}` |  |
+| `Show all hidden comments and unblock all authors on this device?` |  |
+| `Test failed. Check the address and credentials.` |  |
+| `Test with current song` |  |
+| `Testing sends the current song’s details and the credentials above to this service. Saving does not run a test.` | The line under “Add custom header”, explaining it |
+| `Testing…` |  |
+| `The address changed. Confirm you trust this host or remove the saved credentials.` | The line under “Use saved credentials on the new host”, explaining it |
+| `Use saved credentials on the new host` |  |
+
 ## Settings › Customize player
 
 | String | What it is |
 | --- | --- |
+| `Add on left` |  |
+| `Add on right` |  |
+| `Album cover` | One of the values of “Player artwork style” |
 | `Always previous track` | A value of `Previous button`: never restarts, always goes back a song |
+| `AMLL background` |  |
 | `AMLL reference` | One of the values of “Player layout” |
 | `Animated cover background` | A setting: an animated cover (GIF, animated WebP) is shown full screen behind the player instead of inside the square |
 | `Applies only to the Resonus layout.` |  |
 | `Arrangement` |  |
 | `Artwork palette in full player` |  |
+| `Audio tools` |  |
 | `Background` | Section header over what is drawn behind the player. Its two values are `Plain` and `Blurred cover` |
+| `Black vinyl` | One of the values of “Player artwork style” |
 | `Blur inactive lyrics` | A switch in the Lyrics section: progressively softens synchronized lyric rows away from the current line |
-| `Bold font weight` | One of the values of “Lyrics weight” |
-| `Bottom row` |  |
+| `Bold font weight` |  |
 | `Buttons` | Which player buttons to show |
 | `Buttons next to play` |  |
-| `Centered` | One of the values of “Lyrics alignment” |
+| `Cascade` |  |
+| `Centered` |  |
+| `Check lyrics against song duration` |  |
+| `Choosing Plain or Blurred cover turns off the artwork palette.` |  |
+| `Clear translation cache` |  |
 | `Color badges by quality` |  |
+| `Colored vinyl` | One of the values of “Player artwork style” |
+| `Comments` |  |
+| `Current lyric color` |  |
 | `Customize player` |  |
 | `Customize player menu` |  |
 | `Devices` | The audio output devices to cast to |
 | `Disable online search` | A value of `Lyrics source`: only ever use the ones that came with the file |
+| `Dots` | One of the values of “Progress bar” |
+| `Download models` |  |
+| `Drag the lyrics to show the time of the highlighted line. Tap its play button to jump there.` |  |
+| `Drag to move the preview. Pinch to resize.` |  |
 | `Elements` | Which player elements to show |
+| `Embedded first` |  |
+| `Estimates word timing for line-synced songs. Original word timing and files are never changed.` |  |
+| `Fast` |  |
 | `Fit cover art` | Show the whole cover even if it is not square, instead of cropping it to fill |
 | `Floating popup glass` |  |
 | `Full-screen artwork` |  |
+| `Full-screen preview` |  |
+| `Gentle` | One of the values of “Wave feel” |
 | `Go to album` | Leave this sheet and open the album the song is on |
+| `Gradient end color` |  |
+| `Gradient start color` |  |
 | `Grouped in the middle` | One of the values of “Arrangement” |
+| `Hide preview` |  |
+| `Highlight spoken words` |  |
+| `Highlight timed words in podcast and audiobook transcripts.` |  |
 | `Icon and text` | One of the values of “Quality badge style” |
 | `Icon only` | One of the values of “Quality badge style” |
+| `Include short interludes` |  |
+| `Interlude dots` |  |
 | `Keep paused when skipping` |  |
 | `Left` | One of the values of “Lyrics alignment” |
 | `Light font weight` | One of the values of “Lyrics weight” |
+| `Line transition` |  |
+| `Lines without pronunciation keep their original text.` |  |
 | `Live audio spectrum` |  |
+| `Lively` |  |
+| `Local lyric priority` |  |
+| `Look for word-synced lyrics` |  |
+| `LRC first` | One of the values of “Local lyric priority” |
+| `Lyric lookup` |  |
+| `Lyric motion` |  |
+| `Lyric typography` |  |
+| `Lyric word bounce` |  |
 | `Lyrics alignment` |  |
 | `Lyrics background` | What is drawn behind the lyrics screen, the full screen one |
 | `Lyrics card background` | What is drawn behind the small lyrics card that peeks under the player. Not the same thing as `Lyrics background` |
+| `Lyrics controls` |  |
+| `Lyrics line spacing` |  |
 | `Lyrics size` |  |
 | `Lyrics source` | Where lyrics are looked for. Its values are the three `Prefer…`/`Disable…` lines |
 | `Lyrics weight` |  |
+| `Match translation size to original` |  |
 | `Medium font weight` | One of the values of “Lyrics weight” |
 | `Mini player` |  |
 | `Mini player blur` |  |
+| `Move left` |  |
+| `Move preview` |  |
+| `Move right` |  |
 | `No` | A setting value meaning none or zero, not the answer to a question: no crossfade, no seek buttons |
+| `Normal` | One of the values of “Progress bar” |
 | `Nothing` | A value of `On cover tap`: tapping the cover does nothing |
+| `Now playing strip` |  |
 | `On cover double tap` | Settings > Player: what tapping the album artwork twice does |
 | `On cover tap` | What tapping the cover art in the player does. One tap and two share the same values, listed below |
+| `Only generated translations for this library will be removed. Saved lyric edits and language models are kept.` |  |
+| `Only the current line and highlighted words change color. Other lines keep their existing style.` |  |
 | `Open lyrics screen` | A value of `On cover tap` |
+| `Original layout style` | One of the values of “Progress bar” |
 | `Plain` | A value of `Background`: a flat colour behind the player, no picture |
 | `Play or pause` | One of its options: the same as the play button |
 | `Player appearance` |  |
+| `Player artwork style` |  |
 | `Player background` | What is drawn behind the player: the blurred artwork, or a flat tint |
+| `Player carousel` |  |
 | `Player layout` |  |
+| `Player style and controls` |  |
 | `Prefer local lyrics` | A value of `Lyrics source`: use the ones that came with the file first |
 | `Prefer online search` | A value of `Lyrics source`: look them up on the internet first |
 | `Previous and next` | One of the values of “Buttons next to play” |
 | `Previous appearance` | One of the values of “Floating popup glass” |
 | `Previous button` | What the previous button does when a song is already playing. Its values are the two lines below it |
+| `Pulse` |  |
 | `Quality badge style` |  |
-| `Regular font weight` | One of the values of “Lyrics weight” |
+| `Ready` |  |
+| `Regular font weight` |  |
 | `Reset player appearance?` |  |
 | `Resonus layout` |  |
 | `Restart, then previous track` | A value of `Previous button`: the first press goes back to the start of this song, the second to the one before |
+| `Right` |  |
+| `Romanization` |  |
 | `Same as bottom bar` | One of the values of “Floating popup glass” |
 | `Same as More menu` | One of the values of “Floating popup glass” |
+| `Same language` |  |
 | `Sample album` |  |
-| `Sample artist` |  |
-| `Sample lyric line {n}` |  |
-| `Sample track` |  |
 | `Scroll long titles` | A title too long to fit slides sideways, over and over, instead of being cut off |
-| `Semi-bold font weight` | One of the values of “Lyrics weight” |
+| `Search AMLL by title and artist while playing a song without word timing. Manual choices, edits and offline mode take priority.` |  |
+| `Segments` | One of the values of “Progress bar” |
+| `Semi-bold font weight` |  |
 | `Show album & year` |  |
 | `Show artist card` |  |
-| `Show frequency bars on the cover while the player is visible.` | The line under “Live audio spectrum”, explaining it |
+| `Show frequency bars on the cover while the player is visible.` |  |
+| `Show lyric source` |  |
+| `Show lyric translations` |  |
 | `Show lyrics card` |  |
 | `Show lyrics on the cover` | A value of `On cover tap`: the lyrics take the cover's place, without leaving the player |
 | `Show output device name` |  |
+| `Show preview` |  |
 | `Show previous tracks` | Whether the queue keeps the songs already played, dimmed, above the current one |
 | `Show quality label` |  |
 | `Show rating` |  |
+| `Show romanization` |  |
 | `Show system volume` |  |
+| `Show translations already in your lyrics. Offline translation fills untranslated songs using installed models and never overwrites a saved translation.` |  |
+| `Shows pronunciation supplied by the lyrics, including timed readings. It can be shown together with translations.` |  |
+| `Simulate word timing` |  |
 | `Skip buttons` | The seek forward / back buttons setting |
 | `Slightly blur synchronized lyrics other than the current line to emphasize what is playing.` | Help text under that switch. Only the current synchronized lyric line stays sharp |
+| `Source language` |  |
 | `Spread across the width` | One of the values of “Arrangement” |
+| `Stage` |  |
+| `Standard` | One of the values of “Line transition” |
 | `Swap favorite and menu` | Exchange the places of those two buttons in the player, for whichever hand you hold the phone in |
+| `Swipe across the cover in portrait music playback. Tap a panel below to preview or move it.` |  |
+| `Syllable glow` |  |
+| `Syllable wave` |  |
+| `Tap lyrics to seek` |  |
+| `Target language` |  |
 | `Text only` | One of the values of “Quality badge style” |
+| `Thick` | One of the values of “Progress bar” |
+| `Thin` | One of the values of “Progress bar” |
 | `This also resets the bottom row order.` |  |
+| `Timeline while browsing` |  |
+| `Times inside` | One of the values of “Progress bar” |
 | `Timing, translation and lyric editing for the selected song.` |  |
+| `Translate missing lyrics offline` |  |
+| `Translation` |  |
+| `Translation size` |  |
+| `TTML first` | One of the values of “Local lyric priority” |
 | `Untinted glass` | One of the values of “Floating popup glass” |
+| `Up next` |  |
+| `Use romanization in place of original` |  |
+| `Uses the selected language pair while lyrics are open. Download the required models first. No lyrics are uploaded.` |  |
+| `Warn if the original timestamps extend far beyond the end of the song. No changes are made automatically.` |  |
+| `Wave feel` |  |
+| `Wavy` | One of the values of “Progress bar” |
 | `Where to get lyrics from. Online search uses LRCLIB (sends the artist and title).` |  |
+| `With a gap` | One of the values of “Progress bar” |
+| `Word timing first` |  |
 
 ## Settings › Diagnostics
 
@@ -1799,9 +2007,9 @@ you are actually typing into, which is easier than reading it here.
 | `Compact search results` |  |
 | `Default layout` |  |
 | `Lyrics first` |  |
-| `Move up` |  |
 | `Music search index` |  |
 | `Search presets change section order and density. Individual changes are saved for this account.` |  |
+| `Search preview` |  |
 | `Search result layout` |  |
 
 ## Settings › Download manager
@@ -1816,6 +2024,8 @@ you are actually typing into, which is easier than reading it here.
 | `Cancelled` |  |
 | `Choose Download from a song, album or playlist menu to add it here.` |  |
 | `Couldn't complete the action. Check your connection and try again.` |  |
+| `Current batch` |  |
+| `Download entire library` |  |
 | `Download manager` |  |
 | `Downloaded` | Badge on something whose files are on the phone |
 | `Downloading` | Section header over the download settings. A heading, not something happening right now |
@@ -1823,16 +2033,17 @@ you are actually typing into, which is easier than reading it here.
 | `Downloads continue with the screen locked or while you use other apps. Track or pause them from the download notification.` |  |
 | `Failed` |  |
 | `No download tasks yet` |  |
+| `Not enough space. Free up storage and try again.` |  |
 | `Overall progress` |  |
 | `Overall progress is based on songs. When a file size is unknown, only the received data is shown.` |  |
 | `Pause all` |  |
-| `Paused` |  |
 | `Resumes waiting downloads and retries failed songs. Cancelled tasks stay cancelled.` |  |
 | `Return online to start or continue this task.` |  |
 | `Songs in queue` |  |
 | `Start all` |  |
 | `Stops unfinished downloads. Downloaded songs are kept.` | The line under “Cancel all”, explaining it |
 | `Tap Start all to retry this song.` |  |
+| `Tap Start all to retry unfinished downloads.` |  |
 | `Unfinished downloads resume after reopening the app. Paused downloads stay paused.` |  |
 | `Unknown title` | Fallback when the file and the server have no title |
 | `Updating download queue…` |  |
@@ -1842,66 +2053,176 @@ you are actually typing into, which is easier than reading it here.
 
 | String | What it is |
 | --- | --- |
-| `All downloaded music will be removed from this device.` |  |
+| `Abnormal size or path {bad} · Unverified {unknown}` | The line under “Music files checked”, explaining it |
+| `Applies to new cached songs only. Streaming and offline downloads keep their own quality.` | The line under “Cache quality”, explaining it |
 | `Applies to new downloads only.` | The line under “Download quality”, explaining it |
+| `Apply limits now` |  |
 | `Artwork check stopped` |  |
 | `Artwork updated: {updated} · Unavailable: {failed}` |  |
 | `At “Original” quality nothing is transcoded.` |  |
-| `Automatic offline mode` | Fall into offline mode by itself when the server cannot be reached, and come back when it can |
+| `Automatic cover images` |  |
 | `Bulk artwork & lyrics` |  |
 | `Cache artwork and lyrics across your entire library.` | The line under “Bulk artwork & lyrics”, explaining it |
+| `Cache codec` |  |
+| `Cache limits` |  |
+| `Cache limits applied. Protected files are kept.` |  |
+| `Cache quality` |  |
 | `Cache size` |  |
 | `Cache songs you play` |  |
 | `Cached songs` |  |
+| `Check downloads and offline covers` |  |
+| `Check enabled libraries and estimate space before downloading missing songs.` |  |
 | `Check for new covers on the server.` | The line under “Refresh offline artwork”, explaining it |
+| `Check local music` |  |
+| `Checked {checked} · Failed {failed} · Skipped {skipped}` |  |
+| `Checked {n} songs. Tap to cancel.` |  |
 | `Checking artwork` |  |
+| `Cleanup incomplete. Review storage and try again.` |  |
+| `Clear unused download fragments older than 72 hours for {name}? Found {count} files ({size}).` |  |
 | `Could not check offline artwork` |  |
+| `Could not check these files. Try again when downloads have stopped.` |  |
+| `Could not measure downloads. Try again.` |  |
+| `Could not prepare the library download` |  |
+| `Custom artwork` |  |
+| `Delete {count} downloaded songs (about {size}) for {name}? This stops music downloads and removes automatic download playlists. Your own playlists, podcasts, other profiles and original files are kept.` |  |
 | `Delete all downloads` |  |
-| `Delete all downloads?` |  |
+| `Delete downloaded music?` |  |
 | `Download codec` |  |
+| `Download entire library` |  |
+| `Download index unavailable` |  |
+| `Download maintenance` |  |
 | `Download manager` |  |
 | `Download over Wi-Fi only` |  |
 | `Download quality` |  |
+| `Downloaded music for {name} only.` |  |
 | `Downloading` | Section header over the download settings. A heading, not something happening right now |
-| `Downloads` | In the storage bar: the room the downloaded songs take |
 | `Downloads & offline` |  |
+| `Downloads and index` |  |
+| `Downloads changed. Review them and try again.` |  |
 | `Downloads deleted` |  |
+| `Duplicate songs` |  |
+| `Excluded from the profile total.` | The line under “Playlist covers”, explaining it |
 | `Fill in missing artwork for downloaded music.` | The line under “Repair missing artwork”, explaining it |
 | `Free` | Free disk space in the storage bar (Other / Downloads / Free). Not "free of charge" |
 | `Hide unavailable songs` |  |
+| `Index checks` |  |
+| `Invalid index entries` |  |
+| `Library health` |  |
 | `Library metadata copy` | The offline copy of the library: the album, artist and playlist lists kept so the app works with no connection. Not the songs themselves, which are the downloads |
+| `Loading download index…` |  |
 | `Local library index` | A line of the storage breakdown: what the app remembers about the phone's own music files. A size, not a setting |
+| `Local music` | Music stored on the phone itself |
+| `Lyrics and local metadata` |  |
+| `Managed files for this profile. Shared data and original music files are excluded.` |  |
+| `Missing files` |  |
 | `MP3, AAC, Opus and other lossy files are downloaded as they are. Only files like FLAC are transcoded.` |  |
+| `Music {songs} · Covers {covers}` |  |
+| `Music files checked` |  |
+| `No limit` |  |
+| `No new songs to download` |  |
+| `Not enough space. Free up storage and try again.` |  |
 | `Not used` | Replaces the codec's value when that network's quality is `Original`. Nothing is transcoded then, so the codec setting has nothing to do and the row is greyed out |
 | `Offline artwork` |  |
 | `Offline library` | In the storage bar: the room the offline copy of the library takes. The same thing the line under it calls `Library metadata copy`, so the two should agree |
+| `Offline library covers` |  |
+| `Old download fragments` |  |
+| `Only over budget, unused previews expire after 1 hour instead of 3 days. Subscriptions, favorites, downloads and progress are kept.` | The line under “Podcast catalog”, explaining it |
+| `Only unused temporary files older than 72 hours.` | The line under “Old download fragments”, explaining it |
 | `Other` | Two places, and the same word does for both: in that storage bar, the space used by things other than downloads; and on an artist's page, the last shelf of the discography, holding the records that fit none of the kinds above it |
 | `Pending changes` | A line of the storage breakdown: favourites and edits made offline, waiting to go up to the server |
+| `Pending file deletions` |  |
 | `Playlist covers` | One line of the storage breakdown in Settings › Downloads: how much room the playlist cover images take. It is a size, not a setting |
+| `Podcast catalog` |  |
+| `Podcast storage` |  |
 | `Radio station art` | A line of the storage breakdown: the pictures of radio stations. A size, not a setting |
 | `Refresh offline artwork` |  |
+| `Refresh storage usage` |  |
+| `Remove old download fragments` |  |
+| `Removed {count} temporary files.` |  |
 | `Repair missing artwork` |  |
+| `Repeated file references` |  |
+| `Report missing and unindexed files without deleting anything.` | The line under “Duplicate songs”, explaining it |
+| `Retry loading the download index` |  |
+| `Same as streaming` | One of the values of “Cache quality” |
+| `Shared lyric and radio caches` |  |
 | `Simultaneous downloads` |  |
+| `Some cached songs could not be removed. Try again.` |  |
+| `Some songs have no size estimate and need additional space.` |  |
 | `Song cache` | Copies of streamed songs the app keeps by itself and deletes to make room. Not the same as Downloads, which the person chose |
 | `Songs you stream are kept on this phone and play from it next time, with or without a connection. The next song in the queue is fetched ahead, so it is not streamed at all. When the cache is full, the songs played longest ago make room.` |  |
 | `Storage used` | Section header over the bar showing what is taking up room on the phone |
+| `This profile` |  |
 | `Transcode lossless files only` |  |
+| `Unavailable` |  |
+| `Unindexed files` |  |
+| `View progress in the download manager` |  |
 | `View song progress and pause, start or cancel your download queue.` | The line under “Download manager”, explaining it |
+| `When online, idle cleanup trims automatic covers and old podcast previews in batches. Downloads and saved data can exceed these limits.` |  |
 | `Your server must support it.` |  |
 
 ## Settings › Duplicates
 
 | String | What it is |
 | --- | --- |
-| `Candidate groups: {n}` |  |
+| `{n} unchanged. Refresh to review the remaining copies.` |  |
+| `Best quality` | One of the values of “Prefer to keep” |
+| `Cancelled · {n} updated` |  |
+| `Checking for duplicates…` |  |
+| `Cleanup interrupted · {n} updated` |  |
 | `Could not read the music catalogue. Try refreshing.` |  |
-| `Duplicates and versions` |  |
+| `Different titles or durations may indicate live recordings, remasters or edits. Preview only.` |  |
+| `Dismiss` |  |
+| `Downloads` | In the storage bar: the room the downloaded songs take |
+| `Duplicate groups` |  |
+| `Duplicate overview` |  |
+| `Duplicate songs` |  |
+| `Estimated savings` |  |
+| `Finish the library download before removing copies.` |  |
+| `Hidden {n} copies` |  |
+| `Hidden only in the Songs list. Albums, playlists and the original files stay intact.` |  |
+| `Hidden songs` |  |
+| `Hide {n} duplicate copies?` |  |
+| `Hide copies` |  |
+| `Hide copies in group ({n})` |  |
+| `Hide selected copies ({n})` |  |
+| `Highest bitrate` |  |
+| `Keep at least one copy in this group.` |  |
+| `Keep copy` |  |
+| `Largest file` | One of the values of “Prefer to keep” |
+| `Matches use the same song title, artist and two-second duration bucket. Review before hiding. Original files are kept.` |  |
+| `Most recently added` |  |
 | `No duplicate candidates found` |  |
-| `Offline analysis checks only the music available in this profile.` |  |
-| `Possible alternate versions` |  |
-| `Read-only suggestions based on title, artist and duration. Different releases may be intentional. No files are deleted or changed.` |  |
+| `No hidden songs` |  |
+| `No matching songs` |  |
+| `No other versions found` |  |
+| `Only RenaSongs downloads can be removed. Shared files and queued tracks are protected. At least one separate download is kept per group.` |  |
+| `Only selected offline files in this app will be removed. The server library will not change. You can download them again.` |  |
+| `Other versions` |  |
+| `Prefer to keep` |  |
+| `Preview for 15 seconds` |  |
+| `Processing {done} of {total}` |  |
+| `Protected copy` |  |
+| `Recommended copy` |  |
+| `Remove {n} downloaded copies?` |  |
+| `Remove downloads` |  |
+| `Remove downloads in group ({n})` |  |
+| `Remove selected downloads ({n})` |  |
+| `Removed {n} downloads` |  |
+| `Reset to recommendations` |  |
+| `Restore` | Restore settings to their defaults |
+| `Restore {n} songs?` |  |
+| `Restore all shown ({n})` |  |
+| `Restored {n} songs` |  |
+| `Review copies` |  |
 | `Scan again` |  |
-| `Similar copies` |  |
+| `Show more ({n} remaining)` |  |
+| `Song, artist or album` |  |
+| `Stop preview` |  |
+| `The selected songs will reappear in the Songs list.` |  |
+| `This only hides copies from the Songs list. You can restore them here under Hidden songs. No files will be deleted.` |  |
+| `To hide` |  |
+| `To remove` |  |
+| `Unable to preview this copy on this device.` |  |
 
 ## Settings › Equalizer
 
@@ -1917,7 +2238,6 @@ you are actually typing into, which is easier than reading it here.
 | `Heavy metal` |  |
 | `Hip hop` |  |
 | `Jazz` |  |
-| `Normal` |  |
 | `Pop` |  |
 | `Preset` | An equalizer preset. Not a bitrate |
 | `Reset bands` | Put the equalizer's frequency sliders back to flat |
@@ -1939,7 +2259,7 @@ you are actually typing into, which is easier than reading it here.
 | `Adjusts app text on top of your device text size.` | The line under “Text size”, explaining it |
 | `Couldn't load the font` |  |
 | `default` | Lower case on purpose: it goes in brackets after the system font label, `System font (default)` |
-| `Default` | Sorting pill: what you get when nothing is sorted, which is the order the server keeps its songs in. Not alphabetical, and not Resonus deciding. On a playlist it is the order the list came in, which is the one you made by dragging the songs if it is an ordinary playlist and the one its rules produced if it is a smart one — hence a word that is true of both rather than "custom" or "pre-defined" |
+| `Font` |  |
 | `Load a .ttf or .otf file` |  |
 | `Loaded` |  |
 | `Make sure the file is a valid .ttf or .otf font.` |  |
@@ -2028,7 +2348,6 @@ you are actually typing into, which is easier than reading it here.
 | String | What it is |
 | --- | --- |
 | `Custom greeting` | A greeting of your own, replacing Home's "Good morning" line |
-| `Good evening` | Home's greeting. The hours it changes at are part of the language too, see TRANSLATING.md |
 | `Greeting` | Home's "Good morning" line |
 | `Leave it empty to greet you by the time of day.` | The line under “Custom greeting”, explaining it |
 | `Show greeting` | Whether Home says "Good morning" at the top |
@@ -2037,8 +2356,9 @@ you are actually typing into, which is easier than reading it here.
 
 | String | What it is |
 | --- | --- |
-| `Always shown` | Said where a switch would be, on the Home tab, which cannot be taken off the bar |
-| `Home buttons` | The icons at the top right of Home (search, history, settings), which of them show and in what order |
+| `Home buttons` | Controls which icons appear in the Home header and in what order |
+| `Server status` | The cloud icon in the Home header shows whether the music server is reachable |
+| `When the Settings icon is hidden, tap the Home title to open Settings.` | The title in the top left of Home can also be a custom name or greeting |
 
 ## Settings › Home chips
 
@@ -2047,6 +2367,72 @@ you are actually typing into, which is easier than reading it here.
 | `Home chips` | The row of tappable category chips |
 | `Show chips` | A switch over the Home chips list: turns every chip on or off at once |
 | `Show icons` |  |
+
+## Settings › Home editor
+
+| String | What it is |
+| --- | --- |
+| `{n} rows` | One of the values of “Rows per column” |
+| `1 row` |  |
+| `Arrange sections` |  |
+| `Artist cards` |  |
+| `Card width` |  |
+| `Cards` |  |
+| `Changes are saved as you edit. Hold a section to rearrange it.` |  |
+| `Circular artwork` | One of the values of “Artist cards” |
+| `Compact shelves` |  |
+| `Couldn't load home layouts` |  |
+| `Cover focus` |  |
+| `Cover size` |  |
+| `Decrease item count` |  |
+| `Default layout` |  |
+| `Default size` |  |
+| `Drag the handles to reorder sections. Tap the eye to show or hide a section.` |  |
+| `Edit {name}` |  |
+| `Enter a layout name` |  |
+| `Greeting` | Home's "Good morning" line |
+| `Grid` |  |
+| `Hidden sections` |  |
+| `Hide {field}` |  |
+| `Home appearance` |  |
+| `Home buttons` | Controls which icons appear in the Home header and in what order |
+| `Home chips` | The row of tappable category chips |
+| `Home playlist groups` |  |
+| `Home title` |  |
+| `Increase item count` |  |
+| `Items` |  |
+| `Items per section` |  |
+| `Large` |  |
+| `Large cards` |  |
+| `Large covers` |  |
+| `Layout` |  |
+| `Layout name` |  |
+| `Manage layouts` |  |
+| `Medium` |  |
+| `Medium cards` |  |
+| `Move down` |  |
+| `Move to bottom` |  |
+| `Move to top` |  |
+| `Move up` |  |
+| `No visible sections` |  |
+| `Pick a style to show quick access on Home.` |  |
+| `Playing on other devices` |  |
+| `Portrait and album covers` |  |
+| `Quick grid` | The grid of shortcut tiles on Home |
+| `Reorder {name}` |  |
+| `Reset this layout` |  |
+| `Restore section order, visibility and card styles? Playlist groups and other layouts are kept.` |  |
+| `Rows` |  |
+| `Rows per column` |  |
+| `Save as new layout` |  |
+| `Saved home layouts` |  |
+| `Shared across layouts` |  |
+| `Show {field}` |  |
+| `Small` |  |
+| `Small covers` |  |
+| `Tap the eye beside a hidden section to show it on Home.` |  |
+| `Tap the eye to show or hide a section.` |  |
+| `Visible sections` |  |
 
 ## Settings › Home layout
 
@@ -2058,11 +2444,12 @@ you are actually typing into, which is easier than reading it here.
 | `Folder browsing` | Browsing the server's folders as folders, instead of by album and artist |
 | `Greeting` | Home's "Good morning" line |
 | `Home & browsing` |  |
-| `Home buttons` | The icons at the top right of Home (search, history, settings), which of them show and in what order |
+| `Home buttons` | Controls which icons appear in the Home header and in what order |
 | `Home chips` | The row of tappable category chips |
 | `Home sections` | Reorder which sections appear on Home |
 | `Home title` |  |
 | `Playing on other devices` |  |
+| `Preview and edit Home` |  |
 | `Quick grid` | The grid of shortcut tiles on Home |
 | `Search result layout` |  |
 | `Section order and result density` |  |
@@ -2070,39 +2457,58 @@ you are actually typing into, which is easier than reading it here.
 | `With no chip pressed, Your library shows Favorites and your playlists instead of everything mixed together.` |  |
 | `Your library chips` |  |
 
+## Settings › Home playlist groups
+
+| String | What it is |
+| --- | --- |
+| `Available playlists` |  |
+| `Couldn't load home layouts` |  |
+| `Delete this playlist group?` |  |
+| `Group name` |  |
+| `Home playlist groups` |  |
+| `New playlist group` |  |
+| `Playlist groups are saved separately in each home layout.` |  |
+| `Remove group` |  |
+| `Rename playlist group` |  |
+| `Selected playlists` |  |
+| `Show all playlists on Home` |  |
+| `This playlist is currently unavailable` |  |
+| `Try again` |  |
+
 ## Settings › Home sections
 
 | String | What it is |
 | --- | --- |
 | `{n} rows` | One of the values of “Rows per column” |
-| `Cards` |  |
+| `Artist cards` |  |
+| `Circular artwork` | One of the values of “Artist cards” |
 | `Compact shelves` |  |
+| `Couldn't load home layouts` |  |
 | `Cover focus` |  |
 | `Cover size` |  |
 | `Default layout` |  |
-| `Default size` |  |
-| `Grid` |  |
+| `Delete layout` |  |
+| `Delete this saved home layout?` |  |
+| `Each layout saves its own sections, cards and playlist groups.` |  |
+| `Home appearance` |  |
+| `Home playlist groups` |  |
 | `Home sections` | Reorder which sections appear on Home |
 | `Items per section` |  |
-| `Large covers` |  |
 | `Layout` |  |
-| `Most played albums` | A section of Home: the records played most |
-| `Random albums` | A section of Home: albums picked at random, to happen upon something |
-| `Rows` |  |
+| `Layout name` |  |
+| `Portrait and album covers` |  |
+| `Rename layout` |  |
 | `Rows per column` |  |
-| `Small covers` |  |
+| `Save as new layout` |  |
+| `Saved home layouts` |  |
+| `Show every playlist` |  |
 
 ## Settings › Home title
 
 | String | What it is |
 | --- | --- |
 | `Changes only the large Home heading. A custom title replaces the greeting. Leave it empty to restore your greeting settings or the translated Home title. Saved when you finish editing.` | The line under “Home title”, explaining it |
-| `Good afternoon` | Home's greeting. The hours it changes at are part of the language too, see TRANSLATING.md |
-| `Good evening` | Home's greeting. The hours it changes at are part of the language too, see TRANSLATING.md |
-| `Good morning` | Home's greeting. The hours it changes at are part of the language too, see TRANSLATING.md |
-| `Good night` | Home's greeting, for the small hours. Spanish uses the same words as for the evening, which is fine |
 | `Home title` |  |
-| `Title preview` |  |
 
 ## Settings › Home widgets
 
@@ -2111,13 +2517,24 @@ you are actually typing into, which is easier than reading it here.
 | `Add a widget to your launcher. These use Android widgets and keep their own readable light and dark appearance.` |  |
 | `Continue podcasts` |  |
 | `Current lyrics` |  |
+| `Episode {n}` |  |
 | `Home screen widgets` |  |
-| `Listening statistics` |  |
+| `hours` |  |
+| `Its wake cuts through the stars` |  |
+| `Last 30 days` |  |
+| `Light` | The light appearance, in Settings › Theme |
+| `Listening time` |  |
 | `Listening time, play count and most listened track over the last 30 days.` |  |
 | `Long press your home screen, choose Widgets, then RenaSongs.` |  |
+| `min remaining` |  |
+| `Night ferry` |  |
 | `Open the app once after adding a widget to refresh it. No new network or catalog work runs for widgets that are not installed.` |  |
+| `Sample content` |  |
+| `The ferry leaves at midnight` |  |
+| `The last lamp slips from sight` |  |
 | `Three nearby lines, using your current lyric source, edits and timing offset. Updates when the lyric line changes.` |  |
 | `Three unfinished episodes with remaining time. Tap an episode to continue listening.` |  |
+| `Widget preview` |  |
 
 ## Settings › Interface
 
@@ -2151,48 +2568,117 @@ you are actually typing into, which is easier than reading it here.
 | String | What it is |
 | --- | --- |
 | `{n} items` | How many things the server's scan has found so far |
+| `Abnormal size or path {bad} · Unverified {unknown}` | The line under “Music files checked”, explaining it |
 | `Add another folder` | Adds one more phone folder to the local profile's list |
 | `All the music on your device.` | The line under `Scan the whole phone` |
+| `Apply limits now` |  |
+| `Automatic cover images` |  |
 | `Cache cleared` | Toast: what was remembered from the server was thrown away. Downloads are untouched |
+| `Cache limits` |  |
+| `Cache limits applied. Protected files are kept.` |  |
 | `Change source` | The music source (which server, or local). Not source code |
+| `Check downloads and offline covers` |  |
+| `Check local music` |  |
+| `Checked {checked} · Failed {failed} · Skipped {skipped}` |  |
 | `Choose a folder (recommended)` | One of the two ways to find the phone's own music: point at a folder |
 | `Choose which libraries appear across the app.` | The line under “Scan now”, explaining it |
+| `Cleanup incomplete. Review storage and try again.` |  |
 | `Clear cache` | Throw away what was remembered from the server. Downloads are not touched |
-| `Clears browsing data, artwork and temporary exports. Your downloads stay on this device.` | The line under “Clear cache”, explaining it |
+| `Clear shared browsing data, temporary images and exports across profiles. Keep downloads, offline covers and local edits.` | The line under “Clear cache”, explaining it |
+| `Clear unused download fragments older than 72 hours for {name}? Found {count} files ({size}).` |  |
+| `Could not check these files. Try again when downloads have stopped.` |  |
+| `Could not measure downloads. Try again.` |  |
 | `Couldn't rescan` | Toast: going through the phone's own files failed |
 | `Couldn't start the scan` | Toast: the server refused to start a scan |
+| `Custom artwork` |  |
+| `Delete {count} downloaded songs (about {size}) for {name}? This stops music downloads and removes automatic download playlists. Your own playlists, podcasts, other profiles and original files are kept.` |  |
+| `Delete downloaded music?` |  |
 | `Device` | In offline mode, where the phone's own music is read from: the whole device, as opposed to `Folder`, one folder you picked. Not a server library |
+| `Download index unavailable` |  |
+| `Download maintenance` |  |
+| `Downloaded music for {name} only.` |  |
+| `Downloads and index` |  |
+| `Downloads changed. Review them and try again.` |  |
+| `Downloads deleted` |  |
+| `Duplicate songs` |  |
+| `Excluded from the profile total.` | The line under “Playlist covers”, explaining it |
 | `Folder` | In offline mode, where the phone's own music is read from: one folder you picked, as opposed to `Device`, the whole phone |
+| `Free` | Free disk space in the storage bar (Other / Downloads / Free). Not "free of charge" |
+| `Index checks` |  |
+| `Invalid index entries` |  |
 | `Keep at least one folder` | Refusing to remove the last folder of a local profile, which would leave it with no music |
 | `Keep at least one library on` | Toast: at least one of the server's libraries has to stay ticked |
 | `Last checked` |  |
 | `Last scan` |  |
 | `Libraries` | Section header over the server's libraries, when it has more than one |
+| `Library health` |  |
+| `Library metadata copy` | The offline copy of the library: the album, artist and playlist lists kept so the app works with no connection. Not the songs themselves, which are the downloads |
 | `Library updated` | Toast after the phone finished going through its own files |
+| `Loading download index…` |  |
+| `Local library index` | A line of the storage breakdown: what the app remembers about the phone's own music files. A size, not a setting |
 | `Local music` | Music stored on the phone itself |
+| `Lyrics and local metadata` |  |
+| `Managed files for this profile. Shared data and original music files are excluded.` |  |
+| `Missing files` |  |
+| `Music {songs} · Covers {covers}` |  |
+| `Music files checked` |  |
 | `Music folders` | Settings > Local music: the list of phone folders the local profile reads its music from |
+| `No limit` |  |
 | `Not checked yet` |  |
+| `Offline library` | In the storage bar: the room the offline copy of the library takes. The same thing the line under it calls `Library metadata copy`, so the two should agree |
+| `Offline library covers` |  |
+| `Old download fragments` |  |
+| `Only over budget, unused previews expire after 1 hour instead of 3 days. Subscriptions, favorites, downloads and progress are kept.` | The line under “Podcast catalog”, explaining it |
 | `Only the music in the folder you choose.` | The line under `Choose a folder (recommended)` |
+| `Only unused temporary files older than 72 hours.` | The line under “Old download fragments”, explaining it |
 | `OpenList music` |  |
+| `Other` | Two places, and the same word does for both: in that storage bar, the space used by things other than downloads; and on an artist's page, the last shelf of the discography, holding the records that fit none of the kinds above it |
+| `Pending changes` | A line of the storage breakdown: favourites and edits made offline, waiting to go up to the server |
+| `Pending file deletions` |  |
+| `Playlist covers` | One line of the storage breakdown in Settings › Downloads: how much room the playlist cover images take. It is a size, not a setting |
+| `Podcast catalog` |  |
+| `Podcast storage` |  |
+| `Radio station art` | A line of the storage breakdown: the pictures of radio stations. A size, not a setting |
+| `Refresh storage usage` |  |
+| `Remove old download fragments` |  |
+| `Removed {count} temporary files.` |  |
+| `Repeated file references` |  |
+| `Report missing and unindexed files without deleting anything.` | The line under “Duplicate songs”, explaining it |
 | `Rescan` | Trigger the server's library scan again |
 | `Rescanning your music…` | The phone is going through its own files again, offline |
+| `Retry loading the download index` |  |
 | `Scan` | Trigger the server's library scan |
 | `Scan now` | Ask the server to look for new music |
 | `Scan started` | Toast: the server is now looking for new music |
 | `Scan status` | How the server's library scan is going |
 | `Scan the whole phone` | The other way: look everywhere for audio files |
 | `Scanning…` | The server is looking for new music right now |
+| `Shared lyric and radio caches` |  |
+| `Some temporary files could not be cleared. Try again.` |  |
+| `Song cache` | Copies of streamed songs the app keeps by itself and deletes to make room. Not the same as Downloads, which the person chose |
 | `Source` | The music source (which server, or local). Not source code |
 | `Source updated` | Toast after changing where music is read from |
 | `Storage` | Section header over the cache |
+| `Storage used` | Section header over the bar showing what is taking up room on the phone |
 | `That folder is already there` | The folder just picked is already in the local profile's list |
+| `This profile` |  |
+| `Unavailable` |  |
+| `Unindexed files` |  |
 | `We need permission to read your device music.` | Android has not granted access to the phone's files yet |
+| `When online, idle cleanup trims automatic covers and old podcast previews in batches. Downloads and saved data can exceed these limits.` |  |
 | `Where should we get your music?` | Heading when choosing where the phone's own music is read from |
 
 ## Settings › Library chips
 
 | String | What it is |
 | --- | --- |
+| `Category icons` |  |
+| `Colorful` |  |
+| `Favorite icon` |  |
+| `Heart` |  |
+| `Library icons` |  |
+| `Simple` | One of the values of “Category icons” |
+| `Star` | One of the values of “Favorite icon” |
 | `Your library chips` |  |
 
 ## Settings › Listening stats
@@ -2201,15 +2687,15 @@ you are actually typing into, which is easier than reading it here.
 | --- | --- |
 | `{date}: {time}, {n} plays` |  |
 | `{n} days` |  |
-| `{n} plays` |  |
 | `30 days` |  |
 | `7 days` | One of the values of “Report period” |
 | `A session counts after 30 seconds, or half of a shorter song.` |  |
-| `Active days` |  |
 | `All recorded listening` |  |
 | `All time` |  |
 | `All-time most played` |  |
 | `Average per active day` |  |
+| `Based on tracks with a genre tag.` |  |
+| `Busiest hour: {hour}` |  |
 | `By listening time` | One of the values of “Ranking order” |
 | `By play count` |  |
 | `Calendar month` |  |
@@ -2224,9 +2710,10 @@ you are actually typing into, which is easier than reading it here.
 | `Hours` |  |
 | `How listening is counted` |  |
 | `Less` |  |
+| `Listening by genre` |  |
+| `Listening by hour` |  |
 | `Listening calendar` |  |
 | `Listening rankings` |  |
-| `Listening statistics` |  |
 | `Listening statistics are unavailable` |  |
 | `Listening time` |  |
 | `Listening time chart` |  |
@@ -2237,12 +2724,12 @@ you are actually typing into, which is easier than reading it here.
 | `Minutes` |  |
 | `Music, podcasts and audiobooks are recorded separately from this version. Earlier totals are preserved without guessing their content type.` |  |
 | `Next month` |  |
+| `No hourly or genre details for this period.` |  |
 | `No items available for this ranking` |  |
 | `No listening recorded` |  |
 | `No listening recorded in this period. Try another range or play something to start your report.` |  |
 | `On this device` |  |
 | `Only actual advancing playback is counted. Seeking and buffering are excluded.` |  |
-| `Play count` |  |
 | `Previous month` |  |
 | `Qualified plays` |  |
 | `Rank {n}: {title}` |  |
@@ -2260,6 +2747,7 @@ you are actually typing into, which is easier than reading it here.
 | `Showing top {n} of {total}` |  |
 | `Tap a day to see listening details` |  |
 | `Tap the chart to see details` |  |
+| `These charts use listening recorded after this feature was added.` |  |
 | `Uses the existing server or local play counter.` | The line under “All-time most played”, explaining it |
 | `Your listening` |  |
 | `Your listening in {year}` |  |
@@ -2287,7 +2775,6 @@ you are actually typing into, which is easier than reading it here.
 
 | String | What it is |
 | --- | --- |
-| `Active days` |  |
 | `Could not create the listening poster.` |  |
 | `Created on this device from your recorded listening.` |  |
 | `Hours` |  |
@@ -2309,21 +2796,30 @@ you are actually typing into, which is easier than reading it here.
 | --- | --- |
 | `Alias preview` |  |
 | `Apply exact aliases` |  |
+| `Artist credit to preview` |  |
 | `Artist ID` |  |
+| `Artist name display` |  |
 | `Canonical display name` |  |
 | `Correct current song metadata` |  |
 | `Corrected songs` |  |
 | `Could not save aliases. Check exact names and avoid aliases already assigned to another artist.` |  |
 | `Enter a display name to preview.` |  |
+| `Enter a visible joiner, up to 32 separators of 32 characters and up to 256 protected names of 256 characters.` |  |
 | `Exact aliases, one full name per line` |  |
 | `Exact artist aliases` |  |
+| `Format combined artist names` |  |
+| `Join names with` |  |
 | `Local corrections` |  |
 | `Local display correction` | The line under “Preview affected loaded items”, explaining it |
 | `Map explicitly entered full names to one display name. This never merges artist IDs, moves music or matches similar names automatically.` |  |
 | `No matching loaded items.` |  |
+| `Preview a credit below, then save to change artist labels on tracks, albums and the player. Original tags, aliases and artist links stay intact.` |  |
 | `Preview affected loaded items` |  |
 | `Preview uses already loaded items only. No full-library scan is started.` |  |
+| `Protected artist names, one per line` |  |
+| `Restore artist name defaults?` |  |
 | `Saved alias mappings` |  |
+| `Separators, one per line` |  |
 | `Undo this alias mapping` |  |
 
 ## Settings › Long audio
@@ -2337,7 +2833,6 @@ you are actually typing into, which is easier than reading it here.
 | `Continue playing` |  |
 | `Could not save or open this audio. Please retry.` |  |
 | `Delete bookmark` |  |
-| `Load more` |  |
 | `Long audio and bookmarks` |  |
 | `Long-audio data could not be read or saved. Existing bookmarks are retained.` |  |
 | `No saved long audio yet` |  |
@@ -2368,14 +2863,12 @@ you are actually typing into, which is easier than reading it here.
 | `Analyze current track` |  |
 | `Analyze missing loudness while using the app` |  |
 | `Analyze the full current album` |  |
-| `Automatic` | A value of `Normalize volume`: let the app decide between per track and per album |
 | `By album` | Volume normalization (ReplayGain) mode: even out loudness album by album |
 | `By track` | Volume normalization (ReplayGain) mode: even out loudness track by track |
 | `Cancel analysis` |  |
 | `Choose between one and 200 tracks` |  |
 | `Choose tracks from one album` |  |
 | `Clear loudness analysis cache` |  |
-| `Download the audio or choose a local file first` |  |
 | `Invalid loudness energy` |  |
 | `Invalid or excessive album loudness data` |  |
 | `Local audio is unavailable` |  |
@@ -2422,7 +2915,6 @@ you are actually typing into, which is easier than reading it here.
 | `Follow the source preference in Lyrics settings.` | The line under “Automatic lyrics”, explaining it |
 | `Local LRC file` |  |
 | `Local TTML file` |  |
-| `LRCLIB` |  |
 | `Lyric source saved for this song` |  |
 | `Metadata provider` |  |
 | `No cached lyric candidates yet. Refresh sources or search LRCLIB.` |  |
@@ -2437,7 +2929,7 @@ you are actually typing into, which is easier than reading it here.
 | `Refresh local and server sources` |  |
 | `Sends this song’s artist and title to LRCLIB only when you tap.` |  |
 | `Server lyrics` |  |
-| `Show translation and romanization already supplied by the file or server. No automatic translation is performed.` |  |
+| `Show translation and romanization already supplied by the file or server. No automatic translation is performed.` | The line under “Find LRCLIB candidates”, explaining it |
 | `Synchronized lyrics` |  |
 | `Use these lyrics` |  |
 
@@ -2445,42 +2937,105 @@ you are actually typing into, which is easier than reading it here.
 
 | String | What it is |
 | --- | --- |
+| `Audio tools` |  |
 | `Background` | Section header over what is drawn behind the player. Its two values are `Plain` and `Blurred cover` |
 | `Blur inactive lyrics` | A switch in the Lyrics section: progressively softens synchronized lyric rows away from the current line |
-| `Bold font weight` | One of the values of “Lyrics weight” |
-| `Centered` | One of the values of “Lyrics alignment” |
+| `Bold font weight` |  |
+| `Cascade` |  |
+| `Centered` |  |
+| `Check lyrics against song duration` |  |
+| `Clear translation cache` |  |
+| `Current lyric color` |  |
 | `Disable online search` | A value of `Lyrics source`: only ever use the ones that came with the file |
+| `Download models` |  |
+| `Drag the lyrics to show the time of the highlighted line. Tap its play button to jump there.` |  |
+| `Drag to move the preview. Pinch to resize.` |  |
+| `Embedded first` |  |
+| `Estimates word timing for line-synced songs. Original word timing and files are never changed.` |  |
+| `Fast` |  |
+| `Full-screen preview` |  |
+| `Gentle` | One of the values of “Wave feel” |
+| `Gradient end color` |  |
+| `Gradient start color` |  |
+| `Hide preview` |  |
+| `Highlight spoken words` |  |
+| `Highlight timed words in podcast and audiobook transcripts.` |  |
+| `Include short interludes` |  |
+| `Interlude dots` |  |
 | `Left` | One of the values of “Lyrics alignment” |
 | `Light font weight` | One of the values of “Lyrics weight” |
+| `Line transition` |  |
+| `Lines without pronunciation keep their original text.` |  |
+| `Lively` |  |
+| `Local lyric priority` |  |
+| `Look for word-synced lyrics` |  |
+| `LRC first` | One of the values of “Local lyric priority” |
+| `Lyric lookup` |  |
+| `Lyric motion` |  |
+| `Lyric typography` |  |
+| `Lyric word bounce` |  |
 | `Lyrics alignment` |  |
 | `Lyrics background` | What is drawn behind the lyrics screen, the full screen one |
 | `Lyrics card background` | What is drawn behind the small lyrics card that peeks under the player. Not the same thing as `Lyrics background` |
+| `Lyrics controls` |  |
+| `Lyrics line spacing` |  |
 | `Lyrics size` |  |
 | `Lyrics source` | Where lyrics are looked for. Its values are the three `Prefer…`/`Disable…` lines |
 | `Lyrics weight` |  |
+| `Match translation size to original` |  |
 | `Medium font weight` | One of the values of “Lyrics weight” |
+| `Move preview` |  |
+| `Only generated translations for this library will be removed. Saved lyric edits and language models are kept.` |  |
+| `Only the current line and highlighted words change color. Other lines keep their existing style.` |  |
 | `Plain` | A value of `Background`: a flat colour behind the player, no picture |
 | `Prefer local lyrics` | A value of `Lyrics source`: use the ones that came with the file first |
 | `Prefer online search` | A value of `Lyrics source`: look them up on the internet first |
-| `Regular font weight` | One of the values of “Lyrics weight” |
-| `Semi-bold font weight` | One of the values of “Lyrics weight” |
+| `Pulse` |  |
+| `Ready` |  |
+| `Regular font weight` |  |
+| `Right` |  |
+| `Romanization` |  |
+| `Same language` |  |
+| `Search AMLL by title and artist while playing a song without word timing. Manual choices, edits and offline mode take priority.` |  |
+| `Semi-bold font weight` |  |
+| `Show lyric source` |  |
+| `Show lyric translations` |  |
 | `Show lyrics card` |  |
+| `Show preview` |  |
+| `Show romanization` |  |
+| `Show translations already in your lyrics. Offline translation fills untranslated songs using installed models and never overwrites a saved translation.` |  |
+| `Shows pronunciation supplied by the lyrics, including timed readings. It can be shown together with translations.` |  |
+| `Simulate word timing` |  |
 | `Slightly blur synchronized lyrics other than the current line to emphasize what is playing.` | Help text under that switch. Only the current synchronized lyric line stays sharp |
+| `Source language` |  |
+| `Standard` | One of the values of “Line transition” |
+| `Syllable glow` |  |
+| `Syllable wave` |  |
+| `Tap lyrics to seek` |  |
+| `Target language` |  |
+| `Timeline while browsing` |  |
 | `Timing, translation and lyric editing for the selected song.` |  |
+| `Translate missing lyrics offline` |  |
+| `Translation` |  |
+| `Translation size` |  |
+| `TTML first` | One of the values of “Local lyric priority” |
+| `Use romanization in place of original` |  |
+| `Uses the selected language pair while lyrics are open. Download the required models first. No lyrics are uploaded.` |  |
+| `Warn if the original timestamps extend far beyond the end of the song. No changes are made automatically.` |  |
+| `Wave feel` |  |
 | `Where to get lyrics from. Online search uses LRCLIB (sends the artist and title).` |  |
+| `Word timing first` |  |
 
 ## Settings › Lyrics tools
 
 | String | What it is |
 | --- | --- |
-| `Align lyric words` |  |
 | `Could not save lyric timing` |  |
 | `Edit and export lyrics` |  |
 | `Lyric poster` |  |
 | `Lyric timing` |  |
 | `Lyric timing could not be loaded. Your saved values have not been changed.` |  |
 | `Negative values show lyrics earlier; positive values show them later. Saved for this song only.` | The line under “Lyric timing”, explaining it |
-| `Offline lyric translation` |  |
 | `Original lyric files and downloaded copies stay unchanged.` |  |
 | `Preview lyrics` |  |
 | `Reset this song timing` |  |
@@ -2518,7 +3073,6 @@ you are actually typing into, which is easier than reading it here.
 | `Lyrics follow your current source settings and keep word-by-word timing when available. Existing cached items are skipped; each scan adds only what is missing.` |  |
 | `Newly cached` |  |
 | `Not selected` |  |
-| `Paused` |  |
 | `Paused after switching accounts. Return to the original account to continue its task.` |  |
 | `Paused by Wi-Fi only. Connect to Wi-Fi, then continue.` |  |
 | `Paused while the app was in the background. Tap Continue when you are ready.` |  |
@@ -2594,13 +3148,10 @@ you are actually typing into, which is easier than reading it here.
 | `Address updated` | Toast |
 | `Automatic URL switching` | Try the addresses and use whichever answers, so leaving the house needs nothing done by hand |
 | `Back online` | The toast shown when the server answers again and the app comes out of offline mode |
-| `Checking…` |  |
 | `Couldn't reach this address with your account.` | Validation message: nothing answered there, or the account was refused |
 | `Edit server address` | Title of the same dialog when changing one |
 | `In use` |  |
 | `Local` | An address on the same network (LAN). Nothing to do with the local profile |
-| `Network` |  |
-| `Not responding` |  |
 | `Remote` | An address reachable from outside the home network |
 | `Server addresses` | Section header: a profile can have several addresses for the same account, one at home and one from outside |
 | `This address is already in the list.` | Validation message: that one is already there |
@@ -2621,11 +3172,9 @@ you are actually typing into, which is easier than reading it here.
 | `Hide album version` | One of the values of “Album version display” |
 | `Minidisc` |  |
 | `More rounded` |  |
-| `Page layouts` |  |
 | `Playlist page style` |  |
 | `Primuse` | One of the values of “Album page style” |
 | `Rounded` |  |
-| `Song lists` | The setting for how song lists look |
 | `Spotify style` |  |
 | `Square` | One of the values of “Cover corners” |
 | `Switch page layouts instantly. Your playback, downloads, theme and glass settings stay as configured.` |  |
@@ -2641,6 +3190,7 @@ you are actually typing into, which is easier than reading it here.
 | `Couldn't load pending marks.` |  |
 | `Find matching songs` |  |
 | `Keep pending` |  |
+| `Local libraries keep ratings pending. They are included in personal backups.` |  |
 | `No pending marks` |  |
 | `Pending favourites and ratings` |  |
 | `Rating` | The stars given to the song. Not a bitrate, not a review |
@@ -2653,40 +3203,62 @@ you are actually typing into, which is easier than reading it here.
 
 | String | What it is |
 | --- | --- |
+| `{added} new parts, {reused} reused` |  |
+| `{lyrics} selected lyrics, {artwork} images. Lyrics require an exact recording match.` |  |
 | `{matched} matched, {unmatched} need review` |  |
 | `{n} artwork files omitted from backup` |  |
 | `{n} playlists` |  |
 | `{n} rating conflicts` |  |
+| `Appearance and glass` |  |
 | `Apply restore` |  |
 | `Audio URLs are not supported in local podcast backups` |  |
+| `Automatic rollback incomplete. Retry Undo.` |  |
 | `Back up favorites, ratings, your playlists, bookmarks, lyric edits, listening history and appearance. Music files and account passwords are excluded.` |  |
+| `Backup contents` |  |
 | `Backup exported` |  |
-| `Cancelled. Completed changes remain.` |  |
+| `Backup file is too large` |  |
+| `Backup folder incomplete or damaged.` |  |
+| `Cancelled` |  |
 | `Choose backup and preview` |  |
+| `Compact backup without artwork or fonts` |  |
+| `Continue` |  |
+| `Custom artwork` |  |
+| `Custom font unavailable or too large.` |  |
 | `Existing playlists stay intact. Missing tracks remain as placeholders in restored playlists; ambiguous versions wait for your choice.` |  |
 | `Export personal backup` |  |
-| `If interrupted, completed changes remain. Reopen the backup to continue.` |  |
+| `Favorites, ratings and playlists` |  |
+| `For large libraries choose a dedicated folder. Keep all parts together. Open the dated manifest and select its folder to restore. Playlists over 10,000 entries are split in order.` |  |
+| `History, pins and playback` |  |
+| `Incremental folder backup` |  |
 | `Invalid local podcast backup` |  |
 | `Keep as missing track` |  |
 | `Large or unavailable images can be selected again after restore.` |  |
+| `Local changes were rolled back.` |  |
+| `Local edits` |  |
 | `Local podcast profile changed` |  |
 | `Matching library` |  |
-| `Merge favorites, ratings and new playlists` |  |
+| `Merging favorites and playlists cannot be undone. Local libraries keep imported ratings as pending marks.` |  |
+| `Metadata and providers` |  |
+| `One local restore point per account is kept. Each new local restore replaces it.` |  |
 | `Personal backup and restore` |  |
 | `Reading library metadata` |  |
 | `Reading local metadata and artwork` |  |
 | `Reading personal settings` |  |
 | `Reading playlists` |  |
 | `Replace conflicting ratings` |  |
-| `Restore appearance and glass settings` |  |
 | `Restore completed: {n} actions` |  |
-| `Restore local edits, bookmarks and history` |  |
 | `Restore local podcast progress only to the same library source` |  |
 | `Restore preview` |  |
 | `Restoring personal data` |  |
+| `Revert the affected local categories to their previous state? Later changes to those categories may be lost. Server changes remain.` |  |
+| `Selected lyrics` |  |
+| `Selected lyrics and timing` |  |
+| `Stopping safely…` |  |
 | `This is a different library. ID-based local edits, sessions and bookmarks will not be applied. Songs are matched by metadata.` |  |
 | `Tracks needing a match` |  |
+| `Undo local restore` |  |
 | `Unmatched album and artist favorites are skipped. Songs can be matched below.` |  |
+| `Writes favorites, ratings and playlists to the server. Undo only restores local changes.` |  |
 
 ## Settings › Personalization
 
@@ -2696,6 +3268,7 @@ you are actually typing into, which is easier than reading it here.
 | `Appearance, accent color and artwork colors` |  |
 | `Apple Music or Spotify, album, playlist and song lists` |  |
 | `Bottom tabs, startup page, swipes and haptics` |  |
+| `Font` |  |
 | `Glass presets and material parameters` |  |
 | `Glass tuning` |  |
 | `Home & browsing` |  |
@@ -2705,8 +3278,8 @@ you are actually typing into, which is easier than reading it here.
 | `Language` |  |
 | `Lyric language fonts` |  |
 | `Navigation & gestures` |  |
-| `Page layouts` |  |
 | `Pages & browsing` |  |
+| `Preview and edit Home` |  |
 | `Theme` | The screen where the appearance and the accent colour are chosen, and the name of the row that opens it |
 | `Theme & text` |  |
 
@@ -2717,47 +3290,84 @@ you are actually typing into, which is easier than reading it here.
 | `{n} ms` |  |
 | `A–B repeat` |  |
 | `Always` | A value of when a downloaded song is played from the file instead of streamed |
+| `App volume level` |  |
 | `At “Original” quality nothing is transcoded.` |  |
-| `Automatic` | A value of `Normalize volume`: let the app decide between per track and per album |
 | `Autoplay` | When the queue runs out, keep playing with similar songs instead of stopping |
 | `By album` | Volume normalization (ReplayGain) mode: even out loudness album by album |
 | `By track` | Volume normalization (ReplayGain) mode: even out loudness track by track |
 | `Crossfade` | One song fading into the next |
+| `Crossfade mode` |  |
+| `Default spoken audio speed` |  |
+| `Enhance speech` |  |
 | `Equalizer` |  |
+| `Fixed duration` | One of the values of “Crossfade mode” |
+| `Follow music speed` |  |
+| `For mixes and autoplay. Server first fills gaps with related tracks. Server only stops if the server has no matches.` | The line under “Song radio source”, explaining it |
+| `Gapless playback` |  |
+| `Headset button shortcuts` |  |
+| `Hold previous or next` |  |
+| `Independent app volume` |  |
+| `Keep original button` |  |
 | `Keep screen on` |  |
 | `Linked songs in shuffle` |  |
 | `Local loudness analysis` |  |
+| `Longer pauses rewind further, up to the selected limit.` | The line under “Smart rewind on resume”, explaining it |
 | `Mobile data` | Group header under `Streaming`: the settings that apply on mobile data, as opposed to Wi-Fi |
 | `MP3, AAC, Opus and other lossy files stream as they are. Only files like FLAC are transcoded.` |  |
 | `Never` | A value of `Play downloaded songs from the phone`: always stream, never use the file on the phone. The share sheet's own "never expires" is a separate key, `Never::expiry`, so a language that needs two different words can have them |
 | `No` | A setting value meaning none or zero, not the answer to a question: no crossfade, no seek buttons |
 | `Normalize volume` |  |
 | `Not used` | Replaces the codec's value when that network's quality is `Original`. Nothing is transcoded then, so the codec setting has nothing to do and the row is greyed out |
+| `On launch` |  |
 | `On mobile data only` | A value of when a downloaded song is played from the file instead of streamed |
 | `On opening with nothing playing, take the newer queue another player left on the server.` |  |
 | `Only if it is the original file` | One of the values of “Play downloaded songs from the phone” |
 | `Pause and resume fade` |  |
 | `Pick up the queue from other players` | A switch: whether to take the queue another player left on the server when the app is opened with nothing playing |
 | `Play downloaded songs from the phone` |  |
-| `Play similar songs when the queue ends. Mixes always do.` | The line under “Autoplay”, explaining it |
+| `Play music on launch` |  |
+| `Play similar songs when the queue ends. Mixes always do.` |  |
 | `Playback` |  |
 | `Playback & sound` |  |
 | `Playback assists` |  |
 | `Playing the file costs no data. Choose otherwise if your downloads are smaller copies. Offline, the file is always used.` |  |
+| `Podcasts and audiobooks` |  |
 | `Pre-amp` | A gain in decibels applied on top of normalization, for when everything ends up too quiet |
 | `Preload upcoming tracks` |  |
+| `Prepare the next track in the player before this one ends. Available when crossfade is off.` |  |
+| `Press twice for next and three times for previous. A single press waits briefly for more taps.` | The line under “Headset button shortcuts”, explaining it |
+| `Preview adjacent tracks` | One of the values of “Hold previous or next” |
+| `Remember music position` |  |
+| `Resume the last song when opening the app from a cold start. Calls and audio from other apps take priority.` |  |
 | `Scrobbling` | Reporting a song as played, to the user's own server and from there to Last.fm or ListenBrainz. The title of its own screen and the row that opens it. The word comes from Last.fm and most languages keep it; use whatever those services call it in yours if they do |
+| `Seek at constant speed` | One of the values of “Hold previous or next” |
+| `Seek with acceleration` | One of the values of “Hold previous or next” |
+| `Server first` | One of the values of “Song radio source” |
+| `Server only` | One of the values of “Song radio source” |
+| `Settings saved for a show or book take priority.` | The line under “Default spoken audio speed”, explaining it |
+| `Shorten silent pauses` |  |
+| `Show favorite on lock screen` |  |
+| `Show the full queue as a single list. The highlight follows playback without moving tracks.` |  |
 | `Shuffle preference` |  |
+| `Skip back instead of previous` |  |
+| `Skip forward instead of next` |  |
 | `Skip leading and trailing silence` |  |
+| `Smart mode uses the track tempo and duration. Consecutive album tracks stay together.` | The line under “Crossfade mode”, explaining it |
+| `Smart overlap` | One of the values of “Crossfade mode” |
+| `Smart rewind on resume` |  |
+| `Song radio source` |  |
 | `Sound` | Section header: normalization and the pre-amp |
 | `Streaming` | Section header: everything about music coming from the server as it plays |
 | `Streaming codec (mobile data)` |  |
 | `Streaming codec (Wi-Fi)` |  |
 | `Streaming quality (mobile data)` |  |
 | `Streaming quality (Wi-Fi)` |  |
+| `The player slider adjusts this app only. Hardware buttons still control system volume.` |  |
+| `Tracks to preload` |  |
 | `Transcode lossless files only` |  |
 | `Uses your files' ReplayGain tags.` | The line under “Normalize volume”, explaining it |
 | `Warn about battery optimization` |  |
+| `When off, the restored song starts at the beginning. Podcast and audiobook progress is kept.` |  |
 | `Your server must support it.` |  |
 
 ## Settings › Playback assists
@@ -2780,39 +3390,60 @@ you are actually typing into, which is easier than reading it here.
 
 | String | What it is |
 | --- | --- |
+| `Add on left` |  |
+| `Add on right` |  |
+| `Album cover` | One of the values of “Player artwork style” |
 | `Always previous track` | A value of `Previous button`: never restarts, always goes back a song |
+| `AMLL background` |  |
 | `AMLL reference` | One of the values of “Player layout” |
 | `Animated cover background` | A setting: an animated cover (GIF, animated WebP) is shown full screen behind the player instead of inside the square |
 | `Applies only to the Resonus layout.` |  |
 | `Artwork palette in full player` |  |
-| `Bottom row` |  |
+| `Black vinyl` | One of the values of “Player artwork style” |
 | `Buttons` | Which player buttons to show |
 | `Buttons next to play` |  |
+| `Choosing Plain or Blurred cover turns off the artwork palette.` |  |
 | `Color badges by quality` |  |
+| `Colored vinyl` | One of the values of “Player artwork style” |
+| `Comment services` |  |
+| `Comments` |  |
 | `Customize player` |  |
 | `Customize player menu` |  |
+| `Dots` | One of the values of “Progress bar” |
+| `Drag to move the preview. Pinch to resize.` |  |
 | `Elements` | Which player elements to show |
 | `Fit cover art` | Show the whole cover even if it is not square, instead of cropping it to fill |
 | `Floating popup glass` |  |
 | `Full-screen artwork` |  |
+| `Full-screen preview` |  |
 | `Go to album` | Leave this sheet and open the album the song is on |
+| `Hide preview` |  |
 | `Icon and text` | One of the values of “Quality badge style” |
 | `Icon only` | One of the values of “Quality badge style” |
 | `Keep paused when skipping` |  |
 | `Live audio spectrum` |  |
 | `Mini player` |  |
 | `Mini player blur` |  |
+| `Move left` |  |
+| `Move preview` |  |
+| `Move right` |  |
 | `No` | A setting value meaning none or zero, not the answer to a question: no crossfade, no seek buttons |
+| `Normal` | One of the values of “Progress bar” |
 | `Nothing` | A value of `On cover tap`: tapping the cover does nothing |
+| `Now playing strip` |  |
 | `On cover double tap` | Settings > Player: what tapping the album artwork twice does |
 | `On cover tap` | What tapping the cover art in the player does. One tap and two share the same values, listed below |
 | `Open lyrics screen` | A value of `On cover tap` |
+| `Original layout style` | One of the values of “Progress bar” |
 | `Plain` | A value of `Background`: a flat colour behind the player, no picture |
 | `Play or pause` | One of its options: the same as the play button |
 | `Player & lyrics` |  |
 | `Player appearance` |  |
+| `Player artwork style` |  |
 | `Player background` | What is drawn behind the player: the blurred artwork, or a flat tint |
+| `Player carousel` |  |
 | `Player layout` |  |
+| `Player style and controls` |  |
 | `Previous and next` | One of the values of “Buttons next to play” |
 | `Previous appearance` | One of the values of “Floating popup glass” |
 | `Previous button` | What the previous button does when a song is already playing. Its values are the two lines below it |
@@ -2822,34 +3453,86 @@ you are actually typing into, which is easier than reading it here.
 | `Same as bottom bar` | One of the values of “Floating popup glass” |
 | `Same as More menu` | One of the values of “Floating popup glass” |
 | `Scroll long titles` | A title too long to fit slides sideways, over and over, instead of being cut off |
+| `Segments` | One of the values of “Progress bar” |
 | `Show album & year` |  |
 | `Show artist card` |  |
-| `Show frequency bars on the cover while the player is visible.` | The line under “Live audio spectrum”, explaining it |
+| `Show frequency bars on the cover while the player is visible.` |  |
 | `Show lyrics on the cover` | A value of `On cover tap`: the lyrics take the cover's place, without leaving the player |
 | `Show output device name` |  |
+| `Show preview` |  |
 | `Show previous tracks` | Whether the queue keeps the songs already played, dimmed, above the current one |
 | `Show quality label` |  |
 | `Show rating` |  |
 | `Show system volume` |  |
 | `Skip buttons` | The seek forward / back buttons setting |
+| `Stage` |  |
 | `Swap favorite and menu` | Exchange the places of those two buttons in the player, for whichever hand you hold the phone in |
+| `Swipe across the cover in portrait music playback. Tap a panel below to preview or move it.` |  |
 | `Text only` | One of the values of “Quality badge style” |
+| `Thick` | One of the values of “Progress bar” |
+| `Thin` | One of the values of “Progress bar” |
+| `Times inside` | One of the values of “Progress bar” |
 | `Untinted glass` | One of the values of “Floating popup glass” |
+| `Up next` |  |
+| `Wavy` | One of the values of “Progress bar” |
+| `With a gap` | One of the values of “Progress bar” |
 
 ## Settings › Player buttons
 
 | String | What it is |
 | --- | --- |
+| `{n} items` | How many things the server's scan has found so far |
 | `Arrangement` |  |
-| `Bottom row` |  |
 | `Grouped in the middle` | One of the values of “Arrangement” |
 | `Spread across the width` | One of the values of “Arrangement” |
+
+## Settings › Player layout
+
+| String | What it is |
+| --- | --- |
+| `Add button` |  |
+| `Bottom button {n}` |  |
+| `Button positions` |  |
+| `Button presets` |  |
+| `By the title` |  |
+| `Continue` |  |
+| `Extended` |  |
+| `Follow music layout` |  |
+| `Follows music until edited.` |  |
+| `Leave empty` |  |
+| `Left of playback` |  |
+| `Media type` |  |
+| `Minimal` |  |
+| `Move {button} left` |  |
+| `Move {button} right` |  |
+| `Player style and controls` |  |
+| `Primuse` | One of the values of “Album page style” |
+| `Remove button` |  |
+| `Restore player layout` |  |
+| `Restore player layout?` |  |
+| `Right of playback` |  |
+| `Sample album` |  |
+| `Sample lyric line {n}` |  |
+| `Show album next to artist` |  |
+| `Show playback controls on lyrics` |  |
+| `Switch to AMLL to use this layout.` |  |
+| `Tap a dashed circle to change its button.` |  |
+| `The separate layout for {type} will be removed. Other layouts stay the same.` |  |
+| `This resets the music cover and lyrics layouts. Independent layouts are kept.` |  |
+| `Turn off to use the cover layout and discard the separate buttons.` |  |
+| `Up to {n} buttons. Choosing an existing button swaps its position or moves it to the empty spot.` |  |
+| `Use AMLL player` |  |
+| `Use separate lyrics buttons` |  |
+| `Use the cover buttons on lyrics?` |  |
+| `Use the music layout for {type}?` |  |
+| `Uses a separate layout.` |  |
+| `Volume below playback controls` |  |
 
 ## Settings › Player menu
 
 | String | What it is |
 | --- | --- |
-| `Couldn't save changes` |  |
+| `{n} items` | How many things the server's scan has found so far |
 | `Customize player menu` |  |
 | `Dislike song` |  |
 | `Media type` |  |
@@ -2941,19 +3624,23 @@ you are actually typing into, which is easier than reading it here.
 
 | String | What it is |
 | --- | --- |
+| `Back up preferences and equalizer settings. Pins and playlist groups merge only on the same server account.` |  |
 | `Backup & restore` |  |
 | `Couldn't export the settings` |  |
+| `Couldn't import the settings` |  |
 | `Couldn't read this settings file` |  |
 | `Export settings` |  |
 | `Import` |  |
 | `Import settings` |  |
+| `Pins and playlist groups belong to a different account and will be skipped.` |  |
+| `Pins and playlist groups will be merged with this account.` |  |
 | `Reset preferences` |  |
 | `Restore` | Restore settings to their defaults |
 | `Restore default settings` | Put every setting back the way it came |
-| `Save your app preferences to a file or restore them from a previous export.` |  |
 | `Settings backup & reset` |  |
 | `Settings imported` |  |
 | `Settings restored` | Toast after putting the settings back to their defaults |
+| `The equalizer curve will be adapted to this device.` |  |
 | `Your preferences will be replaced by the ones in the file. Your language and accounts stay.` |  |
 | `Your preferences will go back to their defaults. Your language stays.` | The line under that dialog |
 
@@ -2962,12 +3649,16 @@ you are actually typing into, which is easier than reading it here.
 | String | What it is |
 | --- | --- |
 | `{n} cards` | How many tiles fit across the quick grid. `{n}` is a number of columns |
+| `Large cards` |  |
+| `Medium cards` |  |
+| `Pick a style to show quick access on Home.` |  |
 | `Pin favorites` | Pin favourites to the quick grid |
 | `Quick grid` | The grid of shortcut tiles on Home |
 | `Recent albums` | A source the quick grid can draw its tiles from |
 | `Show quick grid` | Whether the grid of shortcut tiles shows on Home |
 | `Size` | The size of the quick grid tiles |
 | `Sources` | Which shortcuts the quick grid shows |
+| `Sources and item count apply to all layouts.` |  |
 
 ## Settings › Recently deleted
 
@@ -3008,22 +3699,34 @@ you are actually typing into, which is easier than reading it here.
 | --- | --- |
 | `Background blur` |  |
 | `Clear recent settings` |  |
+| `Contains private headers` |  |
 | `Could not load settings search history` |  |
 | `Could not save settings search history` |  |
+| `Duplicates and versions` |  |
 | `Find a setting` |  |
+| `Find metadata for this song` |  |
 | `Highlight intensity` |  |
 | `Highlight width` |  |
 | `Home and search layouts` |  |
+| `Interface & library` |  |
 | `Lens edge depth` |  |
+| `Listening` |  |
 | `Listening sessions, groups and chapters` |  |
 | `Lyric language fonts` |  |
+| `Maintenance` |  |
+| `Metadata and local artwork` |  |
+| `Metadata centre` |  |
 | `Pinyin library search` |  |
 | `Recent settings` |  |
 | `Refraction strength` |  |
 | `Search Chinese, English, or common pinyin such as boli, geci and yinzhi.` |  |
 | `Search settings` |  |
 | `Search settings, English or pinyin` |  |
+| `Server status` | The cloud icon in the Home header shows whether the music server is reachable |
+| `Settings` | The app's settings, and the button that opens them |
+| `This device` |  |
 | `Tint opacity` |  |
+| `Title preview` |  |
 
 ## Settings › Shuffle
 
@@ -3134,7 +3837,6 @@ you are actually typing into, which is easier than reading it here.
 | `Offline rules use the music available in this profile.` |  |
 | `OR — any condition` |  |
 | `OR — match any group` |  |
-| `Play count` |  |
 | `Rating` | The stars given to the song. Not a bitrate, not a review |
 | `Recently added` | A sort order, and a section: newest first (in Favorites, last favorited first) |
 | `Refresh library` |  |
@@ -3155,8 +3857,6 @@ you are actually typing into, which is easier than reading it here.
 
 | String | What it is |
 | --- | --- |
-| `Album and artist details` |  |
-| `Default` | Sorting pill: what you get when nothing is sorted, which is the order the server keeps its songs in. Not alphabetical, and not Resonus deciding. On a playlist it is the order the list came in, which is the one you made by dragging the songs if it is an ordinary playlist and the one its rules produced if it is a smart one — hence a word that is true of both rather than "custom" or "pre-defined" |
 | `List density` |  |
 | `Show artist photo` | Whether the artist's photo shows at the top of their screen |
 | `Show artwork` | Whether song rows carry the album's little picture |
@@ -3167,7 +3867,6 @@ you are actually typing into, which is easier than reading it here.
 | `Show rating` |  |
 | `Show song duration` | Whether a song row says how long the song is |
 | `Song information` | The menu action and the sheet's title: what is known about the track |
-| `Song lists` | The setting for how song lists look |
 | `Spacious` |  |
 
 ## Settings › Theme
@@ -3175,26 +3874,34 @@ you are actually typing into, which is easier than reading it here.
 | String | What it is |
 | --- | --- |
 | `Accent color` | The colour the app uses for buttons, links and anything it wants you to notice |
+| `App icon` |  |
 | `Appearance` |  |
 | `Background` | Section header over what is drawn behind the player. Its two values are `Plain` and `Blurred cover` |
 | `Choose a color` | Theme accent source: select and keep a manual palette/custom color instead of following the currently playing artwork. |
+| `Classic` |  |
+| `Cobalt` |  |
+| `Couldn't change the app icon` |  |
 | `Create custom color` |  |
 | `Current theme color` | Preview of the effective artwork accent after light/dark readability correction. |
 | `Custom color` |  |
-| `Dark` | The appearance the app has always had, and what it uses unless the other is chosen. |
 | `Dark from` |  |
 | `Edit custom color` |  |
 | `Fallback theme color` |  |
 | `Follow album artwork` | Use the currently playing song's album artwork for app button/selection accent colors. This does not follow the album page being browsed or tint glass backgrounds. |
 | `Follows the current album cover. Covers without a clear color use your saved color.` |  |
 | `Hex code` |  |
+| `Ink` |  |
+| `Lagoon` |  |
 | `Light` | The light appearance, in Settings › Theme |
 | `Light from` |  |
 | `Mode` | Heading over the two appearances on the Theme screen. Not a playback mode and not a profile: dark or light. It is called this and not "Appearance" because Appearance is the settings screen one level up |
 | `Palette` |  |
+| `Petal` |  |
+| `Porcelain` |  |
 | `Pure black` |  |
 | `Scheduled` | One of the values of “Mode” |
 | `System` | Two places: a theme setting (use whichever appearance the phone itself is set to, light or dark), and `System::section`, the heading in Settings › Quality & playback over Keep screen on and the battery warning. Add `System::section` to your file if one word cannot do both |
+| `The launcher may refresh shortcuts when you change icons. System themed icons can override these colors.` |  |
 | `Theme` | The screen where the appearance and the accent colour are chosen, and the name of the row that opens it |
 | `Used for switches, sliders and selected items.` | The line under “Accent color”, explaining it |
 
@@ -3242,7 +3949,6 @@ you are actually typing into, which is easier than reading it here.
 | `Choose up to {lines} lines and {chars} characters.` |  |
 | `Couldn't make the image` |  |
 | `Create PNG and share` |  |
-| `Dark` | The appearance the app has always had, and what it uses unless the other is chosen. |
 | `Share as image` |  |
 | `Sharing is not available on this device.` |  |
 | `Tap up to four lines to put them on the image.` |  |
@@ -3255,6 +3961,51 @@ you are actually typing into, which is easier than reading it here.
 | `Nothing to continue` |  |
 | `Shuffle favorites` | Shortcut on the app's launcher icon (long press). Short: launchers cut long labels |
 
+## Song comments
+
+| String | What it is |
+| --- | --- |
+| `{count} d ago` |  |
+| `{count} hr ago` |  |
+| `{count} min ago` |  |
+| `Add or enable a service to read comments about this song.` |  |
+| `All comments` |  |
+| `Anonymous` |  |
+| `Block user` |  |
+| `Choose a song first.` |  |
+| `Comment actions for {name}` |  |
+| `Comment hidden` |  |
+| `Comment services` |  |
+| `Comment settings` |  |
+| `Comments are unavailable for this track` |  |
+| `Copied` |  |
+| `Copy text` |  |
+| `Couldn't copy the comment` |  |
+| `Couldn't load comments` |  |
+| `Couldn't read comment settings` |  |
+| `Couldn't save the change` |  |
+| `Go online to load song comments.` |  |
+| `Hide comment` |  |
+| `Hide comments and replies from {name} on this device?` |  |
+| `Just now` |  |
+| `Latest` |  |
+| `Likes: {count}` |  |
+| `No comment service enabled` |  |
+| `No comments to show` |  |
+| `No match for this song` |  |
+| `Pinned` |  |
+| `Replying to {name}` |  |
+| `Set up comments` |  |
+| `Showing the first {count} comments` |  |
+| `Song comments` |  |
+| `Top` |  |
+| `Top comments` |  |
+| `Try a different comment service.` |  |
+| `User blocked` |  |
+| `View {count} more replies` |  |
+| `View 1 more reply` |  |
+| `You're offline` |  |
+
 ## Song metadata
 
 | String | What it is |
@@ -3263,11 +4014,31 @@ you are actually typing into, which is easier than reading it here.
 | `Local metadata saved` |  |
 | `Local song corrections` |  |
 | `Original metadata restored` |  |
-| `Preview` |  |
 | `Restore original metadata` |  |
 | `Save local corrections` |  |
 | `These display corrections stay on this device. Song IDs, audio files, server tags and download identities stay unchanged.` |  |
 | `Use whole non-negative numbers for year, track and disc.` |  |
+
+## Sonic mix
+
+| String | What it is |
+| --- | --- |
+| `Build a path to another song` |  |
+| `Change destination` |  |
+| `Choose destination` |  |
+| `Could not check server support` |  |
+| `Could not load recommendations` |  |
+| `No matches in this library` |  |
+| `Open this song from an online Subsonic account.` |  |
+| `Requires a server with sonicSimilarity enabled, such as Navidrome with AudioMuse.` | The line under “Loading…”, explaining it |
+| `Search songs` |  |
+| `Similar songs` |  |
+| `Similar sound` |  |
+| `Sonic analysis is unavailable` |  |
+| `Sonic discovery` |  |
+| `Sonic path` |  |
+| `Starting song` |  |
+| `Use regular similar songs` |  |
 
 ## Transition editor
 
@@ -3306,6 +4077,7 @@ you are actually typing into, which is easier than reading it here.
 | `{n} minutes` | A value of the sleep timer, in minutes from now |
 | `{n} of {m} songs exported` | Toast when only some of them made it |
 | `{n} of {songs}` |  |
+| `{n} plays` |  |
 | `{n} removed from favorites` | Toast. `{n}` is a count of songs |
 | `{n} seconds` |  |
 | `{n} selected` | How many songs are ticked right now |
@@ -3319,9 +4091,10 @@ you are actually typing into, which is easier than reading it here.
 | `{songs} will be saved to this device.` | The line under that title. `{songs}` is already worded and inflected, "12 songs" |
 | `{time} left` |  |
 | `A CUE import or cleanup is in progress. Try again when it finishes.` |  |
-| `A metadata task is already running` |  |
 | `A metadata task is already starting` |  |
 | `A password update is already running.` |  |
+| `About` | The heading over an artist's biography, and the name of the settings page about the app. Two very different uses of one English word, so `About::artist` and `About::app` exist for a language that needs two words |
+| `Active days` |  |
 | `Active tasks` |  |
 | `Add missing songs or remove all matching entries from a selected playlist.` |  |
 | `Add podcast` |  |
@@ -3330,30 +4103,44 @@ you are actually typing into, which is easier than reading it here.
 | `Add to queue` | Action: put this song at the end of the queue |
 | `Added to favorites` | Toast |
 | `Added to queue` | The toast that says it worked |
+| `Afterglow` |  |
 | `Album` | In search results, the little word under a result saying what kind of thing it is |
+| `Album and artist details` |  |
 | `Albums` | A heading over a list of them, never a count |
+| `Align lyric words` |  |
 | `All` |  |
 | `All episodes marked as played.` |  |
 | `All songs in this shuffle are disliked` |  |
 | `Alphabetical` | Sort option: the order of a list |
+| `Ambient` |  |
+| `AMLL TTML` |  |
+| `another device` |  |
 | `Artist` | In search results, the little word under a result saying what kind of thing it is |
+| `Artist radios` |  |
 | `Artists` | A heading over a list of them, never a count |
 | `Artwork` |  |
 | `Ascending` | Sort option: the order of a list |
 | `Audio, artwork, catalog and automatic cleanup` |  |
 | `Audiobooks` | Shelf heading: a book read aloud by one narrator, no music |
 | `Audiobooks & chapters` |  |
+| `Automatic` | A value of `Normalize volume`: let the app decide between per track and per album |
+| `Automatic offline mode` | Fall into offline mode by itself when the server cannot be reached, and come back when it can |
 | `Back` | Screen reader label for the back arrow. A direction, not a verb |
+| `Background for this card` |  |
 | `Backup & transfer` |  |
-| `Batch scrape metadata` |  |
+| `Blue Hour` |  |
 | `Blurred cover` | A value of `Background`: the album art, blurred, behind the player |
+| `Both swipe directions are off.` |  |
+| `Bottom row` |  |
 | `Cancel` | The button that closes a dialog without doing anything, and the one beside a search box |
 | `Cancel request` |  |
 | `cancelled` |  |
 | `Casual` | The informal handwritten-style system typeface option in Settings › Font |
 | `Check this recording` |  |
+| `Checking…` |  |
 | `Choose a match or skip` |  |
 | `Choose a song first to use lyrics tools.` | The line under “Lyric poster”, explaining it |
+| `Choose a source with available covers.` |  |
 | `Clear` | Read out by the screen reader for the small x that empties a search box. A verb |
 | `Clear all` | Throw away the whole list: the history, the queue, or what you searched for |
 | `Close` | Read out by the screen reader for a button that closes what is open. A verb |
@@ -3363,6 +4150,7 @@ you are actually typing into, which is easier than reading it here.
 | `Connect to the server before scanning or backing up the whole library.` |  |
 | `Connect to Wi-Fi to download` | Toast: downloading over mobile data is turned off in the settings |
 | `Connect to your server to manage libraries.` |  |
+| `Connected to server` |  |
 | `Continue listening` | Shortcut on the app's launcher icon (long press): resumes the last queue. Short: launchers cut long labels |
 | `Continue music, podcasts, radio and audiobooks separately` |  |
 | `Continuous playback` |  |
@@ -3375,22 +4163,33 @@ you are actually typing into, which is easier than reading it here.
 | `Couldn't load podcast settings.` |  |
 | `Couldn't load songs.` | Error on the screen, with a Retry button |
 | `Couldn't play the song` | Toast: the app could not start it at all |
+| `Couldn't reach the server. Check your connection.` | Error on Home when the server does not answer at all |
+| `Couldn't resume the queue` |  |
+| `Couldn't save changes` |  |
 | `Couldn't save playback settings.` |  |
 | `Couldn't save podcast settings.` |  |
 | `Cover art` | Three places, one word: a section header in Settings › Player, a line of the storage bar in Settings › Downloads, and what the screen reader calls the picture in the song information sheet |
+| `Cover carousel` |  |
 | `Cover color` | The colour taken from the cover art |
+| `Cover wall` |  |
 | `Create` | The confirm button of the new-playlist dialog. A verb |
 | `Created playlist not found` |  |
 | `CUE audio is being cleared` |  |
 | `CUE audio is being cleared. Try again when clearing finishes.` |  |
 | `Custom minutes` |  |
 | `Custom song count` |  |
+| `Dark` | The appearance the app has always had, and what it uses unless the other is chosen. |
+| `Default` | Sorting pill: what you get when nothing is sorted, which is the order the server keeps its songs in. Not alphabetical, and not Resonus deciding. On a playlist it is the order the list came in, which is the one you made by dragging the songs if it is an ordinary playlist and the one its rules produced if it is a smart one — hence a word that is true of both rather than "custom" or "pre-defined" |
 | `Delete` | The confirm button of a delete dialog, for a playlist or a radio station |
 | `Delete downloaded episodes` |  |
 | `Delete downloads` | Menu action: delete the downloaded files of everything here |
+| `Deluxe` |  |
 | `Descending` | Sort option: the order of a list |
+| `Description` | The playlist's own description: what whoever made it wrote about it |
 | `Direction` | Sort sheet: the ascending vs descending toggle. Not a compass direction |
+| `Disc {n}` | Heading over the songs of one disc of a multi-disc album. `{n}` is its number |
 | `Disc number` |  |
+| `Discover` | Home section: discovery suggestions |
 | `Discover internet radio` |  |
 | `done` |  |
 | `Done` | The button that leaves drag-to-reorder, or accepts a fine-tuned number |
@@ -3401,11 +4200,12 @@ you are actually typing into, which is easier than reading it here.
 | `Download new episodes` |  |
 | `Download removed` | Toast: the file was deleted, the song stays in the library |
 | `Download stopped` | Toast: the download was stopped part way |
+| `Download the audio or choose a local file first` |  |
 | `Downloaded audio will be removed. Your shows, favorites and listening progress are kept.` |  |
+| `Downloaded songs` |  |
 | `Downloading…` | Toast: the download has started. The songs arrive one by one after this |
 | `Downloads & storage` |  |
 | `Drag to reorder, toggle to show or hide.` |  |
-| `Duplicate songs` |  |
 | `Enable all server libraries before a complete backup or missing-track scan.` |  |
 | `English` |  |
 | `Enter a different new password.` |  |
@@ -3419,33 +4219,51 @@ you are actually typing into, which is easier than reading it here.
 | `Favorite` | One of the values of “Buttons next to play” |
 | `Favorites` | The songs, albums and artists you starred |
 | `Find in playlist` | Placeholder of the search box hidden above a tracklist, for finding a song within it |
-| `Font` |  |
+| `Flow` |  |
+| `Follow layout` |  |
+| `From artwork` |  |
+| `Glow` |  |
+| `Go offline` |  |
+| `Go online` |  |
 | `Go online to browse or play OpenList music.` |  |
 | `Go online to change your server password.` |  |
+| `Good afternoon` | Home's greeting. The hours it changes at are part of the language too, see TRANSLATING.md |
+| `Good evening` | Home's greeting. The hours it changes at are part of the language too, see TRANSLATING.md |
+| `Good morning` | Home's greeting. The hours it changes at are part of the language too, see TRANSLATING.md |
+| `Good night` | Home's greeting, for the small hours. Spanish uses the same words as for the evening, which is fine |
+| `Gradient` |  |
 | `History` | The listening history: what was played and when |
 | `Hold to go back to {tab}` | The hint on holding the back arrow. `{tab}` is Home, Search or Library |
 | `Home` | The first tab, and a folder in the car |
+| `Home layout` |  |
 | `Import, export & transfer` |  |
-| `Interface & library` |  |
+| `Instrumental` |  |
 | `Invalid API key` |  |
+| `Invalid scraper secrets` |  |
 | `Invalid server address` |  |
+| `Keep queue in order` |  |
+| `Left on {player}` | Same card, when that app is no longer playing but its queue is the last one saved: where the person left off. {player} is the app's name |
 | `Library` | The settings section, and a folder in the car |
 | `Library & metadata` |  |
 | `Library changed. Reopen this page.` |  |
 | `Library sources & search` |  |
 | `List` | An option in that menu: one row per item, instead of cards |
-| `Listening` |  |
+| `Listening now` |  |
 | `Listening scenes` |  |
 | `Listening sessions` |  |
+| `Listening statistics` |  |
+| `Load more` |  |
+| `Loading covers…` | Still pulling the pictures out of the phone's own files |
 | `Loading…` |  |
 | `Local edits and artist aliases` |  |
 | `Local metadata changed. Review again.` |  |
+| `Looking for music…` | Reading the phone's own files, before anything can be shown |
 | `Lost the connection to {name}` |  |
+| `LRCLIB` |  |
 | `Lyric fonts` |  |
 | `Lyric sources` |  |
 | `Lyrics` | The words of the song. Also a line of the storage bar, where it is their size on the phone |
 | `Lyrics tools` |  |
-| `Maintenance` |  |
 | `Manage playlists` |  |
 | `Mark all as played` |  |
 | `Mark as played` |  |
@@ -3453,48 +4271,72 @@ you are actually typing into, which is easier than reading it here.
 | `Mark every episode in this show as played? Downloaded audio is kept.` |  |
 | `Media folders and tags` |  |
 | `Metadata & lyrics` |  |
+| `Metadata & scraping` |  |
 | `Metadata edits and scraping results are saved in this app.` |  |
 | `Missing track · tap to find` |  |
 | `Mix of “{name}”` | What the player calls the queue once it has grown past its album into songs the app picked itself. `{name}` is the song it was grown from |
 | `Monospace` | A typeface whose characters all have the same width, in Settings › Font |
 | `More` | A "see more" action, and the third button of the selection bar, the one that opens the rest of what it can do |
 | `More options` | Read out by the screen reader for the three-dot button, which is ⋮ on a song row and in the player and ⋯ in a screen's header |
+| `Most played albums` | A section of Home: the records played most |
+| `Most played artists` |  |
+| `Most played songs` | A section of Home: the songs played most, as songs |
 | `Music` | The name given to the server's folder when it does not have one of its own, browsing by folder |
 | `Name` | The Name field when editing a playlist or a station |
+| `Network` |  |
 | `Network error ({status})` |  |
 | `New playlist` | Row at the top of the playlist picker, and the button on an empty library: make one |
 | `New releases` | Home shelf and album sort: albums by the year they came out, newest first. Not "Recently added", which is when the server got hold of them |
 | `Next` | Player control: the next track (accessibility label) |
+| `Next card` |  |
+| `Next episode` |  |
 | `No downloaded favorites` |  |
 | `No favorites yet` | Empty state heading |
 | `No results` | Nothing matched what was typed |
 | `No results for “{q}”` | Empty state. `{q}` is what was typed |
+| `No visible shortcuts. Edit this row to choose some.` |  |
 | `None` | One of the values of “Buttons next to play” |
 | `Not available offline` | This one is not downloaded, so it cannot play without a connection |
+| `Not responding` |  |
 | `Nothing here is downloaded` | Toast when playing something that is not downloaded, offline |
 | `Nothing to shuffle yet` | Empty state: there is nothing here to play in random order |
+| `Now playing` | Heading on the queue screen over the song sounding right now. The player's own label is `NOW PLAYING`, a different string |
 | `Off` | A setting value meaning disabled (crossfade, normalization…) |
 | `Offline` | The toast shown when the app falls into offline mode by itself, and the badge that says it is in it |
+| `Offline lyric translation` |  |
+| `Offline mode` | The app working with no server: downloads only |
 | `Offline playlist edits conflict with the current server list.` |  |
+| `Only favorites` |  |
+| `Open settings` | Its confirm button: goes to Android's own settings, not the app's |
 | `Open website` |  |
 | `OpenList music plays on this device.` |  |
 | `Organize & explore` |  |
 | `Original` | Quality option: the file exactly as it is on the server, nothing transcoded. It also appears in quotes inside two descriptions on those screens, so use the same wording in all three |
+| `Original layout` |  |
 | `Output device` |  |
+| `Page layouts` |  |
 | `Password` | The password field, on the login screen and wherever the server asks again |
 | `Password sign-in is unavailable for this profile.` |  |
 | `Pause` | Read out by the screen reader for the pause button. A verb |
 | `paused` |  |
+| `Paused` |  |
+| `Paused on {player}` |  |
 | `pending` |  |
 | `Pending favorites and ratings` |  |
+| `Piano and strings for the last train home.` |  |
+| `Picks for you` |  |
 | `Pink` |  |
 | `Pinyin search and local search indexing` |  |
 | `Play` | Read out by the screen reader for the play button. A verb |
+| `Play count` |  |
+| `Play here` |  |
 | `Play next` | Action: put this song right after the one playing, without clearing the rest |
 | `Play the next episode when this one ends.` |  |
 | `Playback speed` |  |
 | `Played` |  |
 | `Playing next` | The toast that says `Play next` worked. Not the same string, and not a heading |
+| `Playing on {player}` | Heading of the card at the top of Home: a song playing right now in another app or on another device of the same account. {player} is that app's name, like Feishin |
+| `Playlist` | A list saved on the server. Not the queue |
 | `Playlist changed. Reopen it and try again.` |  |
 | `Playlist name` | The name field when making or renaming a playlist |
 | `Playlists` | A section on Home and in the library, and a folder in the car |
@@ -3502,14 +4344,24 @@ you are actually typing into, which is easier than reading it here.
 | `Podcast settings` |  |
 | `Podcasts` | One of the values of “Media type” |
 | `Podcasts & long audio` |  |
+| `Preview` |  |
+| `Preview {name}` |  |
 | `Previous` | Player control: the previous track (accessibility label) |
+| `Previous card` |  |
+| `Progress bar` |  |
 | `Quality, concurrency, Wi-Fi and offline behavior` |  |
 | `Queue` | The list of songs waiting to play. Not a playlist |
 | `Quick access` |  |
 | `Radio` | Internet radio stations. Most languages keep the word |
+| `Radio for {artist}` |  |
+| `Random albums` | A section of Home: albums picked at random, to happen upon something |
+| `Random artists` | A section of Home: artists picked at random |
+| `Random songs` |  |
 | `Rate {n} stars` | Read out by the screen reader for each star. `{n}` is which star it is |
 | `Read-only playlist` |  |
 | `Reading library: {n} songs` |  |
+| `Recent episodes` |  |
+| `Recently played songs` |  |
 | `Recording matches` |  |
 | `Recovery & pending changes` |  |
 | `Refresh` | Ask the server for this playlist again, in case it changed elsewhere. Also the button under suggested tracks to regenerate them |
@@ -3519,15 +4371,25 @@ you are actually typing into, which is easier than reading it here.
 | `Remove download` | Delete the downloaded file, keeping the song in the library |
 | `Remove download?` | Dialog title: delete the files of something already downloaded |
 | `Remove from favorites` | The same button when it is already a favourite, and the menu entry that takes a whole selection out |
+| `Remove saved queue: {name}` |  |
 | `Removed from favorites` | Toast |
 | `Reorder` | Enter drag-to-reorder mode |
+| `Reread embedded tags` |  |
 | `Restore defaults` | Button at the end of the `Scrobbling` screen, putting both rules back to what they came as |
+| `Resume queue: {name}` |  |
 | `Retry` | The button on an error message: try again. A verb |
 | `review` |  |
 | `Review and clear automatically cached music` |  |
+| `River Lights` |  |
 | `running` |  |
+| `Sample artist` |  |
+| `Sample track` |  |
 | `Save` | The confirm button of an edit sheet. A verb |
+| `Saved queue` |  |
+| `Saved queue removed` |  |
+| `Saved queues` |  |
 | `Saving…` |  |
+| `Scanning your music…` | Going through the phone's own files |
 | `Scrape music, review matches and manage sources` |  |
 | `Scraping source changed. Review the task before retrying.` |  |
 | `Search` | The search tab, and the action of searching |
@@ -3537,10 +4399,15 @@ you are actually typing into, which is easier than reading it here.
 | `Serif` | A typeface with small strokes at the ends of letters, in Settings › Font |
 | `Server default` | Codec option meaning "let the server decide" what to transcode to |
 | `Server libraries, scanning and local music` |  |
+| `Server status: {status}` |  |
 | `Server took too long to respond` |  |
+| `Services & integrations` |  |
 | `Session expired: sign in again` |  |
 | `Share` | Make a link on the server that others can open. Getting the file itself out is `Export` |
+| `Sharing is unavailable` |  |
 | `Show all` | Opens the full list of what the row is showing a few of |
+| `Show card title` |  |
+| `Show cover` | Lyrics screen: the button that goes back to the cover art |
 | `Show less` | Folds it back |
 | `Show more` | Unfolds the rest of a text that was cut short |
 | `Showing up to 50 candidates. Refine the search if needed.` |  |
@@ -3549,7 +4416,9 @@ you are actually typing into, which is easier than reading it here.
 | `Skip outro` |  |
 | `skipped` |  |
 | `Sleep timer` | Stop playing after a while, for falling asleep to |
+| `Soft Rain` |  |
 | `Song downloaded` | Toast: one song finished |
+| `Song lists` | The setting for how song lists look |
 | `Song progress, pause, resume and cancel` |  |
 | `Songs` | Always a heading, never a count, so it wants the plain plural your language uses for a list of them ("Songs", not "of songs"). Counting songs is a different thing and goes through the plural forms |
 | `Songs already downloaded will be kept.` | The line under that title: stopping does not undo what already arrived |
@@ -3560,17 +4429,22 @@ you are actually typing into, which is easier than reading it here.
 | `Stop download?` | Dialog title: stop a download that is running |
 | `Storage cleanup` |  |
 | `Subsonic error` |  |
+| `Sync & backup` |  |
+| `Tab pages only` |  |
+| `Tabs and detail pages` |  |
 | `The active profile changed.` |  |
 | `The current password is not right` |  |
 | `The latest 3 of each new batch, over Wi-Fi only.` |  |
+| `The Night Train` |  |
+| `The river carries a ribbon of light.` |  |
 | `The server did not return a link` |  |
 | `The server password changed. Save the new password on this device to finish.` |  |
 | `This account signs in with an API key.` |  |
-| `This device` |  |
 | `This playlist cannot be edited.` |  |
 | `This server did not return an account for the API key` |  |
 | `This song can't be cast` | Toast: the speaker or TV will not take this file |
 | `Track number` |  |
+| `Try swiping this sample song. Your music stays unchanged.` |  |
 | `Turn off` | Turn off the sleep timer |
 | `Undo` | The button in a toast that takes back what just happened. It is there for a few seconds |
 | `Unexpected server response` |  |

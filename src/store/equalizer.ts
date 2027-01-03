@@ -12,6 +12,7 @@
 import { requireOptionalNativeModule } from 'expo-modules-core';
 import { create } from 'zustand';
 
+import { levelsFor, type SavedEqualizer } from '@/lib/settingsExtras';
 import { getItem, setItem } from '@/lib/storage';
 
 const KEY = 'resonus.equalizer';
@@ -78,6 +79,7 @@ interface EqState {
   /** Per-band gain in millibels. */
   levels: number[];
   hydrate: () => Promise<void>;
+  restore: (saved: SavedEqualizer) => void;
   /** Registers a player before Media3 opens its first AudioTrack. */
   attach: (player: EffectPlayer) => void;
   setEnabled: (on: boolean) => void;
@@ -154,6 +156,17 @@ export const useEqualizer = create<EqState>((set, get) => ({
     } catch {
       // Playback still works on outputs which reject a session effect.
     }
+  },
+
+  restore: (saved) => {
+    const { supported, bands, minLevel, maxLevel } = get();
+    if (!native || !supported || !saved.bands.length) return;
+    const levels = levelsFor(saved.bands, bands.map((band) => band.centerFreq), minLevel, maxLevel);
+    native.setBandLevels(levels);
+    native.setEnabled(saved.enabled);
+    const restored = { levels, enabled: saved.enabled };
+    set(restored);
+    persist(restored);
   },
 
   setEnabled: (on) => {

@@ -79,6 +79,7 @@ function harness(eqReady: Promise<void> = Promise.resolve()) {
     seekActive: (position: number) => { seeks.push(position); store.setState({ positionSec: position }); },
     silenceLoopManaged: () => false, silenceTailManaged: () => false, silenceSession: { manualSeek: noop },
     cancelPlaybackRecovery: noop, reportState: noop, get: store.getState, set: store.setState,
+    isLiveRadio: () => false, saveQueueLocal: noop,
     bump: noop, note: noop, errorTag: String, tg: String, useToast: { getState: () => ({ show: noop }) },
     attachAppState: noop, streamWarming: { beginQueue: () => ({}), release: () => false, owns: () => true },
     useLastPlayed: { getState: () => ({ touch: noop }) }, forgetHistoryOf: noop, contextKey: () => null,

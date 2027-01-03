@@ -17,6 +17,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
+import android.view.ViewConfiguration
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
@@ -247,6 +248,9 @@ class CastMediaService : Service() {
 
   private fun contentPendingIntent(): PendingIntent? {
     val launch = packageManager.getLaunchIntentForPackage(packageName) ?: return null
+    launch.resolveActivityInfo(packageManager, 0)?.let { info ->
+      info.targetActivity?.let { launch.setClassName(info.packageName, it) }
+    }
     return PendingIntent.getActivity(this, 0, launch, pendingIntentFlags())
   }
 
@@ -303,6 +307,28 @@ class CastMediaService : Service() {
     }
 
   private inner class SessionCallback : MediaSessionCompat.Callback() {
+    private fun multiTapEnabled() = getSharedPreferences("RenaControls", 0).getBoolean("multitap", false)
+    private var taps = 0
+    private val endTaps = Runnable {
+      val count = taps
+      taps = 0
+      if (instance !== this@CastMediaService || session?.isActive != true || !multiTapEnabled()) return@Runnable
+      when {
+        count >= 3 -> onSkipToPrevious()
+        count == 2 -> onSkipToNext()
+        info.isPlaying -> onPause()
+        else -> onPlay()
+      }
+    }
+
+    /** The one button of wired earphones: play or pause, twice next, three times previous. */
+    private fun onHeadsetTap() {
+      taps++
+      mainHandler.removeCallbacks(endTaps)
+      if (taps >= 3) endTaps.run()
+      else mainHandler.postDelayed(endTaps, ViewConfiguration.getDoubleTapTimeout().toLong())
+    }
+
     /**
      * Some Bluetooth/AVRCP remotes send the command as a raw KeyEvent
      * (KEYCODE_MEDIA_NEXT/PREVIOUS) that the default callback does not always
@@ -319,6 +345,10 @@ class CastMediaService : Service() {
           mediaButtonEvent.getParcelableExtra(Intent.EXTRA_KEY_EVENT)
         }
       if (ke != null && ke.action == KeyEvent.ACTION_DOWN) {
+        if (taps > 0 && ke.keyCode != KeyEvent.KEYCODE_HEADSETHOOK && ke.keyCode != KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
+          taps = 0
+          mainHandler.removeCallbacks(endTaps)
+        }
         when (ke.keyCode) {
           KeyEvent.KEYCODE_MEDIA_NEXT -> { onSkipToNext(); return true }
           KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { onSkipToPrevious(); return true }
@@ -326,7 +356,10 @@ class CastMediaService : Service() {
           KeyEvent.KEYCODE_MEDIA_PAUSE -> { onPause(); return true }
           KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
           KeyEvent.KEYCODE_HEADSETHOOK -> {
-            if (info.isPlaying) onPause() else onPlay()
+            if (ke.repeatCount == 0) {
+              if (multiTapEnabled()) onHeadsetTap()
+              else if (info.isPlaying) onPause() else onPlay()
+            }
             return true
           }
           KeyEvent.KEYCODE_MEDIA_STOP -> { onStop(); return true }

@@ -583,7 +583,7 @@ export default function LoginScreen() {
         // already on the phone and stays there.
         message={
           removing && !isOffline(removing)
-            ? t('Its downloads and its offline copy of the library will be deleted from this device.')
+            ? t('Remove {name} and its downloads, podcasts, offline library and local edits from this device? Server files stay intact.', { name: removing.username })
             : t('The music on your device is not touched.')
         }
         confirmLabel={t('Remove')}
@@ -592,7 +592,7 @@ export default function LoginScreen() {
         onConfirm={() => {
           const p = removing;
           setRemoving(null);
-          if (p) void removeProfile(p);
+          if (p) void removeProfile(p).catch(() => toast(t('Profile removal incomplete. Some files may already be gone. Try removing the profile again.')));
         }}
       />
     </SafeAreaView>

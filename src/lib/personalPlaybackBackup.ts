@@ -36,10 +36,10 @@ export async function exportPersonalPlaybackBackup(owner = personalOwner()): Pro
   const counts = await exportLocalPlayCounts(owner.current); owner.check(); const shuffleMode = await exportShufflePreference(owner.current); owner.check();
   return validatePersonalPlaybackBackup({ version: 1, history: history.filter((entry) => !entry.song.url && !entry.song.podcastChannelId), counts, shuffleMode });
 }
-export async function restorePersonalPlaybackBackup(value: unknown, owner = personalOwner()): Promise<void> {
+export async function restorePersonalPlaybackBackup(value: unknown, owner = personalOwner(), replace = false): Promise<void> {
   const backup = validatePersonalPlaybackBackup(value); owner.check();
-  await importPlayHistory(backup.history, owner.current); owner.check();
-  await importLocalPlayCounts(backup.counts, owner.current); owner.check();
+  await importPlayHistory(backup.history, owner.current, replace); owner.check();
+  await importLocalPlayCounts(backup.counts, owner.current, replace); owner.check();
   await importShufflePreference(backup.shuffleMode, owner.current); owner.check();
 }
 export async function clearPersonalPlaybackProfile(profile: string, auth?: SubsonicAuth): Promise<void> {

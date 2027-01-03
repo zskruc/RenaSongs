@@ -12,17 +12,21 @@ export function editLyricLine(document: SongLyrics, index: number, patch: { valu
     throw new Error('Word-timed lyric text is protected');
   }
   const next = cloneLyrics(document), line: LyricLine = { ...next.lines[index], ...patch };
+  if (line.romanization !== original.romanization) delete line.romanizationWords;
   if (patch.start !== undefined && original.start !== undefined) {
     const delta = patch.start - original.start;
-    if (original.words) line.words = original.words.map((word) => ({ ...word, start: word.start + delta,
-      ...(word.end === undefined ? {} : { end: word.end + delta }) }));
+    for (const key of ['words', 'romanizationWords'] as const) {
+      if (line[key]) line[key] = line[key].map((word) => ({ ...word, start: word.start + delta,
+        ...(word.end === undefined ? {} : { end: word.end + delta }) }));
+    }
     const end = (original as LyricLine & { end?: number }).end;
     if (end !== undefined) (line as LyricLine & { end?: number }).end = end + delta;
   }
   if (patch.start !== undefined && patch.start !== original.start) {
     const previous = document.lines[index - 1]?.start, following = document.lines[index + 1]?.start;
     if (previous !== undefined && patch.start < previous || following !== undefined && patch.start > following) throw new Error('Lyric timestamps must remain in order');
-    if (following !== undefined && line.words?.some((word) => word.start > following || word.end !== undefined && word.end > following)) throw new Error('Word timing overlaps the next line');
+    if (following !== undefined && [line.words, line.romanizationWords].some((words) => words?.some((word) =>
+      word.start > following || word.end !== undefined && word.end > following))) throw new Error('Word timing overlaps the next line');
   }
   next.lines[index] = line;
   if (patch.start !== undefined) next.synced = true;

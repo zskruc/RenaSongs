@@ -13,7 +13,9 @@ const section = (start, end) => {
   return source.slice(lo, hi);
 };
 const capture = section('private fun captureNativeMenu(', 'internal fun drawMenuScrim(');
-const key = section('private fun currentMenuKey(', 'private fun trySubmitMenuRaster(');
+const key = section('private fun currentMenuKey(', 'private fun postMenuRaster(');
+const post = section('private fun postMenuRaster(', 'private fun trySubmitMenuRaster(');
+const clear = section('private fun clearRecordedBackdrop(', 'private fun findContentSource(');
 const submit = section('private fun trySubmitMenuRaster(', 'private fun abortMenuRaster(');
 const abort = section('private fun abortMenuRaster(', 'private fun recordSource(');
 const complete = section('private fun completeAsyncImage(', 'private fun updateCaptureWatchdog(');
@@ -41,6 +43,25 @@ assert.ok(policy.includes('pending !== ticket') && policy.includes('latest != cu
   'Dedicated menu tickets must strictly fence the full key, coalesce in flight and latch same-key failure');
 assert.doesNotMatch(policy, /directSerial|recordSerial/,
   'The menu async cache serial must be independent from ordinary direct-publication/image fencing');
+assert.ok(preDraw.includes('postMenuRaster(visible, currentFrameTimeNanos)') && !preDraw.includes('trySubmitMenuRaster(') &&
+  post.includes('postedMenuRaster != null') && post.includes('if (mainHandler.post(submit)) postedMenuRaster = submit') &&
+  post.includes('val submit = Runnable {') && post.indexOf('postedMenuRaster = null') > post.indexOf('val submit = Runnable {') &&
+  post.indexOf('trySubmitMenuRaster(targets, vsyncNanos)') > post.indexOf('postedMenuRaster = null'),
+  'Queue only one optional raster after both window traversals and release the post slot even on stale work');
+assert.doesNotMatch(post, /postOnAnimation|postFrameCallback|postDelayed|menuUnderlayPolicy\.begin|syncAndDraw\(|requestFrameClock|invalidate\(/,
+  'The deferred request must not reserve resources, initiate another frame or compete with the next animation callback');
+for (const guard of ['closed || captureFailed', 'menuProgram !== program', 'recordedBridge.value !== bridge',
+  '!nativePage.policy.accepts(program.key.pageEpoch)', '!program.node.hasDisplayList()', '!root.isHardwareAccelerated',
+  'targets.none { isMaterialVisible(it, screenRect) }']) {
+  assert.ok(post.indexOf(guard) > post.indexOf('postedMenuRaster = null') &&
+    post.indexOf(guard) < post.indexOf('trySubmitMenuRaster(targets, vsyncNanos)'),
+    `Deferred raster must reject stale or invisible work before ticket acquisition: ${guard}`);
+}
+assert.ok(clear.includes('postedMenuRaster?.let { mainHandler.removeCallbacks(it) }') &&
+  clear.includes('postedMenuRaster = null') && release.includes('clearRecordedBackdrop("release", notify = true)') &&
+  capture.includes('clearRecordedBackdrop("record")') &&
+  capture.indexOf('clearRecordedBackdrop("record")') < capture.indexOf('recordedBridge.beginRecord()'),
+  'Replacing a direct replay or releasing the producer must cancel its deferred GPU submission');
 assert.ok(submit.includes('!asynchronous || closed || inFlightTickets.isNotEmpty()') &&
   submit.includes('synchronized(ticketLock) { queuedTickets.isNotEmpty() }') &&
   submit.includes('retiredImages.size >= MAX_RETIRED_IMAGES - MAX_IN_FLIGHT - 2') &&

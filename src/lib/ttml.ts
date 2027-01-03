@@ -8,14 +8,14 @@
  * timed span inside it a word or a syllable, and the text between spans (a
  * space, usually) goes with the word before. A span with a role (`x-bg`
  * backing vocals) is left out of the lead voice. Translation/romanization
- * spans remain separate companion text without becoming karaoke words.
+ * spans remain separate. Only explicitly timed pronunciation spans sweep.
  *
  * Times are taken as they are written, from the start of the track. The spec
  * makes them relative to the parent element, but Apple's files, and so every
  * file made to look like them, repeat the absolute time on every level.
  */
 import type { LyricLine, SongLyrics } from '@/api/subsonic';
-import { trimmedWords, type WordMark } from './lyricWords';
+import { matchesReading, trimmedWords, type WordMark } from './lyricWords';
 
 const TOKEN_RE =
   /<!--[\s\S]*?-->|<[?!][^>]*>|<(\/?)([A-Za-z_][\w.:-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>|([^<]+)/g;
@@ -65,19 +65,29 @@ export function parseTtml(text: string): SongLyrics | null {
   const body = text.search(/<(?:[\w.-]+:)?body[\s>/]/);
   if (body < 0) return null;
   const lines: LyricLine[] = [];
-  const companionText = (kind: string): Map<string, string> => {
-    const found = new Map<string, string>();
+  const companionText = (kind: string) => {
+    const found = new Map<string, { raw: string; marks: WordMark[] }>();
     const section = text.slice(0, body).match(new RegExp(`<(?:[\\w.-]+:)?${kind}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/(?:[\\w.-]+:)?${kind}>`));
     if (section) for (const match of section[1].matchAll(/<(?:[\w.-]+:)?text\b([^>]*)>([\s\S]*?)<\/(?:[\w.-]+:)?text>/g)) {
       const key = attr(match[1], 'for');
-      const value = decode(match[2].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ')).trim();
-      if (key && value && !found.has(key)) found.set(key, value);
+      if (!key || found.has(key)) continue;
+      const marks: WordMark[] = [];
+      let raw = '';
+      for (const [, slash, tag, attrs, content] of match[2].matchAll(TOKEN_RE)) {
+        if (content !== undefined) raw += decode(content.replace(/\s+/g, ' '));
+        else if (!slash && tag?.replace(/^.*:/, '') === 'span') {
+          const start = ttmlTime(attr(attrs, 'begin'));
+          if (start !== undefined) marks.push({ at: raw.length, start, end: ttmlTime(attr(attrs, 'end')) });
+        }
+      }
+      if (raw.trim()) found.set(key, { raw, marks });
     }
     return found;
   };
   const translations = companionText('translation'), romanizations = companionText('transliteration');
   type Channel = 'raw' | 'translation' | 'romanization' | 'skip';
-  type ParsedLine = { start?: number; raw: string; translation: string; romanization: string; marks: WordMark[] };
+  type ParsedLine = { start?: number; raw: string; translation: string; romanization: string;
+    marks: WordMark[]; readingMarks: WordMark[]; key: string };
   let line: ParsedLine | null = null;
   let spans: Channel[] = [];
   const channel = (): Channel => spans[spans.length - 1] ?? 'raw';
@@ -86,9 +96,16 @@ export function parseTtml(text: string): SongLyrics | null {
     const { value, words } = trimmedWords(l.raw, l.marks);
     if (!value) return;
     const start = l.start ?? words?.[0].start;
+    const reading = romanizations.get(l.key);
+    const title = translations.get(l.key)?.raw.trim() || l.translation.trim();
+    const inline = trimmedWords(l.romanization, l.readingMarks);
+    const header = reading && trimmedWords(reading.raw, reading.marks);
+    const romanization = header?.value || inline.value;
+    const readingWords = header?.words ?? inline.words;
     lines.push({ ...(start !== undefined ? { start } : {}), value, ...(words ? { words } : {}),
-      ...(l.translation.trim() ? { translation: l.translation.trim() } : {}),
-      ...(l.romanization.trim() ? { romanization: l.romanization.trim() } : {}) });
+      ...(title ? { translation: title } : {}),
+      ...(romanization ? { romanization } : {}),
+      ...(readingWords && matchesReading(romanization, readingWords) ? { romanizationWords: readingWords } : {}) });
   };
 
   for (const m of text.slice(body).matchAll(TOKEN_RE)) {
@@ -110,8 +127,8 @@ export function parseTtml(text: string): SongLyrics | null {
         spans = [];
       } else if (!empty) {
         const key = attr(attrs, 'key') ?? attr(attrs, 'id') ?? '';
-        line = { start: ttmlTime(attr(attrs, 'begin')), raw: '', translation: translations.get(key) ?? '',
-          romanization: romanizations.get(key) ?? '', marks: [] };
+        line = { key, start: ttmlTime(attr(attrs, 'begin')), raw: '', translation: '',
+          romanization: '', marks: [], readingMarks: [] };
       }
     } else if (name === 'span' && line) {
       if (slash) spans.pop();
@@ -120,13 +137,14 @@ export function parseTtml(text: string): SongLyrics | null {
         const parent = channel();
         const target: Channel = parent !== 'raw' ? parent
           : role === 'x-translation' || role === 'translation' ? 'translation'
-            : role === 'x-roman' || role === 'x-romanization' || role === 'pronunciation' ? 'romanization'
+            : role === 'x-roman' || role === 'x-romanization' || role === 'x-transliteration' || role === 'pronunciation' ? 'romanization'
               : role ? 'skip' : 'raw';
         spans.push(target);
-        const begin = target === 'raw' ? ttmlTime(attr(attrs, 'begin')) : undefined;
-        if (begin !== undefined) {
+        const begin = ttmlTime(attr(attrs, 'begin'));
+        if (begin !== undefined && (target === 'raw' || target === 'romanization')) {
           const end = ttmlTime(attr(attrs, 'end'));
-          line.marks.push({ at: line.raw.length, start: begin, ...(end !== undefined ? { end } : {}) });
+          const marks = target === 'raw' ? line.marks : line.readingMarks;
+          marks.push({ at: line[target].length, start: begin, ...(end !== undefined ? { end } : {}) });
         }
       }
     } else if (name === 'br' && line && channel() !== 'skip') {

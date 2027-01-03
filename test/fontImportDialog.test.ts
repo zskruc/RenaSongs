@@ -24,6 +24,7 @@ function harness() {
       return [state.value, (value: unknown) => { state.value = value; }];
     } },
     'react/jsx-runtime': { jsx, jsxs: jsx },
+    '@/components/AppearancePreviews': { FontPreview: 'FontPreview' },
     '@/components/DockScrollView': { DockScrollView: 'Scroll' },
     '@/components/Dialog': { Dialog: 'Dialog' },
     'expo-document-picker': { async getDocumentAsync() {

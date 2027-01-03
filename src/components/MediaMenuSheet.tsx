@@ -30,6 +30,7 @@ import { useAuthStore } from '@/store/auth';
 import { anyDownloads, useDownloads } from '@/store/downloads';
 import { captureCustomizationOwner } from '@/lib/localCustomizations';
 import { openMetadataTarget } from '@/store/metadataScraping';
+import { usePlaylistDisplayCount } from '@/store/libraryMirror';
 import { useMediaMenu, type MediaMenuItem } from '@/store/mediaMenu';
 import { MAX_PINS, usePins } from '@/store/pins';
 import { usePlayerStore } from '@/store/player';
@@ -200,7 +201,8 @@ function MediaMenuContent({ item, session }: { item: MediaMenuItem; session: num
   const album = item.kind === 'album' ? item.album : null;
   const playlist = item.kind === 'playlist' ? item.playlist : null;
   const name = album ? album.name : playlist!.name;
-  const subtitle = album ? album.artist : songsLabel(playlist!.songCount ?? 0, lang);
+  const count = usePlaylistDisplayCount(playlist);
+  const subtitle = album ? album.artist : songsLabel(count ?? 0, lang);
   const coverId = album ? (album.coverArt ?? album.id) : (playlist!.coverArt ?? playlist!.id);
   const href = album ? `/album/${album.id}` : `/playlist/${playlist!.id}`;
   const pinKey = album ? `album:${album.id}` : `playlist:${playlist!.id}`;
@@ -456,7 +458,7 @@ function MediaMenuContent({ item, session }: { item: MediaMenuItem; session: num
                 }}
               />
             ) : null}
-            {album ? <Action icon="search-outline" label={t('Metadata and local artwork')} onPress={() => {
+            {album ? <Action icon="color-wand-outline" label={t('Metadata & scraping')} onPress={() => {
               if (!metadataOwner()) return;
               dismissAction(() => {
                 if (!metadataOwner()) return;
@@ -468,6 +470,13 @@ function MediaMenuContent({ item, session }: { item: MediaMenuItem; session: num
               dismissAction(() => {
                 if (!metadataOwner()) return;
                 router.push({ pathname: '/metadata/bulk', params: { kind: item.kind, id: album ? album.id : playlist!.id, title: name } });
+              });
+            }} />
+            <Action icon="pricetag-outline" label={t('Reread embedded tags')} onPress={() => {
+              if (!metadataOwner()) return;
+              dismissAction(() => {
+                if (!metadataOwner()) return;
+                router.push({ pathname: '/metadata/bulk', params: { method: 'embedded', kind: item.kind, id: album ? album.id : playlist!.id, title: name } });
               });
             }} />
             {/* Albums only: a playlist is nobody's. The song menu has had this

@@ -12,6 +12,7 @@ import Animated from 'react-native-reanimated';
 
 import { getAlbumList, type Album } from '@/api/data';
 import { AlbumCard } from '@/components/AlbumCard';
+import { LibraryCategoryIcon, type LibraryCategory } from '@/components/LibraryCategoryIcon';
 import { Message } from '@/components/Message';
 import { useLiquidDockScrollHandler } from '@/hooks/useLiquidDock';
 import { useScreenBottomPadding } from '@/hooks/useScreenBottomPadding';
@@ -25,7 +26,7 @@ import { colors, spacing, themed, useTheme } from '@/theme';
 
 interface Category {
   label: string;
-  icon: keyof typeof Icon.glyphMap;
+  category: LibraryCategory;
   href?: string;
   onPress?: () => void;
 }
@@ -34,7 +35,7 @@ function CategoryRow({ item }: { item: Category }) {
   const t = useT();
   const body = (
     <Pressable style={styles.category} onPress={item.onPress} accessibilityRole="button">
-      <Icon name={item.icon} size={26} color={colors.accent} />
+      <LibraryCategoryIcon category={item.category} />
       <View style={styles.categoryContent}>
         <Text style={styles.categoryText}>{t(item.label)}</Text>
         <Icon name="chevron-forward" size={20} color={colors.textMuted} />
@@ -73,22 +74,22 @@ export function VoltaLibraryOverview({
   });
   const chipPrefs = useSettings((state) => state.libraryChips);
   const optionalCategories: Record<string, Category> = {
-    playlists: { label: 'Playlists', icon: 'list-outline', onPress: onPlaylists },
-    artists: { label: 'Artists', icon: 'person-outline', href: '/browse/artists' },
-    albums: { label: 'Albums', icon: 'albums-outline', href: '/browse/albums' },
-    podcasts: { label: 'Podcasts', icon: 'headset-outline', href: '/podcast-favorites' },
+    playlists: { label: 'Playlists', category: 'playlists', onPress: onPlaylists },
+    artists: { label: 'Artists', category: 'artists', href: '/browse/artists' },
+    albums: { label: 'Albums', category: 'albums', href: '/browse/albums' },
+    podcasts: { label: 'Podcasts', category: 'podcasts', href: '/podcast-favorites' },
   };
   const categories: Category[] = [
     ...chipPrefs.flatMap((chip) => chip.enabled ? [optionalCategories[chip.key]] : []),
-    { label: 'Albums by era', icon: 'calendar-outline', href: '/album-eras' },
-    { label: 'Songs', icon: 'musical-notes-outline', href: '/browse/songs' },
-    { label: 'Favorites', icon: 'star-outline', onPress: onFavorites },
-    { label: 'Audiobooks', icon: 'book-outline', href: '/audiobooks' },
-    ...(auth ? [{ label: 'Downloads & offline', icon: 'download-outline' as const, href: '/settings/downloads' }] : []),
+    { label: 'Albums by era', category: 'eras', href: '/album-eras' },
+    { label: 'Songs', category: 'songs', href: '/browse/songs' },
+    { label: 'Favorites', category: 'favorites', onPress: onFavorites },
+    { label: 'Audiobooks', category: 'audiobooks', href: '/audiobooks' },
+    ...(auth ? [{ label: 'Downloads & offline', category: 'downloads' as const, href: '/settings/downloads' }] : []),
     ...(auth && !offline && auth.serverType !== 'jellyfin' && showFolders
-      ? [{ label: 'Folders', icon: 'folder-outline' as const, href: '/explore?section=folders' }]
+      ? [{ label: 'Folders', category: 'folders' as const, href: '/explore?section=folders' }]
       : []),
-    { label: 'History', icon: 'time-outline', href: '/history' },
+    { label: 'History', category: 'history', href: '/history' },
   ];
 
   return (

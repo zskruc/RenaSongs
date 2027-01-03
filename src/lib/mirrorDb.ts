@@ -19,9 +19,11 @@ import * as FileSystem from 'expo-file-system/legacy';
 import * as SQLite from 'expo-sqlite';
 
 import type { Album, Artist, Playlist, Song, Starred } from '@/api/subsonic';
+import type { StoredCount } from './catalog/playlistCounts';
 import type { Remap } from './navidromeRemap';
 import { planRemap, remapSong } from './navidromeRemap';
 import { timed } from './perfLog';
+import { PLAYLIST_INDEX_SQL, collectPlaylistIds, encodePlaylist, hasPages, orderedIds, readPlaylistPages, writeWindows, type PlaylistIds } from './catalog/playlistIndex';
 
 export type PlaylistDetail = { playlist: Playlist; songs: Song[] };
 export type AlbumDetail = { album: Album; songs: Song[] };
@@ -48,6 +50,12 @@ CREATE TABLE IF NOT EXISTS entries (
   song_ids TEXT,
   PRIMARY KEY (kind, id)
 );
+CREATE TABLE IF NOT EXISTS playlist_count_checks (
+  id TEXT PRIMARY KEY NOT NULL, changed TEXT, count INTEGER NOT NULL,
+  signature TEXT NOT NULL, checkedAt INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS playlist_count_remove AFTER DELETE ON entries WHEN old.kind='playlist'
+BEGIN DELETE FROM playlist_count_checks WHERE id=old.id; END;
 CREATE TABLE IF NOT EXISTS songs (
   id TEXT PRIMARY KEY NOT NULL,
   data TEXT NOT NULL
@@ -93,6 +101,7 @@ function jsonFile(dir: string, profile: string): string {
  * Handles are cheap; keeping them costs nothing and there is nothing to time.
  */
 const open = new Map<string, Promise<SQLite.SQLiteDatabase>>();
+export const openedMirrorDb = (profile: string) => open.get(profile);
 
 /**
  * Opens a profile's mirror, migrating its JSON the first time.
@@ -115,8 +124,12 @@ export function mirrorDb(dir: string, profile: string): Promise<SQLite.SQLiteDat
       {},
       dir.replace(/^file:\/\//, ''),
     );
+    if (await db.getFirstAsync('SELECT 1 FROM sqlite_master LIMIT 1') === null) {
+      await db.execAsync('PRAGMA auto_vacuum=INCREMENTAL');
+    }
     await db.execAsync(SCHEMA);
     await addSummaryColumns(db);
+    await db.execAsync(PLAYLIST_INDEX_SQL);
     const coverColumns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(covers)');
     if (!coverColumns.some((column) => column.name === 'size')) {
       await db.execAsync('ALTER TABLE covers ADD COLUMN size INTEGER NOT NULL DEFAULT 0');
@@ -167,7 +180,9 @@ const NO_SUMMARY: Summary = { changed: null, starred: null, songIds: null };
  */
 function summarize(kind: Kind, value: unknown, songs?: Song[]): Summary {
   if (kind === 'playlist') {
-    return { ...NO_SUMMARY, changed: (value as PlaylistDetail).playlist?.changed ?? null };
+    const detail = value as PlaylistDetail;
+    return { ...NO_SUMMARY, changed: detail.playlist?.changed ?? null,
+      songIds: JSON.stringify((detail.songs ?? songs ?? []).map(song => song.id)) };
   }
   if (kind === 'album') {
     const d = value as AlbumDetail;
@@ -214,7 +229,7 @@ async function addSummaryColumns(db: SQLite.SQLiteDatabase): Promise<void> {
         }
         await db.runAsync(
           'UPDATE entries SET changed = ?, starred = ?, song_ids = ? WHERE kind = ? AND id = ?',
-          [s.changed, s.starred, s.songIds, r.kind, r.id],
+          [s.changed, s.starred, r.kind === 'playlist' ? null : s.songIds, r.kind, r.id],
         );
       }
     }),
@@ -299,6 +314,9 @@ async function putEntry(
   songs?: Song[],
 ): Promise<boolean> {
   const s = summarize(kind, value, songs);
+  const detail = kind === 'playlist' ? value as PlaylistDetail : undefined;
+  const pages = detail?.playlist?.id === id && Array.isArray(detail.songs) && hasPages(detail.songs)
+    ? encodePlaylist(detail) : undefined;
   const entry = await db.runAsync(
     `INSERT INTO entries (kind, id, data, changed, starred, song_ids)
      VALUES (?, ?, ?, ?, ?, ?)
@@ -306,9 +324,10 @@ async function putEntry(
        starred = excluded.starred, song_ids = excluded.song_ids
      WHERE entries.data IS NOT excluded.data OR entries.changed IS NOT excluded.changed
        OR entries.starred IS NOT excluded.starred OR entries.song_ids IS NOT excluded.song_ids`,
-    [kind, id, JSON.stringify(value), s.changed, s.starred, s.songIds],
+    [kind, id, pages?.data ?? JSON.stringify(value), s.changed, s.starred, s.songIds],
   );
   if (entry.changes === 0) return false;
+  if (pages) await writeWindows(db, id, pages);
   // Every song that goes past leaves its metadata behind, which is what makes
   // resolving one by id a lookup instead of a walk through every tracklist.
   //
@@ -316,7 +335,7 @@ async function putEntry(
   // into native code to store one playlist, and the prefetch stores five of
   // them a run. Two placeholders each, so a chunk of the parameter limit
   // carries two hundred songs.
-  const all = songs ?? [];
+  const all = songs ?? detail?.songs ?? [];
   for (let i = 0; i < all.length; i += SONGS_PER_INSERT) {
     const part = all.slice(i, i + SONGS_PER_INSERT);
     const rows = part.map(() => '(?, ?)').join(',');
@@ -355,9 +374,11 @@ export async function dropEntry(
   profile: string,
   kind: Kind,
   id: string,
+  current: () => boolean = () => true,
 ): Promise<void> {
   const db = await mirrorDb(dir, profile);
   await serialized(async () => {
+    if (!current()) return;
     const result = await db.runAsync('DELETE FROM entries WHERE kind = ? AND id = ?', [kind, id]);
     if (result.changes > 0) forgetEntry(profile, kind, id);
   });
@@ -497,8 +518,57 @@ export async function dropCovers(dir: string, profile: string): Promise<void> {
  * the time was going. SQLite pulls the ids out of the JSON itself and hands
  * back a short array per playlist.
  */
-let idsCache: { profile: string; map: Map<string, string[]> } | null = null;
+let idsCache: (PlaylistIds & { profile: string; dirty: boolean }) | null = null;
 let cacheRevision = 0;
+
+/** Drop only derived JS copies. Pending writes and the live queue stay owned. */
+export function releaseMirrorMemory(): void {
+  cacheRevision++;
+  idsCache = null;
+  parsed.clear();
+}
+
+/** Resume from missing rows. Only touch the unchanged original within the
+ * writer queue, and never trust a malformed snapshot as an empty list. */
+export async function backfillPlaylistIndex(dir: string, profile: string, current: () => boolean, limit = 12) {
+  if (!current()) return 0;
+  const db = await mirrorDb(dir, profile);
+  const rows = await db.getAllAsync<{ id: string }>(
+    `SELECT id FROM entries WHERE kind='playlist' AND song_ids IS NULL
+     AND NOT EXISTS (SELECT 1 FROM playlist_unreadable WHERE id=entries.id)
+     ORDER BY id LIMIT ?`, [limit]);
+  let updated = 0;
+  for (const { id } of rows) {
+    if (!current()) break;
+    await serialized(async () => {
+      if (!current()) return;
+      const row = await db.getFirstAsync<{ data: string }>(
+        "SELECT data FROM entries WHERE kind='playlist' AND id=? AND song_ids IS NULL", [id]);
+      if (!row || !current()) return;
+      let detail: PlaylistDetail | undefined;
+      try { detail = JSON.parse(row.data); } catch { /* Skip only this version of this row. */ }
+      if (detail?.playlist?.id !== id || !Array.isArray(detail.songs)
+        || !detail.songs.every(s => typeof s?.id === 'string' && s.id)) {
+        if (current()) await db.runAsync(
+          "INSERT OR IGNORE INTO playlist_unreadable SELECT id FROM entries WHERE kind='playlist' AND id=? AND data=?",
+          [id, row.data]);
+        return;
+      }
+      const ids = JSON.stringify(detail.songs.map(s => s.id));
+      const pages = hasPages(detail.songs) ? encodePlaylist(detail) : undefined;
+      await db.withTransactionAsync(async () => {
+        if (!current()) return;
+        const result = await db.runAsync(
+          "UPDATE entries SET song_ids=? WHERE kind='playlist' AND id=? AND song_ids IS NULL AND data=?",
+          [ids, id, row.data]);
+        if (result.changes && pages && pages.data === row.data) await writeWindows(db, id, pages);
+        if (result.changes) updated++;
+      });
+    });
+    if (current()) await new Promise(resolve => setTimeout(resolve, 0));
+  }
+  return updated;
+}
 
 export async function playlistSongIds(
   dir: string,
@@ -508,27 +578,17 @@ export async function playlistSongIds(
   // tracklist is the database's work rather than ours, but on a library with
   // fifty playlists and thousands of songs in them it was measured at nearly
   // three seconds, and Home and the Library ask for it on every refresh.
-  if (idsCache?.profile === profile) return idsCache.map;
-  const revision = cacheRevision;
-  const db = await mirrorDb(dir, profile);
-  const rows = await timed('mirror read ids', () =>
-    db.getAllAsync<{ id: string; ids: string | null }>(
-      `SELECT id,
-              (SELECT json_group_array(json_extract(value, '$.id'))
-                 FROM json_each(json_extract(data, '$.songs'))) AS ids
-         FROM entries WHERE kind = 'playlist'`,
-    ),
-  );
-  const out = new Map<string, string[]>();
-  for (const r of rows) {
-    try {
-      out.set(r.id, r.ids ? (JSON.parse(r.ids) as string[]) : []);
-    } catch {
-      out.set(r.id, []);
-    }
-  }
-  if (revision === cacheRevision) idsCache = { profile, map: out };
-  return out;
+  const cache = idsCache?.profile === profile ? idsCache : undefined;
+  if (cache && !cache.dirty) return cache.map;
+  const handle = mirrorDb(dir, profile);
+  const db = await handle;
+  return serialized(async () => {
+    if (open.get(profile) !== handle) return new Map<string, string[]>();
+    const revision = cacheRevision;
+    const next = await timed('mirror read ids', () => collectPlaylistIds(db, cache));
+    if (revision === cacheRevision) idsCache = { profile, ...next, dirty: false };
+    return next.map;
+  });
 }
 
 /**
@@ -554,7 +614,7 @@ function forgetEntry(profile: string, kind: Kind, id: string): void {
   cacheRevision++;
   parsed.delete(entryKey(profile, kind, id));
   // A tracklist that changed changes the ids drawn from all of them.
-  if (kind === 'playlist' || kind === 'playlists') idsCache = null;
+  if ((kind === 'playlist' || kind === 'playlists') && idsCache?.profile === profile) idsCache.dirty = true;
 }
 
 async function getEntry<T>(
@@ -620,12 +680,57 @@ export function getPlaylists(dir: string, profile: string): Promise<Playlist[] |
   return getEntry<Playlist[]>(dir, profile, 'playlists', '');
 }
 
-export function getPlaylistDetail(
+/** Count occurrences in the compact index, never transfer tracklists across
+ * the bridge just to show a card. Do not start a legacy JSON migration early. */
+export async function storedPlaylistCounts(dir: string, profile: string, current: () => boolean = () => true) {
+  if (!open.has(profile) && !(await FileSystem.getInfoAsync(dir + dbName(profile))).exists) return [];
+  if (!current()) return [];
+  const handle = mirrorDb(dir, profile), db = await handle;
+  return serialized(async () => {
+    if (!current() || open.get(profile) !== handle) return [];
+    return db.getAllAsync<StoredCount>(
+      `SELECT id,changed,count,signature,checkedAt,NULL AS header FROM playlist_count_checks
+       UNION ALL SELECT e.id, e.changed,
+        COALESCE(w.tracks, CASE WHEN json_valid(e.song_ids) THEN json_array_length(e.song_ids) END, 0),
+        NULL,NULL,w.header
+       FROM entries e LEFT JOIN playlist_windows w ON e.id=w.id
+       WHERE e.kind='playlist' AND e.changed IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM playlist_count_checks c WHERE c.id=e.id)`);
+  });
+}
+
+/** Commit the lightweight observation immediately. The full mirror can be
+ * queued for several seconds and might not flush before a process restart. */
+export async function recordPlaylistCount(dir: string, profile: string, row: StoredCount, current: () => boolean) {
+  if (!current() || !row.signature || !row.checkedAt) return;
+  const handle = mirrorDb(dir, profile), db = await handle;
+  await serialized(async () => {
+    if (!current() || open.get(profile) !== handle) return;
+    await db.runAsync(
+      `INSERT OR REPLACE INTO playlist_count_checks(id,changed,count,signature,checkedAt) VALUES(?,?,?,?,?)`,
+      [row.id, row.changed, row.count, row.signature!, row.checkedAt!]);
+  });
+}
+
+export async function getPlaylistDetail(
   dir: string,
   profile: string,
   id: string,
 ): Promise<PlaylistDetail | undefined> {
-  return getEntry<PlaylistDetail>(dir, profile, 'playlist', id);
+  const handle = mirrorDb(dir, profile);
+  const db = await handle;
+  // Expo's async transactions share the connection. Reading between the
+  // UPDATE and its COMMIT (or rollback) could mix two versions of one list.
+  return serialized(async () => {
+    const current = () => open.get(profile) === handle;
+    if (!current()) return;
+    const snapshot = await readPlaylistPages(db, id, current).catch(() => undefined);
+    if (!current()) return;
+    if (snapshot) return snapshot;
+    const row = await db.getFirstAsync<{ data: string }>(
+      "SELECT data FROM entries WHERE kind='playlist' AND id=?", [id]);
+    if (row && current()) return JSON.parse(row.data) as PlaylistDetail;
+  });
 }
 
 export function getAlbumDetail(
@@ -680,30 +785,41 @@ export interface AlbumSummary {
   songIds: string[];
 }
 
-/** Every stored album, without their tracklists. */
-export async function albumSummaries(dir: string, profile: string): Promise<AlbumSummary[]> {
+// Scan small ordered windows, with the read and decision inside the same
+// writer queue. A concurrent re-favourite cannot be deleted by an old plan.
+export async function pruneAlbums(dir: string, profile: string, keep: (album: AlbumSummary) => boolean, current: () => boolean) {
+  if (!current()) return;
   const db = await mirrorDb(dir, profile);
-  const rows = await db.getAllAsync<{ id: string; starred: number | null; song_ids: string | null }>(
-    "SELECT id, starred, song_ids FROM entries WHERE kind = 'album'",
-  );
-  return rows.map((r) => {
-    let songIds: string[] = [];
-    try {
-      songIds = r.song_ids ? (JSON.parse(r.song_ids) as string[]) : [];
-    } catch {
-      // no ids: kept only if it is a favourite
-    }
-    return { id: r.id, starred: !!r.starred, songIds };
-  });
+  let after = '';
+  while (current()) {
+    const more = await serialized(async () => {
+      if (!current()) return false;
+      const rows = await db.getAllAsync<{ id: string; starred: number | null; song_ids: string | null }>(
+        "SELECT id, starred, song_ids FROM entries WHERE kind='album' AND id>? ORDER BY id LIMIT 200", [after]);
+      if (!current() || !rows.length) return false;
+      after = rows[rows.length - 1].id;
+      const discard: string[] = [];
+      for (const row of rows) {
+        const songIds = orderedIds(row.song_ids);
+        if (row.starred === 0 && songIds && !keep({ id: row.id, starred: false, songIds })) discard.push(row.id);
+      }
+      if (discard.length && current()) {
+        await db.runAsync(`DELETE FROM entries WHERE kind='album' AND starred=0 AND id IN (${discard.map(() => '?')})`, discard);
+      }
+      return rows.length === 200;
+    });
+    if (!more) break;
+    await new Promise(resolve => setTimeout(resolve, 0));
+  }
 }
 
 /** Drops the artists that aren't favourites. Nothing to read: they are kept
  *  for that reason alone, and downloads rebuild the rest from the catalog. */
-export async function dropUnstarredArtists(dir: string, profile: string): Promise<void> {
+export async function dropUnstarredArtists(dir: string, profile: string, current: () => boolean): Promise<void> {
   const db = await mirrorDb(dir, profile);
-  await serialized(() =>
-    db.runAsync("DELETE FROM entries WHERE kind = 'artist' AND (starred IS NULL OR starred = 0)"),
-  );
+  await serialized(async () => {
+    if (current()) await db.runAsync("DELETE FROM entries WHERE kind = 'artist' AND starred = 0");
+  });
 }
 
 /** Drops these entries, in chunks: SQLite counts placeholders. */
@@ -712,16 +828,20 @@ export async function dropEntries(
   profile: string,
   kind: Kind,
   ids: string[],
+  current: () => boolean = () => true,
 ): Promise<void> {
-  if (ids.length === 0) return;
+  if (!current() || ids.length === 0) return;
   const db = await mirrorDb(dir, profile);
   for (const id of ids) forgetEntry(profile, kind, id);
   for (let i = 0; i < ids.length; i += 400) {
     const part = ids.slice(i, i + 400);
     const marks = part.map(() => '?').join(',');
-    await serialized(() =>
-      db.runAsync(`DELETE FROM entries WHERE kind = ? AND id IN (${marks})`, [kind, ...part]),
-    );
+    if (!current()) return;
+    await serialized(async () => {
+      if (current()) await db.runAsync(`DELETE FROM entries WHERE kind = ? AND id IN (${marks})`, [kind, ...part]);
+    });
+    // A read started between invalidation and commit may have cached the old rows.
+    for (const id of part) forgetEntry(profile, kind, id);
   }
 }
 
@@ -877,8 +997,11 @@ export async function remapMirrorIds(
         ]);
       }
       await db.runAsync('DELETE FROM entries');
+      await db.runAsync('DELETE FROM playlist_count_checks');
     }),
   );
+
+  for (const kind of LISTS) forgetEntry(profile, kind, '');
 
   return {
     songs: songUpdates.length,

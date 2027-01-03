@@ -21,6 +21,7 @@ const subscribers = new Set<() => void>();
 export function subscribeMetadataRecords(listener: () => void) { subscribers.add(listener); return () => { subscribers.delete(listener); }; }
 export function metadataRecordsRevision() { return generation; }
 export function metadataVisualRevision() { return visualRevision; }
+export function publishEmbeddedArtworkChanges() { notify('artwork'); }
 function notify(kind?: MetadataRecordKind) { generation++; if (!kind || kind === 'artwork' || kind === 'insight') visualRevision++; for (const listener of subscribers) listener(); }
 const checkIdentity = (id: string) => { if (!id || id.length > 2048 || /[\u0000-\u001f]/.test(id)) throw new Error('Invalid metadata identity'); };
 export function metadataOperation(scope = customizationScope(), signal?: AbortSignal, extra = () => true): ScrapeOperation {
@@ -49,10 +50,13 @@ export async function readMetadataRecord<T>(kind: MetadataRecordKind, id: string
 export async function listMetadataRecords<T>(kind: MetadataRecordKind, operation = metadataOperation(), limit = 20): Promise<{ id: string; value: T }[]> {
   metadataCheck(operation); const db = await database(operation.scope); metadataCheck(operation);
   await writes.get(operation.scope.profile)?.catch(() => {}); metadataCheck(operation);
-  const rows = await db.getAllAsync<{ id: string; data: string }>('SELECT id,data FROM metadata_records WHERE source=? AND kind=? ORDER BY updated_at DESC LIMIT ?', operation.scope.source, kind, Math.max(1, Math.min(1000, limit)));
+  const order = kind === 'artwork' ? "COALESCE(json_extract(data, '$.embedded'),0), updated_at DESC" : 'updated_at DESC';
+  const rows = await db.getAllAsync<{ id: string; data: string }>(
+    `SELECT id,data FROM metadata_records WHERE source=? AND kind=? ORDER BY ${order} LIMIT ?`,
+    operation.scope.source, kind, Math.max(1, Math.min(1000, limit)));
   metadataCheck(operation); return rows.map((row) => ({ id: row.id, value: JSON.parse(row.data) as T }));
 }
-export async function saveMetadataRecord(kind: MetadataRecordKind, id: string, value: unknown | undefined, operation = metadataOperation(), comparison?: { expected: unknown }): Promise<void> {
+export async function saveMetadataRecord(kind: MetadataRecordKind, id: string, value: unknown | undefined, operation = metadataOperation(), comparison?: { expected: unknown; notify?: boolean; didCommit?: () => void }): Promise<void> {
   checkIdentity(id); if (!kinds.includes(kind)) throw new Error('Invalid metadata kind');
   if (value !== undefined && (kind === 'settings' && !validMetadataSettings(value) || kind === 'insight' && !validMetadataInsight(value))) throw new Error('Invalid metadata document');
   const text = value === undefined ? undefined : JSON.stringify(value);
@@ -60,7 +64,8 @@ export async function saveMetadataRecord(kind: MetadataRecordKind, id: string, v
   metadataCheck(operation);
   await serial(operation.scope.profile, async () => {
     metadataCheck(operation); const db = await database(operation.scope); metadataCheck(operation);
-    await commitRecord(db, kind, id, text, operation, undefined, comparison); notify(kind);
+    await commitRecord(db, kind, id, text, operation, comparison?.didCommit, comparison);
+    if (comparison?.notify !== false) notify(kind);
   });
 }
 async function commitRecord(db: Awaited<ReturnType<typeof database>>, kind: MetadataRecordKind, id: string, text: string | undefined, operation: ScrapeOperation, didCommit?: () => void, comparison?: { expected: unknown }) {
@@ -188,11 +193,19 @@ export function validateMetadataArchive(raw: unknown): MetadataArchive {
 export async function metadataArtworkReferences(profile: string, current: () => boolean): Promise<{ source: string; id: string; value: unknown }[]> {
   const token = versions.get(profile) ?? 0; await writes.get(profile)?.catch(() => {});
   if (!current() || (versions.get(profile) ?? 0) !== token) throw new Error('Metadata owner changed'); const db = await database({ profile, source: 'server' });
-  const rows = await db.getAllAsync<{ source: string; id: string; data: string }>("SELECT source,id,data FROM metadata_records WHERE kind='artwork' ORDER BY source,id LIMIT 1001");
-  if (!current() || (versions.get(profile) ?? 0) !== token || rows.length > 1000) throw new Error('Metadata artwork backup limit');
-  return rows.map((row) => ({ source: row.source, id: row.id, value: JSON.parse(row.data) }));
+  const result: { source: string; id: string; value: unknown }[] = [];
+  let source = '', id = '';
+  for (;;) {
+    const rows = await db.getAllAsync<{ source: string; id: string; data: string }>(
+      "SELECT source,id,data FROM metadata_records WHERE kind='artwork' AND (source,id)>(?,?) ORDER BY source,id LIMIT 256", source, id);
+    if (!current() || (versions.get(profile) ?? 0) !== token) throw new Error('Metadata owner changed');
+    for (const row of rows) result.push({ source: row.source, id: row.id, value: JSON.parse(row.data) });
+    if (result.length > 100000) throw Error('Metadata artwork backup limit');
+    if (rows.length < 256) return result;
+    ({ source, id } = rows[rows.length - 1]);
+  }
 }
-export async function restoreMetadataProfile(profile: string, raw: unknown, current: () => boolean): Promise<void> {
+export async function restoreMetadataProfile(profile: string, raw: unknown, current: () => boolean, preserveCredentials = false): Promise<void> {
   const value = validateMetadataArchive(raw), owner = metadataOperation(), token = versions.get(profile) ?? 0;
   const owns = () => current() && owner.current() && owner.scope.profile === profile && (versions.get(profile) ?? 0) === token;
   await serial(profile, async () => {
@@ -206,6 +219,7 @@ export async function restoreMetadataProfile(profile: string, raw: unknown, curr
         if (scraperRecipe(prior ? safeScraperProfile(JSON.parse(prior.data)) : undefined) === scraperRecipe(entry.value as ScraperProfile)) continue;
         const key = credentialKey({ profile, source: entry.source }, entry.id), previous = await SecureStore.getItemAsync(key);
         if (!owns()) throw new Error('Metadata owner changed');
+        if (previous && preserveCredentials) throw Error('A local provider with stored credentials has different settings.');
         changedCredentials.push({ key, previous }); await SecureStore.deleteItemAsync(key);
       }
       await db.withExclusiveTransactionAsync(async (tx) => {
@@ -222,6 +236,63 @@ export async function restoreMetadataProfile(profile: string, raw: unknown, curr
         else await SecureStore.deleteItemAsync(item.key).catch(() => {});
       }
       throw error;
+    }
+  });
+}
+
+/** Private, account-local undo. Old artwork files remain readable until the
+ * restore point is retired. No credentials, file bytes or paths go off-device. */
+const undoSchema = 'CREATE TABLE IF NOT EXISTS metadata_restore(ticket TEXT NOT NULL,source TEXT NOT NULL,kind TEXT NOT NULL,id TEXT NOT NULL,data TEXT,PRIMARY KEY(ticket,source,kind,id))';
+export async function rememberMetadataRows(profile: string, ticket: string,
+  rows: { source: string; kind: string; id: string }[], current: () => boolean) {
+  await serial(profile, async () => {
+    if (!current()) throw Error('Metadata owner changed');
+    const db = await database({ profile, source: 'server' });
+    await db.withExclusiveTransactionAsync(async tx => {
+      await tx.execAsync(undoSchema);
+      for (const { source, kind, id } of rows) {
+        if (!current()) throw Error('Metadata owner changed');
+        await tx.runAsync(`INSERT INTO metadata_restore(ticket,source,kind,id,data)
+          VALUES(?,?,?,?, (SELECT data FROM metadata_records WHERE source=? AND kind=? AND id=?))`,
+          ticket, source, kind, id, source, kind, id);
+      }
+      if (!current()) throw Error('Metadata owner changed');
+    });
+  });
+}
+export async function finishMetadataRestore(profile: string, ticket: string, current: () => boolean, undo: boolean) {
+  await serial(profile, async () => {
+    const check = () => { if (!current()) throw Error('Metadata owner changed'); };
+    check();
+    const db = await database({ profile, source: 'server' });
+    const files: string[] = [];
+    await db.withExclusiveTransactionAsync(async tx => {
+      await tx.execAsync(undoSchema);
+      const rows = await tx.getAllAsync<{ source: string; old: string | null; active: string | null }>(
+        `SELECT b.source,b.data AS old,m.data AS active FROM metadata_restore b LEFT JOIN metadata_records m USING(source,kind,id)
+          WHERE b.ticket=? AND b.kind='artwork'`, ticket);
+      for (const row of rows) {
+        const old = row.old && JSON.parse(row.old).uri, active = row.active && JSON.parse(row.active).uri;
+        const path = undo ? active : old;
+        const root = FileSystem.documentDirectory + 'metadata-artwork/' + hashKey(profile) + '/' + hashKey(row.source) + '/';
+        if (old !== active && typeof path === 'string' && path.startsWith(root) &&
+          /^(artist|album|song)-[a-z0-9-]+\.(gif|png|jpe?g|webp|avif|heic)$/i.test(path.slice(root.length))) files.push(path);
+      }
+      check();
+      if (undo) {
+        await tx.runAsync(`DELETE FROM metadata_records WHERE (source,kind,id) IN
+          (SELECT source,kind,id FROM metadata_restore WHERE ticket=?)`, ticket);
+        await tx.runAsync(`INSERT INTO metadata_records(source,kind,id,data,updated_at)
+          SELECT source,kind,id,data,? FROM metadata_restore WHERE ticket=? AND data IS NOT NULL`, Date.now(), ticket);
+      }
+      await tx.runAsync('DELETE FROM metadata_restore WHERE ticket=?', ticket); check();
+    });
+    if (undo && current()) { clearMetadataArtworkRegistry(profile); notify(); }
+    for (const file of files) {
+      check();
+      const linked = await db.getFirstAsync(`SELECT 1 FROM metadata_records WHERE kind='artwork' AND json_extract(data,'$.uri')=?
+        UNION ALL SELECT 1 FROM metadata_restore WHERE kind='artwork' AND json_extract(data,'$.uri')=? LIMIT 1`, file, file);
+      if (!linked && current()) await FileSystem.deleteAsync(file, { idempotent: true }).catch(() => {});
     }
   });
 }

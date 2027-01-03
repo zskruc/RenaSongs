@@ -14,6 +14,8 @@ export interface SongMenuContext {
 export interface SongMenuOptions {
   /** Visibility preferences only affect menus opened from Now Playing. */
   playerMenu?: boolean;
+  /** Stop the player trigger feedback once the native card has taken over. */
+  onNativeOpen?: () => void;
   /** Every song entry opens the same floating card unless explicitly overridden. */
   presentation?: 'sheet' | 'card';
   /** Shows the «Lyrics» action. Only from the player: /lyrics opens the
@@ -37,6 +39,7 @@ export interface SongMenuOptions {
 /** What the player hands over of its own buttons; empty from anywhere else. */
 export interface PlayerExtras {
   playerMenu?: boolean;
+  onNativeOpen?: () => void;
   queue: boolean;
   devices?: () => void;
   speed?: () => void;
@@ -75,7 +78,7 @@ export const useSongMenu = create<SongMenuState>((set) => ({
       showLyrics: !!opts?.showLyrics,
       sleep: !!opts?.sleep,
       extras: { playerMenu: opts?.playerMenu, queue: !!opts?.queue, devices: opts?.devices, speed: opts?.speed,
-        lyrics: opts?.lyrics, playbackModes: !!opts?.playbackModes },
+        onNativeOpen: opts?.onNativeOpen, lyrics: opts?.lyrics, playbackModes: !!opts?.playbackModes },
     })),
   close: () => set((state) => ({ song: null, session: state.session + 1, presentation: 'card', context: null, showLyrics: false, sleep: false, extras: NO_EXTRAS })),
 }));

@@ -199,6 +199,8 @@ test('the resting ghost mirrors the real image Yoga hierarchy and compact travel
         // sequence of per-parent physical-pixel rounding.
         const realBoxes = actual.filter((node) => node.type !== 'GestureDetector');
         assert.equal(ghost.length, realBoxes.length);
+        assert.equal(staticStyle(ghost.at(-2)!).overflow, undefined, 'no clip for an empty measurement frame');
+        assert.equal(staticStyle(realBoxes.at(-2)!).overflow, 'hidden', 'swiping still stays inside the visible frame');
         for (let index = 1; index < ghost.length - 1; index++) {
           const realStyle = staticStyle(realBoxes[index]), ghostStyle = staticStyle(ghost[index]);
           for (const key of index === 1 ? ['width', 'height'] : ['start', 'left', 'right', 'top', 'bottom', 'width', 'height']) {

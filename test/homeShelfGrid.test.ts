@@ -6,7 +6,7 @@ import React from 'react';
 import * as JSXRuntime from 'react/jsx-runtime';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import ts from 'typescript';
-import { defaultDiscoveryPreferences, homeShelfPreset, parseDiscoveryPreferences } from '../src/lib/discoveryPreferences';
+import { defaultDiscoveryPreferences, homeGroupPlaylists, homeShelfPreset, parseDiscoveryPreferences } from '../src/lib/discoveryPreferences';
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 function execute(source: string, values: Record<string, unknown>, imports: Record<string, unknown> = {}) {
   const exports: Record<string, any> = {};
@@ -54,9 +54,9 @@ test('old v1 preferences keep their original defaults; grid rows persist and hom
 });
 
 test('actual album, playlist, artist, discover and podcast shelf components select the shared mounted grid while default cards remain unchanged', async () => {
-  const source = readFileSync(new URL('../src/app/(tabs)/index.tsx', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../src/components/HomeFeed.tsx', import.meta.url), 'utf8');
   const ast = ts.createSourceFile('home.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  const functions = new Set(['useShelfItems', 'useShelfRows', 'useShelfCard', 'AlbumSection', 'PlaylistsSection', 'PodcastEpisodesSection', 'ArtistSection', 'DiscoverSection', 'shuffled', 'SongListCarousel']);
+  const functions = new Set(['useShelfItems', 'useShelfRows', 'useShelfCard', 'AlbumSection', 'PlaylistsSection', 'PlaylistShelf', 'PodcastEpisodesSection', 'ArtistSection', 'DiscoverSection', 'shuffled', 'SongListCarousel']);
   const declarations = ast.statements.filter((node) => ts.isFunctionDeclaration(node) && functions.has(node.name?.text ?? '')).map((node) => node.getText(ast)).join('\n');
   const ShelfContext = React.createContext<any>(undefined), AppleHomeContext = React.createContext(false), card = { id: 'one', name: 'Album', title: 'Title' };
   const rows = Array.from({ length: 12 }, (_, i) => ({ ...card, id: `item-${i}`, episode: { id: `episode-${i}`, title: 'Episode' }, channel: { id: 'show', title: 'Show' } }));
@@ -66,6 +66,7 @@ test('actual album, playlist, artist, discover and podcast shelf components sele
   const values = { ...React, ShelfContext, AppleHomeContext, spacing, styles: { rowContent: {} }, voltaStyles: {},
     useAuthStore: Object.assign((select: any) => select({ auth: {}, offline: true }), { getState: () => ({ auth: {}, offline: true }) }), useScreenSize: () => ({ width: 400, wide: false }),
     usePlaylistOrganization: () => ({ hidden, loading: loadingOrganization }),
+    homeGroupPlaylists,
     useQuery: (options: any) => { query = options; return { data: rows, isLoading: false }; },
     profileScopeId: () => 'test-profile',
     getAlbumList: async (...args: any[]) => { fetches.push(args); return rows; }, getPlaylists: async () => rows, listRecentEpisodes: async () => rows, getRandomArtists: async () => rows,
@@ -80,6 +81,7 @@ test('actual album, playlist, artist, discover and podcast shelf components sele
     let tree!: ReactTestRenderer;
     await act(async () => { tree = create(React.createElement(ShelfContext.Provider, { value: { layout: 'grid', rows: 3, size: 'small', limit: 7 } }, React.createElement(Screen as any, { title: name, type: 'newest', reshuffleKey: 0 }))); });
     const list = tree.root.findByType('VirtualList' as any); assert.equal(list.props.data.length, 3, name); assert.equal(list.props.data[0].length, 3, name); assert.equal(list.props.horizontal, true, name);
+    if (name === 'PodcastEpisodesSection') assert.deepEqual(Array.from(query.queryKey), ['podcastRecentEpisodes', 'test-profile', 7]);
     const expected = name === 'PodcastEpisodesSection' ? 'PodcastEpisodeCard' : name === 'PlaylistsSection' ? 'PlaylistCard' : name === 'ArtistSection' ? 'ArtistCard' : 'AlbumCard';
     assert.equal(tree.root.findAllByType(expected as any).length, 7, `${name}: each configured item mounts once across three columns`);
     await act(async () => { tree.unmount(); });
@@ -97,6 +99,10 @@ test('actual album, playlist, artist, discover and podcast shelf components sele
   const playlistCards = playlistTree.root.findAllByType('PlaylistCard' as any);
   assert.deepEqual(playlistCards.map((node) => node.props.playlist.id),
     ['item-1', 'item-2', 'item-3', 'item-4', 'item-6', 'item-7', 'item-8']);
+  await act(async () => { playlistTree.update(React.createElement(exports.screens.PlaylistsSection, {
+    title: 'Playlists', groups: [{ id: 'group-one', name: 'Evening', playlistIds: ['item-9', 'item-5', 'item-2'] }], showAll: false,
+  })); });
+  assert.deepEqual(playlistTree.root.findAllByType('PlaylistCard' as any).map((node) => node.props.playlist.id), ['item-9', 'item-2']);
   await act(async () => { playlistTree.unmount(); });
   let defaultTree!: ReactTestRenderer;
   await act(async () => { defaultTree = create(React.createElement(exports.screens.AlbumSection, { title: 'Albums', type: 'newest' })); });

@@ -1,6 +1,7 @@
 /** Explicit, profile-owned lyric timing changes, persisted without changing lyric files. */
 import { create } from 'zustand';
 
+import { relinkSongValues } from '@/lib/relinkSongValues';
 import { hashKey } from '@/lib/localLibrary';
 import { normalizeLyricOffset, savedLyricOffsets } from '@/lib/lyricTiming';
 import { getItem, setItemStrict } from '@/lib/storage';
@@ -72,3 +73,60 @@ export const useLyricOffsets = create<LyricOffsetsState>((set, get) => ({
     finally { if (writes.get(key) === task) writes.delete(key); }
   },
 }));
+
+/** One profile-scoped, serialized write for any number of timing corrections. */
+export async function importLyricOffsets(raw: unknown, profile: string, current: () => boolean, replace = false) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid lyric timing');
+  const incoming = savedLyricOffsets(raw);
+  const check = () => {
+    if (!current() || profileScopeId() !== profile) throw new Error('Library changed');
+  };
+  check();
+  await useLyricOffsets.getState().hydrate(profile);
+  check();
+  const key = keyFor(profile);
+  const task = (writes.get(key) ?? Promise.resolve()).catch(() => {}).then(async () => {
+    check();
+    const previous = replace ? null : await getItem(key);
+    check();
+    const offsets = previous ? { ...savedLyricOffsets(JSON.parse(previous)), ...incoming } : incoming;
+    await setItemStrict(key, JSON.stringify(offsets));
+    check();
+    if (useLyricOffsets.getState().profile === profile)
+      useLyricOffsets.setState({ offsets, hydrated: true, loading: false, error: false });
+  });
+  writes.set(key, task);
+  try { await task; }
+  finally { if (writes.get(key) === task) writes.delete(key); }
+}
+
+/** Read inside the editor's queue so an offset the user just saved always
+ * wins. A failed read or write leaves the catalog's move journal retryable. */
+export async function relinkLyricOffsets(profile: string, moves: ReadonlyMap<string, string>, current: () => boolean) {
+  const check = () => {
+    if (!current() || profile === 'default' || profileScopeId() !== profile) throw new Error('Lyric offset profile changed');
+  };
+  check();
+  await useLyricOffsets.getState().hydrate(profile);
+  check();
+  const key = keyFor(profile);
+  const task = (writes.get(key) ?? Promise.resolve()).catch(() => {}).then(async () => {
+    check();
+    const raw = await getItem(key);
+    check();
+    if (raw === null) return;
+    const saved = JSON.parse(raw);
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) throw new Error('Invalid lyric timing');
+    const offsets = relinkSongValues(savedLyricOffsets(saved), moves);
+    if (!offsets) return;
+    await setItemStrict(key, JSON.stringify(offsets));
+    // A committed write must also reach the still-active store if the
+    // caller was cancelled during persistence, never a different account.
+    if (profileScopeId() === profile && useLyricOffsets.getState().profile === profile)
+      useLyricOffsets.setState({ offsets, hydrated: true, loading: false, error: false });
+    check();
+  });
+  writes.set(key, task);
+  try { await task; }
+  finally { if (writes.get(key) === task) writes.delete(key); }
+}

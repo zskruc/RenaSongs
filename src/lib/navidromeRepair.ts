@@ -284,6 +284,9 @@ export async function repairIfMigrated(auth: SubsonicAuth): Promise<Verdict> {
       usePins.getState().remapIds(mapId);
       useAutoDownloads.getState().remapIds(mapId);
       await useDownloads.getState().hydrate().catch(() => {});
+      if (active()) await import('./relinkDownloads').then(m => m.replayDownloadMoves(dir, active)).catch(() => {
+        // The catalog journal will retry under this owner on the next launch.
+      });
     }
 
     outcome = `repaired: ${done.songs} songs, ${done.albums} albums`

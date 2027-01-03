@@ -57,11 +57,11 @@ export function validatePersonalBackup(v: unknown, settingsKeys: readonly string
     if (!object(x) || !Number.isInteger(x.value) || (x.value as number) < 1 || (x.value as number) > 5) throw new Error('Invalid rating');
     return { track: portableBackupTrack(x.track), value: x.value as number };
   });
-  const playlists = array(v.playlists, 1000).map((x) => {
+  const playlists = array(v.playlists, 5000).map((x) => {
     if (!object(x) || !str(x.name) || !id(x.key)) throw new Error('Invalid playlist');
     return { key: id(x.key)!, name: str(x.name), entries: pendingPlaylistEntries(x.entries) };
   });
-  if (playlists.reduce((total, p) => total + p.entries.length, 0) > 100000) throw new Error('Invalid backup limits');
+  if (playlists.reduce((total, p) => total + p.entries.length, 0) > 500000) throw new Error('Invalid backup limits');
   let font: PersonalBackup['font'];
   if (v.font !== undefined) {
     if (!object(v.font) || typeof v.font.base64 !== 'string' || v.font.base64.length > 12_000_000 || !/^[a-z\d+/]*={0,2}$/i.test(v.font.base64)
@@ -69,9 +69,9 @@ export function validatePersonalBackup(v: unknown, settingsKeys: readonly string
     font = { name: str(v.font.name, 100).replace(/[^\p{L}\p{N}._ -]/gu, '_') || 'restored.ttf', base64: v.font.base64 };
   }
   // Feature-specific validators process these before the first write.
-  const allowed = ['localPodcasts', 'discovery', 'customizations', 'listeningTools', 'longAudio', 'lyricOffsets', 'lyricDisplay', 'smartRules', 'recovery', 'pins', 'albumProgress', 'listeningLedger', 'glass', 'pendingSongMarks', 'personalPlayback'];
+  const allowed = ['chosenLyrics', 'localPodcasts', 'discovery', 'customizations', 'listeningTools', 'longAudio', 'lyricOffsets', 'lyricDisplay', 'smartRules', 'recovery', 'pins', 'albumProgress', 'listeningLedger', 'glass', 'pendingSongMarks', 'personalPlayback'];
   const extras = Object.fromEntries(allowed.filter((k) => Object.hasOwn(v.extras as object, k)).map((k) => [k, (v.extras as Record<string, unknown>)[k]]));
-  if (JSON.stringify(extras).length > 20_000_000) throw new Error('Invalid backup limits');
+  if (JSON.stringify(extras).length > 40_000_000) throw new Error('Invalid backup limits');
   const metadata = v.metadata === undefined ? undefined : validateMetadataBackupSnapshot(v.metadata);
   return { format: 'resonus-personal-backup', version: 1, createdAt: str(v.createdAt, 40), library: str(v.library, 100), settings,
     favorites: { songs: array(v.favorites.songs, 50000).map(portableBackupTrack), albums, artists }, ratings, playlists, extras, font, ...(metadata ? { metadata } : {}) };
@@ -86,7 +86,8 @@ export async function matchBackupTracks(tracks: BackupTrack[], songs: Song[], sa
 export function pendingPlaylistRows(entries: PendingPlaylistEntry[], songs: Song[]): { key: string; before: number; track: BackupTrack }[] {
   const available = new Map<string, number[]>();
   songs.forEach((song, i) => { const rows = available.get(song.id) ?? []; rows.push(i); available.set(song.id, rows); });
-  const positions = entries.map((entry) => entry.songId ? available.get(entry.songId)?.shift() : undefined);
+  for (const positions of available.values()) positions.reverse();
+  const positions = entries.map((entry) => entry.songId ? available.get(entry.songId)?.pop() : undefined);
   const out: { key: string; before: number; track: BackupTrack }[] = [];
   let next = songs.length;
   for (let i = entries.length - 1; i >= 0; i--) {
@@ -101,9 +102,10 @@ let recoveryOccurrenceSequence = 0;
 export function observedRecoveryEntries(previous: PendingPlaylistEntry[], songs: Song[]): PendingPlaylistEntry[] {
   const available = new Map<string, PendingPlaylistEntry[]>();
   for (const e of previous) if (e.songId) { const group = available.get(e.songId) ?? []; group.push(e); available.set(e.songId, group); }
+  for (const group of available.values()) group.reverse();
   const used = new Set<string>();
   const current = songs.map((song, index) => {
-    const old = available.get(song.id)?.shift(); if (old) used.add(old.key);
+    const old = available.get(song.id)?.pop(); if (old) used.add(old.key);
     return old ? { ...old, track: portableBackupTrack(song) } : { key: `seen-${Date.now()}-${recoveryOccurrenceSequence++}-${index}`, songId: song.id, track: portableBackupTrack(song), marks: carriedMarks({ favorite: !!song.starred, rating: song.userRating }) };
   });
   const lost = previous.filter((e) => !used.has(e.key));
@@ -114,10 +116,10 @@ export function observedRecoveryEntries(previous: PendingPlaylistEntry[], songs:
   for (let i = previous.length - 1; i >= 0; i--) {
     const p = byKey.get(previous[i].key);
     if (p !== undefined) next = p;
-    else { const rows = buckets.get(next) ?? []; rows.unshift(previous[i]); buckets.set(next, rows); }
+    else { const rows = buckets.get(next) ?? []; rows.push(previous[i]); buckets.set(next, rows); }
   }
   if (!lost.length) return current;
   const entries: PendingPlaylistEntry[] = [];
-  for (let i = 0; i <= current.length; i++) { entries.push(...buckets.get(i) ?? []); if (i < current.length) entries.push(current[i]); }
+  for (let i = 0; i <= current.length; i++) { for (const row of buckets.get(i)?.reverse() ?? []) entries.push(row); if (i < current.length) entries.push(current[i]); }
   return entries;
 }

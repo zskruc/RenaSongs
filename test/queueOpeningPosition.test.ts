@@ -7,7 +7,7 @@ import { useQueueOpeningPosition, wholeQueueRow } from '../src/hooks/useQueueOpe
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 function mountQueue(context: TestContext, target: number, rowCount: number,
-  cells = Array.from({ length: rowCount }, (_, i) => ({ offset: i * 64 }))) {
+  cells = Array.from({ length: rowCount }, (_, i) => ({ offset: i * 64 })), centered = false) {
   context.mock.timers.enable({ apis: ['setTimeout'] });
   let current!: ReturnType<typeof useQueueOpeningPosition<number>>;
   let root!: ReactTestRenderer;
@@ -15,7 +15,7 @@ function mountQueue(context: TestContext, target: number, rowCount: number,
   const content = {};
   const list = { scrollToOffset({ offset }: { offset: number }) { offsets.push(offset); } };
   function Queue({ focused, target, count }: { focused: boolean; target: number; count: number }) {
-    current = useQueueOpeningPosition<number>(focused, target, count, cells);
+    current = useQueueOpeningPosition<number>(focused, target, count, cells, centered);
     return null;
   }
   act(() => { root = create(createElement(Queue, { focused: true, target, count: rowCount })); });
@@ -37,7 +37,8 @@ function mountQueue(context: TestContext, target: number, rowCount: number,
       } } as Parameters<typeof current.registerRow>[1]);
     },
     tick: (ms: number) => act(() => context.mock.timers.tick(ms)),
-    render(focused: boolean, target: number, count = rowCount) {
+    render(focused: boolean, target: number, count = rowCount, center = centered) {
+      centered = center;
       act(() => root.update(createElement(Queue, { focused, target, count })));
       bindList();
     },
@@ -152,4 +153,27 @@ test('when there is no Previous section, the first row draws immediately without
   queue.tick(260);
   assert.equal(queue.props.positioning, false);
   assert.deepEqual(queue.offsets, []);
+});
+
+test('kept queue centers the playing row once and changes modes without following subsequent track changes', (context) => {
+  const queue = mountQueue(context, 7777, 8000, undefined, true);
+  queue.viewport(320); queue.size(); queue.tick(32); queue.tick(32);
+  assert.deepEqual(queue.offsets, [7775 * 64]);
+  const original = queue.props.listKey;
+  queue.render(true, 7778); queue.tick(260);
+  assert.equal(queue.props.listKey, original);
+  assert.deepEqual(queue.offsets, [7775 * 64]);
+  queue.render(true, 7778, 8000, false);
+  assert.notEqual(queue.props.listKey, original);
+  queue.viewport(320); queue.size(); queue.tick(32); queue.tick(32);
+  assert.deepEqual(queue.offsets, [7775 * 64, 7778 * 64]);
+});
+
+test('kept queue clamps centering at the first and last screenfuls', (context) => {
+  const queue = mountQueue(context, 1, 20, undefined, true);
+  queue.viewport(320); queue.size(); queue.tick(32); queue.tick(32);
+  queue.render(false, 19); queue.render(true, 19);
+  queue.viewport(320); queue.size(); queue.tick(32); queue.tick(32);
+  assert.deepEqual(queue.offsets, [0, 20 * 64 + 8 - 320]);
+  assert.equal(queue.props.positioning, false);
 });

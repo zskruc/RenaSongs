@@ -20,6 +20,7 @@ describe('paths', () => {
     assert.equal(pathOfUri(songs[2].uri), 'primary:Music/document/02 dos.mp3');
     assert.equal(pathOfUri('file:///storage/emulated/0/Music/a%20b.mp3'), '/storage/emulated/0/Music/a b.mp3');
     assert.equal(pathOfTree(TREE), 'primary:Music');
+    assert.equal(pathOfTree('file:///private/var/Files/My%20music'), '/private/var/Files/My music');
     assert.equal(baseOf('primary:Music'), 'Music');
     assert.equal(filePathOf(songs[3].uri), '/storage/emulated/0/Music/suelta.mp3');
   });
@@ -47,6 +48,13 @@ describe('m3u', () => {
     assert.equal(match('/storage/emulated/0/Music/document/02 dos.mp3', 'primary:Music'), 'c');
     assert.equal(match('D:\\Musica\\Rojuu\\CiTY ROc\\02 DOS.mp3', 'primary:Music'), 'b');
     assert.equal(match('nada.mp3', 'primary:Music'), undefined);
+  });
+
+  it('finds a song whose accents the file spells the other way', () => {
+    const composed = '\u00e1rbol.mp3';
+    const split = 'a\u0301rbol.mp3';
+    assert.equal(m3uMatcher([{ id: 'x', uri: doc(composed) }])(split, 'primary:Music'), 'x');
+    assert.equal(m3uMatcher([{ id: 'x', uri: doc(split) }])(composed, 'primary:Music'), 'x');
   });
 
   it('writes one that reads back', () => {

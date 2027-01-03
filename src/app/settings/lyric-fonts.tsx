@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { Text } from 'react-native';
+import { Text, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { DockScrollView } from '@/components/DockScrollView';
@@ -12,6 +12,10 @@ import { useAuthStore } from '@/store/auth';
 import { useSettings } from '@/store/settings';
 import { colors, spacing, useTheme } from '@/theme';
 
+const EXAMPLES: Record<LyricScript, string> = {
+  chinese: '星光落在海面', latin: 'Starlight on the sea',
+  japanese: '海に星が映る', korean: '바다 위에 별빛',
+};
 const LABEL: Record<LyricScript, string> = { chinese: 'Chinese lyric font', latin: 'Latin lyric font', japanese: 'Japanese lyric font', korean: 'Korean lyric font' };
 const OPTIONS: { value: LyricFont; label: string }[] = [
   { value: 'inherit', label: 'Follow app font' }, { value: 'sans-serif', label: 'Sans serif' }, { value: 'serif', label: 'Serif' },
@@ -21,6 +25,8 @@ export default function LyricFontsSettings() {
   useTheme(); const t = useT(), router = useRouter(), client = useQueryClient();
   useAuthStore((state) => state.auth); useAuthStore((state) => state.offlineSource); useAuthStore((state) => state.offline);
   const scope = customizationScope(), custom = useSettings((state) => state.customFontFamily);
+  const size = useSettings(s => s.lyricsSize), weight = useSettings(s => s.lyricsWeight);
+  const align = useSettings(s => s.lyricsAlign), spacingValue = useSettings(s => s.lyricsSpacing);
   const key = useMemo(() => ['localLyricFonts', scope.profile, scope.source], [scope.profile, scope.source]);
   const revision = useSyncExternalStore(subscribeCustomizations, customizationRevision), previous = useRef(revision);
   const [busy, setBusy] = useState(false), [error, setError] = useState(false);
@@ -35,7 +41,13 @@ export default function LyricFontsSettings() {
   return <SettingsPage title={t('Lyric fonts')}><DockScrollView contentContainerStyle={settingsStyles.content}>
     <SettingsIntro description={t('Choose a font for each script. Mixed lines use the whole sentence to distinguish Japanese kanji. Size and weight follow existing lyric settings.')} />
     <SettingsPanel style={{ padding: spacing.lg }}>
-      <Text style={{ color: colors.text, fontSize: 28, textAlign: 'center' }}><LyricFontText text="歌词 Music 日本語 한글" /></Text>
+      <View style={{ gap: Math.max(2, 7 + spacingValue) }}>
+        {LYRIC_SCRIPTS.map(script => (
+          <Text key={script} style={{ color: colors.text, fontSize: size, fontWeight: weight, textAlign: align }}>
+            <LyricFontText text={EXAMPLES[script]} />
+          </Text>
+        ))}
+      </View>
     </SettingsPanel>
     <SettingsGroup>
       {LYRIC_SCRIPTS.map((language) => <SelectList<LyricFont> key={language} label={t(LABEL[language])} disabled={busy || !settings.isSuccess}

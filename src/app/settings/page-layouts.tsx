@@ -1,3 +1,4 @@
+import { PageLayoutPreview } from '@/components/AppearancePreviews';
 import { useRouter } from 'expo-router';
 import { DockScrollView } from '@/components/DockScrollView';
 import { SelectList, SettingRow, SettingsGroup, SettingsPage, settingsStyles } from '@/components/SettingsUI';
@@ -13,11 +14,12 @@ export default function PageLayoutSettings() {
   const playlistStyle = useSettings((s) => s.playlistStyle), setPlaylistStyle = useSettings((s) => s.setPlaylistStyle);
   const coverCorners = useSettings((s) => s.coverCorners), setCoverCorners = useSettings((s) => s.setCoverCorners);
   return <SettingsPage title={t('Page layouts')}><DockScrollView contentContainerStyle={settingsStyles.content}>
-    <SettingsGroup title={t('UI style')} description={t('Switch page layouts instantly. Your playback, downloads, theme and glass settings stay as configured.')}>
+    <SettingsGroup title={t('UI style')} help={t('Switch page layouts instantly. Your playback, downloads, theme and glass settings stay as configured.')}>
       <SelectList<UiStyle> label={t('UI style')} value={uiStyle} onChange={setUiStyle} options={[
         { value: 'appleMusic', label: t('Apple Music style') }, { value: 'spotify', label: t('Spotify style') },
       ]} />
     </SettingsGroup>
+    <PageLayoutPreview />
     <SettingsGroup title={t('Detail pages')}>
       <SelectList<AlbumStyle> label={t('Album page style')} value={albumStyle} onChange={setAlbumStyle} options={[
         { value: 'primuse', label: t('Primuse') }, { value: 'artist', label: t('Artist page layout') },
@@ -36,7 +38,7 @@ export default function PageLayoutSettings() {
       ]} />
     </SettingsGroup>
     <SettingsGroup title={t('Song lists')}>
-      <SettingRow label={t('Song lists')} description={t('Track information, artwork and list actions')} chevron onPress={() => router.push('/settings/song-lists')} />
+      <SettingRow icon="list-outline" label={t('Song lists')} description={t('Track information, artwork and list actions')} chevron onPress={() => router.push('/settings/song-lists')} />
     </SettingsGroup>
   </DockScrollView></SettingsPage>;
 }

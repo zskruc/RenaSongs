@@ -4,8 +4,11 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
+import * as choices from '../src/lib/backup/choices';
 import * as documents from '../src/lib/lyricDocuments';
 import { parseLrc, serializeLrc } from '../src/lib/lrc';
+import { editLyricLine } from '../src/lib/lyricEditing';
+import { exportLyrics } from '../src/lib/lyricsExport';
 import { parseTtml } from '../src/lib/ttml';
 import { shiftSongLyrics } from '../src/lib/lyricTiming';
 import type { Song, SongLyrics } from '../src/api/subsonic';
@@ -52,7 +55,7 @@ function harness() {
     } },
     './mirrorDb': { getSongs: async (_dir: string, _profile: string, ids: string[]) => new Map(ids.flatMap((id) => mirror.has(id) ? [[id, mirror.get(id)!]] : [])) },
     './downloadsDb': { lyricSidecarPage: async (_dir: string, after: number) => sidecars.filter((item) => item.cursor > after).slice(0, 20) },
-    './lrc': { parseLrc }, './lyricDocuments': documents,
+    './lrc': { parseLrc }, './lyricDocuments': documents, './backup/choices': choices,
   };
   return { api: compiled('../src/lib/lyricLibraryDb.ts', dependencies), reload: () => compiled('../src/lib/lyricLibraryDb.ts', dependencies),
     connection, databases, queries, files, mirror, sidecars, fail: (value: boolean) => { fail = value; },
@@ -217,4 +220,66 @@ test('undo with a captured lyric source cannot overwrite a manual choice committ
       assert.equal((await h.api.searchCachedLyrics('A', 'appliedintenttoken')).length, 0);
     } finally { for (const raw of h.databases.values()) raw.close(); }
   }
+});
+
+test('timed TTML readings survive cache and export, move with offsets, and clear after editing the reading', () => {
+  const document = parseTtml('<tt><head><transliteration><text for="a"><span begin="1s">so</span><span begin="1.25s" end="1.6s">ra</span></text></transliteration></head>'
+    + '<body><p xml:id="a" begin="1s"><span begin="1s">空</span></p>'
+    + '<p begin="2s">歌<span ttm:role="x-roman"><span begin="2s">u</span><span begin="2.1s">ta</span></span></p>'
+    + '<p begin="3s">夢<span ttm:role="x-roman">yume</span></p></body></tt>')!;
+  const [first, second, third] = document.lines;
+  assert.equal(first.words?.length, 1);
+  assert.deepEqual(first.romanizationWords, [{ start: 1000, value: 'so' }, { start: 1250, end: 1600, value: 'ra' }]);
+  assert.deepEqual(second.romanizationWords, [{ start: 2000, value: 'u' }, { start: 2100, value: 'ta' }]);
+  assert.equal(third.romanization, 'yume');
+  assert.equal(third.romanizationWords, undefined);
+  assert.deepEqual(parseLrc(serializeLrc(document)), document);
+  assert.deepEqual(parseLrc(exportLyrics(document, 'lrc', { offsetMs: 200 })), shiftSongLyrics(document, 200));
+  assert.equal(editLyricLine(document, 0, { start: 1100 }).lines[0].romanizationWords?.[1].end, 1700);
+  assert.equal(editLyricLine(document, 1, { romanization: 'UTA' }).lines[1].romanizationWords, undefined);
+  assert.ok(!documents.validLyricDocument({ synced: true, lines: [{ ...first, romanization: 'wrong' }] }));
+  assert.ok(!documents.validLyricDocument({ synced: true, lines: [{ ...first, romanizationWords: [
+    { start: 1200, value: 'so' }, { start: 1000, value: 'ra' }] }] }));
+});
+
+test('a recording move copies only a matching explicit selection and never replaces an existing one', async () => {
+  const h = harness(), from = song('old'), moved = { ...from, id: 'new' };
+  const selection = { id: 'file', kind: 'local', lyrics };
+  await h.api.saveLyricCandidate('mine', from, selection);
+  await h.api.selectLyricCandidate('mine', from, selection);
+  const copy = (target: Song) => h.api.relinkSelectedLyrics('mine', [{ from: from.id, song: target }], () => true);
+  await copy({ ...moved, duration: 123 });
+  assert.equal(await h.api.selectedLyrics('mine', moved), null);
+  await copy(moved);
+  assert.deepEqual(plain(await h.api.selectedLyrics('mine', moved)), lyrics);
+  const fresh = { ...selection, id: 'preferred' };
+  await h.api.saveLyricCandidate('mine', moved, fresh);
+  await h.api.selectLyricCandidate('mine', moved, fresh);
+  await copy(moved);
+  assert.equal(await h.api.chosenLyricSource('mine', moved), 'preferred');
+  assert.equal(await h.api.chosenLyricSource('mine', from), 'file');
+});
+
+test('chosen lyric backup preserves the original and source, skips retagged songs, and undoes only once', async () => {
+  const { api } = harness();
+  const original = { id:'source-1',kind:'provider',label:'Original',lyrics };
+  const song1 = song(), current = () => true;
+  await api.saveLyricCandidate('first',song1,original);
+  await api.selectLyricCandidate('first',song1,original);
+  const rows = [];
+  for await (const page of api.selectedLyricPages('first',current)) rows.push(...page);
+  assert.deepEqual(plain(rows[0].candidate),original);
+  const changed = new Map([[song1.id,{ ...song1, duration: 123 }]]);
+  assert.equal(await api.importSelectedLyrics('second',rows,changed,current,'test'),0);
+  assert.equal(await api.selectedLyrics('second',song1),null);
+  const prev = { ...original,lyrics:{synced:false,lines:[{value:'Older'}]} };
+  await api.saveLyricCandidate('second',song1,prev);
+  await api.selectLyricCandidate('second',song1,prev);
+  assert.equal(await api.importSelectedLyrics('second',rows,new Map([[song1.id,song1]]),current,'test'),1);
+  assert.deepEqual(plain(await api.selectedLyrics('second',song1)),lyrics);
+  await api.finishLyricRestore('second','test',current,true);
+  assert.deepEqual(plain(await api.selectedLyrics('second',song1)),prev.lyrics);
+  await api.selectLyricCandidate('second',song1,null);
+  await api.finishLyricRestore('second','test',current,true);
+  assert.equal(await api.selectedLyrics('second',song1),null);
 });

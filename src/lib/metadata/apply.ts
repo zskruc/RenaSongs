@@ -13,27 +13,27 @@ export interface MetadataUndo { version: 1; id: string; songId: string; recordin
   after: LocalSongMetadata; lyricBefore?: string | null; lyricAfter?: string; createdAt: number; undone?: boolean; }
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 /** Existing manual fields are preserved by default. Empty provider data never erases a field. */
-export function metadataPatch(song: Song, current: LocalSongMetadata | undefined, candidate: ScrapeCandidate, fields: readonly ScrapeField[], overwrite: boolean): SongMetadataPatch {
+export function metadataPatch(song: Song, current: LocalSongMetadata | undefined, candidate: ScrapeCandidate, fields: readonly ScrapeField[], overwrite: boolean | readonly ScrapeField[]): SongMetadataPatch {
   const raw = sourceSong(song), patch: SongMetadataPatch = { ...current?.patch };
   for (const field of fields) {
     if (field === 'cover' || field === 'lyrics') continue;
     const value = candidate.fields[field];
     if (value === undefined || value === '' || Array.isArray(value) && !value.length) continue;
-    const previous = patch[field] ?? raw[field];
+    const previous = patch[field] ?? current?.embedded?.[field] ?? raw[field];
     const nonempty = (value: unknown) => typeof value === 'string' && value.trim().length > 0;
     const present = field === 'genres' ? Array.isArray(previous) && previous.some((entry) => nonempty(entry?.name)) || nonempty(patch.genre ?? raw.genre)
       : field === 'albumArtist' ? nonempty(previous) || !!raw.albumArtists?.some((artist) => nonempty(artist.name))
       : typeof previous === 'string' ? previous.trim().length > 0
       : field === 'year' || field === 'track' || field === 'discNumber' ? Number.isInteger(previous) && Number(previous) > 0
         : Array.isArray(previous) ? previous.some((entry) => typeof entry === 'object' && entry && typeof entry.name === 'string' && entry.name.trim()) : previous !== undefined && previous !== null;
-    if (!overwrite && present) continue;
+    if (present && !(typeof overwrite === 'boolean' ? overwrite : overwrite.includes(field))) continue;
     Object.assign(patch, { [field]: value });
     if (field === 'genres' && Array.isArray(value) && value.length) patch.genre = value[0].name;
   }
   return patch;
 }
 /** Prepare intent before changing local data; retry reconciles before/after, never overwrites a later manual edit. */
-export async function applyMetadataCandidate(song: Song, candidate: ScrapeCandidate, fields: readonly ScrapeField[], overwrite: boolean,
+export async function applyMetadataCandidate(song: Song, candidate: ScrapeCandidate, fields: readonly ScrapeField[], overwrite: boolean | readonly ScrapeField[],
   operation: ScrapeOperation, intentId = `edit_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`, notify = true): Promise<string> {
   metadataCheck(operation); const raw = sourceSong(song);
   const before = await readLocalCustomization<LocalSongMetadata>(operation.scope, 'song-metadata', raw.id, operation.current); metadataCheck(operation);
@@ -41,7 +41,9 @@ export async function applyMetadataCandidate(song: Song, candidate: ScrapeCandid
   if (intent && (intent.songId !== raw.id || intent.recording !== lyricRecordingKey(raw))) throw new Error('Metadata recording changed');
   if (!intent) {
     const patch = metadataPatch(raw, before, candidate, fields, overwrite);
-    const after: LocalSongMetadata = { version: 1, patch, original: before?.original ?? metadataFields(raw), ...(raw.albumId ? { albumId: raw.albumId } : {}), ...(raw.artistId ? { artistId: raw.artistId } : {}) };
+    const after: LocalSongMetadata = { version: 1, patch, original: before?.original ?? metadataFields(raw),
+      ...(before?.embedded ? { embedded: before.embedded } : {}),
+      ...(raw.albumId ? { albumId: raw.albumId } : {}), ...(raw.artistId ? { artistId: raw.artistId } : {}) };
     const lyricBefore = fields.includes('lyrics') && candidate.lyrics ? await chosenLyricSource(hashKey(operation.scope.profile), raw, operation.current) : undefined;
     const lyricProvider = candidate.lyricsSource ?? candidate;
     intent = { version: 1, id: intentId, songId: raw.id, recording: lyricRecordingKey(raw), title: raw.title, before, after,

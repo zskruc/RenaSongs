@@ -6,6 +6,7 @@ import ts from 'typescript';
 import * as lyricMotion from '../src/lib/lyricMotion';
 import * as lyricLifecycle from '../src/lib/lyricLifecycle';
 import * as lyricWords from '../src/lib/lyricWords';
+import { defaultCustomizationBoundary } from './helpers/defaultCustomizationBoundary';
 
 type Element = { type: any; key?: string; props: Record<string, any> };
 type Scope = { slots: any[]; cursor: number; cleanups: Set<() => void> };
@@ -14,7 +15,7 @@ const jsx = (type: unknown, props: object, key?: string) => ({ type, props, key 
 // Execute every real component, hook, timing plan and animated style. The
 // native boundaries retain identities by their React type/key path so a warm
 // row's MaskedView/word layers can be distinguished from fresh cold mounts.
-function harness() {
+function harness({ waveFeel = '', glow = false, reduced = false, lyricsWordMotion = 'default' } = {}) {
   let current!: Scope;
   const scopes = new Map<string, Scope>();
   const effects: (() => void)[] = [];
@@ -35,7 +36,7 @@ function harness() {
     effects.push(() => { if (state.cleanup) { owner.cleanups.delete(state.cleanup); state.cleanup(); }
       state.cleanup = create() || undefined; if (state.cleanup) owner.cleanups.add(state.cleanup); });
   };
-  const animated = { __esModule: true, default: { View: 'AnimatedView' },
+  const animated = { __esModule: true, default: { View: 'AnimatedView', Text: 'AnimatedText' },
     useSharedValue: (initial: number) => slot(() => {
       newValues++;
       const value = { current: initial, animation: undefined as any,
@@ -44,7 +45,7 @@ function harness() {
         get() { return this.value; }, set(next: any) { this.value = next; } };
       values.push(value); return value;
     }),
-    useAnimatedStyle: (read: () => unknown) => ({ read }), useReducedMotion: () => false,
+    useAnimatedStyle: (read: () => unknown) => ({ read }), useReducedMotion: () => reduced,
     cancelAnimation: (value: any) => { value.animation = undefined; },
     withTiming: (target: number, options: object) => ({ timing: true, target, ...options }),
     Easing: { linear: 'linear' }, ReduceMotion: { Never: 'never' },
@@ -59,16 +60,19 @@ function harness() {
         if (changed(state.deps, deps)) { state.deps = deps; state.value = create(); } return state.value;
       } },
     'react/jsx-runtime': { jsx, jsxs: jsx },
-    'react-native': { View: 'View', Text: 'Text', StyleSheet: { create: (styles: object) => styles, absoluteFill: { position: 'absolute' } } },
+    'react-native': { View: 'View', Text: 'Text', StyleSheet: { create: (styles: object) => styles,
+      flatten: (styles: object) => styles, absoluteFill: { position: 'absolute' } } },
     'react-native-reanimated': animated,
     '@react-native-masked-view/masked-view': { __esModule: true, default: 'MaskedView' },
     'expo-linear-gradient': { LinearGradient: 'Gradient' },
     '@/lib/lyricMotion': lyricMotion, '@/lib/lyricLifecycle': lyricLifecycle,
     '@/lib/lyricWords': lyricWords,
     '@/theme/motion': { motion: { duration: { depth: 720 } } },
+    '@/store/settings': { useSettings: (select: (state: object) => unknown) =>
+      select({ lyricsWordMotion, lyricAppearance: { wave: !!waveFeel, waveFeel, glow } }) },
     '@/store/player': { usePlayerStore: (select: (state: typeof store) => unknown) => {
       const value = select(store); selections.push(value); return value;
-    } },
+    }, currentPlaybackRate: (state: typeof store) => state.speed },
   };
   const exports: Record<string, any> = {};
   const source = ts.transpileModule(readFileSync(new URL('../src/components/KaraokeWords.tsx', import.meta.url), 'utf8'), {
@@ -138,13 +142,15 @@ test('prepared text stays fully filled and motionless without subscribing its cl
   const h = harness(); h.render({ warm: true }); h.prepare();
   const tree = h.render();
   assert.deepEqual(h.selections, [0, false, 1]);
-  for (const view of find(tree, 'AnimatedView').filter((view) => view.props.onLayout)) {
-    view.props.onLayout({ nativeEvent: { layout: { width: 80, height: 36 } } });
-    assert.deepEqual(JSON.parse(JSON.stringify(view.props.style.read())), { transform: [{ scale: 1 }] });
-  }
-  const solid = find(tree, 'AnimatedView').filter((view) => Array.isArray(view.props.style) && view.props.style[0]?.left === 0);
-  assert.equal(solid.length, 8);
-  assert.ok(solid.every((view) => view.props.style[2].read().width === 80));
+  const layers = find(tree, 'AnimatedView');
+  const anchors = layers.filter((view) => view.props.style[0].transformOrigin === 'center bottom');
+  assert.equal(anchors.length, 8);
+  assert.ok(anchors.every((view) => view.props.style[1].read().transform[0].scale === 1));
+  assert.ok(layers.every((view) => !view.props.onLayout));
+  const sweeps = layers.filter((view) => view.props.style[0].flexDirection === 'row');
+  assert.equal(sweeps.length, 8);
+  assert.ok(sweeps.every((view) => view.props.style[1].read().transform[0].translateX === '0%'));
+  assert.equal(h.values.length, 2, 'only a row clock and bounce switch; no per-word measurement state');
   assert.ok(h.values.every((value) => value.animation === undefined));
 });
 
@@ -174,4 +180,68 @@ test('taking over before preparation settles preserves the existing fast-line pa
   assert.equal(clock.animation, undefined);
   assert.equal(h.newMasks(), 0);
 });
-import { defaultCustomizationBoundary } from './helpers/defaultCustomizationBoundary';
+test('the karaoke sweep updates only a transform while traversing its full width', () => {
+  const h = harness();
+  const tree = h.render({ highlighted: true });
+  const sweep = find(tree, 'AnimatedView').find((view) => view.props.style[0].flexDirection === 'row')!.props.style[1];
+  h.values[0].value = 850;
+  assert.equal(sweep.read().transform[0].translateX, '-100%');
+  h.values[0].value = 1050;
+  assert.equal(sweep.read().transform[0].translateX, '-25%');
+  h.values[0].value = 1200;
+  assert.equal(sweep.read().transform[0].translateX, '0%');
+  assert.deepEqual(Object.keys(sweep.read()), ['transform']);
+});
+
+test('only the active row receives the gradient and soft glow, without moving right-aligned words at takeover', () => {
+  const h = harness({ glow: true, waveFeel: 'normal' });
+  const words = ['星', '空', '夜'].map((value, i) => ({ value, start: 1000 + i * 200 }));
+  const cold = h.render({ words, activeColor: '#aaaaaa', gradientEnd: '#0000ff', right: true, warm: true });
+  assert.equal(cold.props.style[1].justifyContent, 'flex-end');
+  assert.ok(find(cold, 'Text').every(text => text.props.style[1].color === '#aaaaaa'));
+  h.prepare();
+  const warm = h.render();
+  assert.ok(find(warm, 'Gradient').every(g => g.props.colors[0] === '#aaaaaa'));
+  assert.ok(find(warm, 'AnimatedText').every(glow => glow.props.style.at(-1).read().opacity === 0));
+  const active = h.render({ warm: false, highlighted: true, activeColor: '#ff0000' });
+  assert.equal(h.newMasks(), 0);
+  assert.equal(active.props.style[1].justifyContent, 'flex-end');
+  assert.deepEqual(find(active, 'Gradient').map(g => g.props.colors[0]), ['#ff0000', '#800080', '#0000ff']);
+  const glows = find(active, 'AnimatedText').map(g => g.props.style.at(-1));
+  h.values[0].value = 1120;
+  assert.ok(glows[0].read().opacity > 0.5);
+  assert.equal(glows[1].read().opacity, 0);
+  h.values[0].value = 1650;
+  assert.equal(glows[0].read().opacity, 0);
+  assert.ok(glows[2].read().opacity > 0);
+  assert.equal(h.values.length, 2);
+  assert.equal(h.timers.size, 0);
+});
+
+test('wave timing, amplitude and reduced motion all respect the same sweep clock', () => {
+  function sample(waveFeel: string, lyricsWordMotion = 'default', reduced = false) {
+    const h = harness({ waveFeel, glow: true, reduced, lyricsWordMotion });
+    const tree = h.render({ highlighted: true });
+    const anchors = find(tree, 'AnimatedView').filter(view => view.props.style[0].transformOrigin);
+    const pose = (ms: number) => {
+      h.values[0].value = ms;
+      const [scale, lift] = anchors[1].props.style[1].read().transform;
+      return { scale: scale.scale, lift: lift.translateY };
+    };
+    return { pose, glows: find(tree, 'AnimatedText').length, masks: h.masks() };
+  }
+  const slow = sample('slow'), normal = sample('normal'), fast = sample('fast');
+  assert.ok(slow.pose(1150).lift < 0);
+  assert.equal(normal.pose(1150).scale, 1);
+  assert.ok(fast.pose(1250).scale > normal.pose(1250).scale);
+  assert.equal(fast.pose(1750).scale, 1);
+  assert.ok(normal.pose(1750).scale > 1);
+  assert.ok(slow.pose(1950).scale > 1);
+  assert.equal(slow.pose(2000).scale, 1);
+  assert.ok(sample('normal', 'gentle').pose(1300).scale < normal.pose(1300).scale);
+  assert.equal(sample('normal', 'off').pose(1300).scale, 1);
+  const reduced = sample('normal', 'default', true);
+  assert.equal(reduced.pose(1300).scale, 1);
+  assert.equal(reduced.glows, 0);
+  assert.equal(reduced.masks, 8);
+});

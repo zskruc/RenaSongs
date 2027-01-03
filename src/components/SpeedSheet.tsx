@@ -18,13 +18,17 @@ import { Platform, ScrollView, Text, View, useWindowDimensions } from 'react-nat
 import { MenuGlassCardHeader } from '@/components/MenuGlassCard';
 import { SheetModal } from '@/components/SheetModal';
 import { MenuMorphItem } from '@/components/MenuMorphItem';
-import { SwitchList } from '@/components/SettingsUI';
+import { SliderRow, SwitchList } from '@/components/SettingsUI';
 import { useT } from '@/i18n';
 import { SPOKEN_PLAYBACK_SPEEDS } from '@/lib/spokenPlayback';
+import { MAX_PITCH_SEMITONES } from '@/lib/trackTuning';
 import { useEqualizer } from '@/store/equalizer';
-import { PLAYBACK_SPEEDS, currentSong, spokenSettingsKey, usePlayerStore } from '@/store/player';
+import { canTuneCurrentTrack, currentTrackTuning, PLAYBACK_SPEEDS, currentSong, spokenSettingsKey, usePlayerStore } from '@/store/player';
 import { usePodcastPreferences } from '@/store/podcastPreferences';
+import { useSettings } from '@/store/settings';
 import { useToast } from '@/store/toast';
+import { useUpnp } from '@/store/upnp';
+import { useJukebox } from '@/store/jukebox';
 import { fontSize, radius, spacing, themed, useTheme } from '@/theme';
 
 export const SpeedSheet = memo(function SpeedSheet({
@@ -45,14 +49,23 @@ export const SpeedSheet = memo(function SpeedSheet({
     : 3;
   const buttonWidth = gridWidth > 0 ? (gridWidth - (columns - 1) * spacing.sm) / columns : undefined;
   const globalSpeed = usePlayerStore((s) => s.speed);
+  const songId = usePlayerStore((s) => currentSong(s)?.id);
+  const remoteUpnp = useUpnp((s) => !!s.connected);
+  const jukebox = useJukebox((s) => s.active);
+  const temporary = usePlayerStore(currentTrackTuning);
+  const canTune = usePlayerStore(canTuneCurrentTrack) && !remoteUpnp && !jukebox;
   const spokenKey = usePlayerStore((s) => spokenSettingsKey(currentSong(s)));
   const spoken = usePodcastPreferences((s) => spokenKey ? s.values[spokenKey] : undefined);
+  const defaultSpeed = useSettings((s) => spokenKey ? s.spokenDefaultSpeed || undefined : undefined);
+  const defaultVoice = useSettings((s) => spokenKey && s.spokenEnhanceVoice);
+  const defaultSilence = useSettings((s) => spokenKey && s.spokenShortenSilence);
   const supported = useEqualizer((s) => s.supported);
   const toast = useToast((s) => s.show);
   const speechOnAndroid = Platform.OS === 'android' && !!spokenKey;
-  const speed = Math.min(speechOnAndroid ? 3 : 2, spoken?.speed ?? globalSpeed);
+  const speed = Math.min(speechOnAndroid ? 3 : 2, spoken?.speed ?? defaultSpeed ?? temporary?.rate ?? globalSpeed);
   const speeds = speechOnAndroid ? SPOKEN_PLAYBACK_SPEEDS : PLAYBACK_SPEEDS;
   const setSpeed = usePlayerStore((s) => s.setSpeed);
+  const setTrackTuning = usePlayerStore((s) => s.setTrackTuning);
   const setOption = (key: 'enhanceVoice' | 'shortenSilence', on: boolean) => {
     if (!spokenKey || spokenSettingsKey(currentSong(usePlayerStore.getState())) !== spokenKey) return;
     void usePodcastPreferences.getState().update(spokenKey, { [key]: on })
@@ -84,7 +97,11 @@ export const SpeedSheet = memo(function SpeedSheet({
                     ]}
                     accessibilityRole="button"
                     accessibilityState={{ selected: active }}
-                    onPress={() => setSpeed(v)}
+                    disabled={remoteUpnp || jukebox}
+                    onPress={() => {
+                      if (temporary && songId) setTrackTuning(songId, { rate: v });
+                      else setSpeed(v);
+                    }}
                   >
                     <Text style={[styles.chipText, active && { color: colors.onAccent }]}>
                       {`${v}×`}
@@ -93,13 +110,44 @@ export const SpeedSheet = memo(function SpeedSheet({
                 );
               })}
             </View>
+            {canTune && songId ? (
+              <>
+                <SwitchList options={[{
+                  label: t('Only this song'),
+                  value: temporary !== null,
+                  onChange: (enabled) => setTrackTuning(songId, enabled ? {} : null),
+                }]} />
+                {Platform.OS === 'android' && temporary ? (
+                  <SliderRow
+                    label={t('Pitch')}
+                    value={temporary.semitones}
+                    min={-MAX_PITCH_SEMITONES}
+                    max={MAX_PITCH_SEMITONES}
+                    formatValue={(value) => `${value > 0 ? '+' : ''}${value} ${t('Semitones')}`}
+                    onChange={(semitones) => setTrackTuning(songId, { semitones })}
+                  />
+                ) : null}
+              </>
+            ) : null}
             {spokenKey ? <Text style={styles.note}>{t('Playback settings are saved for this show or audiobook.')}</Text> : null}
             {speechOnAndroid ? <SwitchList options={[
-              ...(supported ? [{ label: t('Enhance speech'), value: !!spoken?.enhanceVoice,
+              ...(supported ? [{ label: t('Enhance speech'), value: spoken?.enhanceVoice ?? !!defaultVoice,
                 onChange: (on: boolean) => setOption('enhanceVoice', on) }] : []),
               { label: t('Shorten silent pauses'), description: t('Keep original chapter and transcript timestamps.'),
-                value: !!spoken?.shortenSilence, onChange: (on) => setOption('shortenSilence', on) },
+                value: spoken?.shortenSilence ?? !!defaultSilence, onChange: (on) => setOption('shortenSilence', on) },
             ]} /> : null}
+            {spokenKey && spoken && (spoken.speed != null || spoken.enhanceVoice != null || spoken.shortenSilence != null) ? (
+              <MenuMorphItem menuItemId="speech:inherit" keepOpen accessibilityRole="button"
+                disabled={remoteUpnp || jukebox}
+                onPress={() => {
+                  if (spokenSettingsKey(currentSong(usePlayerStore.getState())) !== spokenKey) return;
+                  void usePodcastPreferences.getState().update(spokenKey, {
+                    speed: undefined, enhanceVoice: undefined, shortenSilence: undefined,
+                  }).catch(() => toast(t("Couldn't save playback settings.")));
+                }}>
+                <Text style={styles.note}>{t('Use default spoken audio settings')}</Text>
+              </MenuMorphItem>
+            ) : null}
           </ScrollView>
         </>
       )}

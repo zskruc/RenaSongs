@@ -24,6 +24,30 @@ fun main() {
       .joinToString("") { "%02x".format(it.toInt() and 255) }
   }
 
+  // Same decision as the full ARGB classifier, including the last pixel of
+  // a partial band. A typical central glyph only requires the first read.
+  for (height in listOf(1, 2, 5, 6, 8, 17, 107, 160)) {
+    val width = 13
+    val scratch = IntArray(3 * width + 1) { -1 }
+    for (row in -1 until height) {
+      val source = IntArray(height * width) { 0x00ffffff }
+      if (row >= 0) source[(row + 1) * width - 1] = 0x01000000
+      var reads = 0
+      val seen = BooleanArray(height)
+      val found = hasMenuSourceInk(width, height, scratch) { y, rows, target ->
+        reads++
+        for (r in y until y + rows) {
+          verify(!seen[r], "Band read twice")
+          seen[r] = true
+        }
+        source.copyInto(target, 0, y * width, (y + rows) * width)
+      }
+      verify(found == menuSourcePixels(width, height, source).hasContent, "Fast ink gate differs at $row of $height")
+      if (row < 0) verify(seen.all { it }, "Transparent source skipped an edge")
+      if (row == height / 2) verify(reads <= 2, "Centre glyph unnecessarily read full source")
+    }
+  }
+  rejected("Unusable scratch accepted") { hasMenuSourceInk(3, 5, IntArray(2)) { _, _, _ -> } }
   val transparent = menuSourcePixels(4, 2, intArrayOf(
     0, 0x00ffffff, 0x00ff0000, 0x0000ff00, 0x000000ff, 0x00123456, 0x007fffff, 0x00aaaaaa))
   verify(!transparent.hasContent, "Transparent RGB bytes authorized hiding the real source")

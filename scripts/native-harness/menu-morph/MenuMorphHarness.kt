@@ -103,6 +103,19 @@ fun main() {
   contour.update(closedPlain.frame, 0f, 0f, false, true)
   verify(contour.path.rectangles == 2, "An actual glass trigger lost its secondary lobe")
 
+  // A settled card can still deform during a held selection. Both its rows
+  // and glass must see precisely the same local bounds after the toolbar joins.
+  val held = GlassMorphFrame().also { it.copyFrom(motion.frame) }
+  held.bounds.offset(-4.75f, 2.375f)
+  for (grouped in listOf(false, true)) {
+    contour.update(held, target.left, target.top, true, grouped)
+    val clip = checkNotNull(contour.path.lastRoundRect)
+    verify(contour.path.rectangles == 1 && contour.path.points.isEmpty() && contour.smoothedField == null &&
+      clip.left == held.bounds.left - target.left && clip.top == held.bounds.top - target.top &&
+      clip.right == held.bounds.right - target.left && clip.bottom == held.bounds.bottom - target.top,
+      "Settled row clip diverged from the deformed card or retained the toolbar lobe")
+  }
+
   // A moving glass shell must reveal stationary page pixels. Model the actual
   // native viewport/child placement and sampling origin, with a separate Modal
   // origin and a capture envelope extending beyond its final RN card layout.

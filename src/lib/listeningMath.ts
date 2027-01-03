@@ -22,6 +22,7 @@ export interface ListeningCredit {
   seconds: number;
   plays: number;
   at: number;
+  hour?: number;
 }
 
 /** Per-track sessions qualify after 30 real seconds, or half of a short song. */
@@ -54,7 +55,15 @@ export function createListeningMeter(publish: (credit: ListeningCredit) => void)
       const threshold = Math.min(30, Math.max(1, (song.duration ?? 60) / 2));
       const plays = !counted && heard >= threshold ? 1 : 0;
       if (plays) counted = true;
-      publish({ profile: sample.profile, day: localDay(sample.at), song, seconds, plays, at: sample.at });
+      const end = new Date(sample.at - 1), startAt = sample.at - seconds * 1000;
+      const hourStart = sample.at - 1 - (end.getMinutes() * 60_000 + end.getSeconds() * 1000 + end.getMilliseconds());
+      const currentSeconds = Math.min(seconds, (sample.at - hourStart) / 1000);
+      if (currentSeconds < seconds) {
+        publish({ profile: sample.profile, day: localDay(startAt), song,
+          seconds: seconds - currentSeconds, plays: 0, at: startAt, hour: new Date(startAt).getHours() });
+      }
+      publish({ profile: sample.profile, day: localDay(end.getTime()), song,
+        seconds: currentSeconds, plays, at: sample.at, hour: end.getHours() });
     },
   };
 }

@@ -49,6 +49,7 @@ internal class GlassFieldTexture {
   )
 
   fun update(value: GlassGaussianField?) {
+    if (field !== value) generation = Long.MIN_VALUE
     field = value
     if (value == null) {
       current = null

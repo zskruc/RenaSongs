@@ -10,14 +10,16 @@ interface Props {
   icon: keyof typeof Icon.glyphMap;
   title: string;
   subtitle?: string;
+  ink?: { primary: string; secondary: string; subtle: string };
   action?: { label: string; onPress: () => void };
 }
 
-export function EmptyState({ icon, title, subtitle, action }: Props) {
-  const palette = useArtistPagePalette();
+export function EmptyState({ icon, title, subtitle, action, ink }: Props) {
+  const page = useArtistPagePalette();
+  const palette = ink ? { text: ink.primary, textSecondary: ink.secondary } : page;
   return (
     <View style={styles.container}>
-      <View style={styles.iconWrap}>
+      <View style={[styles.iconWrap, ink && { backgroundColor: ink.subtle }]}>
         <Icon name={icon} size={40} color={palette?.textSecondary ?? colors.textSecondary} />
       </View>
       <Text style={[styles.title, palette && { color: palette.text }]}>{title}</Text>

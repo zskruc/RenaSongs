@@ -1,4 +1,5 @@
 /** Settings › Player: looks and extras for the playback screen. */
+import { PlayerPreviewStage } from '@/components/PlayerPreviewStage';
 import { DockScrollView } from '@/components/DockScrollView';
 import { PlayerPreferenceSections } from '@/components/PlayerPreferenceSections';
 import { SettingRow, SettingsGroup, SettingsPage, settingsStyles } from '@/components/SettingsUI';
@@ -24,13 +25,16 @@ export default function PlayerSettings() {
 
   return (
     <SettingsPage title={t('Player & lyrics')}>
-      <DockScrollView contentContainerStyle={settingsStyles.content}>
-        <SettingsGroup>
-          <SettingRow label={t('Customize player')} chevron onPress={() => router.push('/settings/customize-player')} />
-          <SettingRow label={t('Lyrics')} chevron onPress={() => router.push('/settings/lyrics')} />
-        </SettingsGroup>
-        <PlayerPreferenceSections />
-      </DockScrollView>
+      <PlayerPreviewStage initial="player">
+        <DockScrollView contentContainerStyle={settingsStyles.content}>
+          <SettingsGroup>
+            <SettingRow icon="options-outline" label={t('Customize player')} chevron onPress={() => router.push('/settings/customize-player')} />
+            <SettingRow icon="chatbox-ellipses-outline" label={t('Lyrics')} chevron onPress={() => router.push('/settings/lyrics')} />
+            <SettingRow icon="chatbubbles-outline" label={t('Comment services')} chevron onPress={() => router.push('/settings/comments')} />
+          </SettingsGroup>
+          <PlayerPreferenceSections />
+        </DockScrollView>
+      </PlayerPreviewStage>
     </SettingsPage>
   );
 }

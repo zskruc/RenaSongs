@@ -1,6 +1,6 @@
 /** Material only: original controls own layout, colors and interactions. */
 import Slider, { type SliderProps } from '@react-native-community/slider';
-import { forwardRef } from 'react';
+import { forwardRef, useRef } from 'react';
 import Animated, { useAnimatedReaction, useAnimatedStyle, useSharedValue, type SharedValue } from 'react-native-reanimated';
 import {
   StyleSheet, Switch, TextInput, View,
@@ -306,6 +306,7 @@ export function GlassSlider({
   importantForAccessibility, testID, ...fallbackProps
 }: SliderProps & { onSlidingCancel?: () => void; activeTrackTintColor?: ColorValue | null }) {
   const dark = useThemeMode() === 'dark';
+  const tracking = useRef(false);
   const trackTint = activeTrackTintColor === undefined ? minimumTrackTintColor : activeTrackTintColor;
   if (!isLiquidGlassAvailable) {
     return <Slider {...fallbackProps} minimumTrackTintColor={typeof trackTint === 'string' ? trackTint : minimumTrackTintColor} style={style} value={value} minimumValue={minimumValue}
@@ -313,7 +314,23 @@ export function GlassSlider({
       accessibilityLabel={accessibilityLabel} accessibilityHint={accessibilityHint}
       accessibilityElementsHidden={accessibilityElementsHidden}
       importantForAccessibility={importantForAccessibility}
-      onValueChange={onValueChange} onSlidingStart={onSlidingStart} onSlidingComplete={onSlidingComplete} />;
+      onSlidingStart={(next) => {
+        tracking.current = true;
+        onSlidingStart?.(next);
+      }}
+      onValueChange={(next) => {
+        // Keyboard and accessibility changes can arrive without a touch gesture.
+        if (tracking.current) return onValueChange?.(next);
+        if (disabled) return;
+        onSlidingStart?.(value ?? minimumValue ?? 0);
+        onValueChange?.(next);
+        onSlidingComplete?.(next);
+      }}
+      onSlidingComplete={(next) => {
+        if (!tracking.current) return;
+        tracking.current = false;
+        onSlidingComplete?.(next);
+      }} />;
   }
   return (
     <View collapsable={false} style={[{ height: 48, minHeight: 48, alignSelf: 'stretch' }, style]} testID={testID}>

@@ -81,6 +81,14 @@ export class AlbumProgressPersistence {
     this.change(scope, albumId);
     void this.flush().catch(() => {});
   }
+  async replaceProfile(scope: string, entries: Record<string, AlbumProgressEntry>, current: () => boolean) {
+    if (!this.snapshot.hydrated) await this.hydrate();
+    if (!scope || !current()) throw new Error('Audiobook profile changed');
+    this.revision++;
+    this.dirty = true;
+    this.publish({ ...this.snapshot, byProfile: { ...this.snapshot.byProfile, [scope]: entries } });
+    await this.flush();
+  }
   clearAll = (): Promise<void> => {
     // Explicit deletion wins even against a slow/broken previous hydration.
     this.hydrationGeneration++; this.touched.clear(); this.revision++; this.dirty = true;

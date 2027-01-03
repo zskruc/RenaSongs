@@ -33,7 +33,7 @@ function harness() {
       getAllAsync: async (sql: string, ...args: any[]) => raw.prepare(sql).all(...args), runAsync: async (sql: string, ...args: any[]) => raw.prepare(sql).run(...args),
       withExclusiveTransactionAsync: async (work: (tx: any) => Promise<void>) => {
         raw.exec('BEGIN IMMEDIATE'); try {
-          await work({ getFirstAsync: wrapper.getFirstAsync, getAllAsync: wrapper.getAllAsync, runAsync: async (sql: string, ...args: any[]) => {
+          await work({ execAsync: wrapper.execAsync, getFirstAsync: wrapper.getFirstAsync, getAllAsync: wrapper.getAllAsync, runAsync: async (sql: string, ...args: any[]) => {
             if (gate && sql.startsWith('INSERT')) { const block = gate; gate = undefined; await block(); } return raw.prepare(sql).run(...args);
           } }); raw.exec('COMMIT'); const committed = afterCommit; afterCommit = undefined; committed?.();
         } catch (error) { raw.exec('ROLLBACK'); throw error; }
@@ -209,5 +209,26 @@ test('a manual edit accepted while the scraping undo intent is being saved wins 
     h.afterCommit(() => { void h.local.writeLocalCustomization(operation.scope, 'song-metadata', song.id, manual); });
     await assert.rejects(h.apply.applyMetadataCandidate(song, picked, ['title'], true, operation, 'racing-intent'), /Review again/);
     assert.equal((await h.local.readLocalCustomization(operation.scope, 'song-metadata', song.id)).patch.title, 'Manual newest');
+  } finally { h.close(); }
+});
+
+test('personal backup walks over 1000 artwork references and undo restores exactly the journaled rows only once', async () => {
+  const h = harness();
+  try {
+    const repo = h.repository, op = repo.metadataOperation(), { profile, source } = op.scope;
+    const current = () => true;
+    const old = { uri: 'file:///app/old.png' };
+    await repo.saveMetadataRecord('artwork', 'song:s', old, op);
+    const sql = [...h.raws.values()][0].prepare('INSERT INTO metadata_records(source,kind,id,data,updated_at) VALUES(?,?,?,?,?)');
+    for (let i=0; i<1200; i++) sql.run(source,'artwork','song:'+i,JSON.stringify(old),0);
+    const refs = await repo.metadataArtworkReferences(profile,current);
+    assert.equal(new Set(refs.map((row: { id: string }) => row.id)).size,1201);
+    await repo.rememberMetadataRows(profile,'point',[{source,kind:'artwork',id:'song:s'}],current);
+    await repo.saveMetadataRecord('artwork', 'song:s', { uri: 'file:///app/new.png' }, op);
+    await repo.finishMetadataRestore(profile,'point',current,true);
+    assert.equal((await repo.readMetadataRecord('artwork','song:s',op)).uri,old.uri);
+    await repo.saveMetadataRecord('artwork','song:s',{uri:'later'},op);
+    await repo.finishMetadataRestore(profile,'point',current,true);
+    assert.equal((await repo.readMetadataRecord('artwork','song:s',op)).uri,'later');
   } finally { h.close(); }
 });

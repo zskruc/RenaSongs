@@ -40,6 +40,22 @@ export function readableReleaseBody(body: string): string {
 /** The unpublished test APK has its own accurate notes; never substitute the
  * latest published release and call it the installed version. */
 export function bundledInstalledRelease(version: string, language: string) {
+  if (version === '0.8.16.1-preview.21') {
+    const body = language.startsWith('zh') ? [
+      '### Added',
+      '- 按类别备份和恢复个人资料，支持增量分卷和撤销本机恢复。',
+      '- 增加曲库健康检查、缓存限额和稳定版／测试版更新通道。',
+      '### Fixed',
+      '- 续传前确认文件版本。改进本地歌单迁移、缺曲补全和播客离线提示。',
+    ].join('\n') : [
+      '### Added',
+      '- Select backup categories, reuse unchanged parts and undo a local restore.',
+      '- Check library health, choose cache limits and follow stable or preview updates.',
+      '### Fixed',
+      '- Check file identity before resuming downloads. Improve local playlist migration, missing tracks and offline podcast messages.',
+    ].join('\n');
+    return { version, body, notes: parseReleaseNotes(body), pageUrl: REPOSITORY_URL + '/releases' };
+  }
   if (version === '0.8.11.1-preview.1') {
     const body = language.startsWith('zh') ? `### Fixed
 - 重启时恢复选中的本地曲库或服务器账号，避免下载和缓存串用。

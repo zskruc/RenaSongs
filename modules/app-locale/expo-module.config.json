@@ -3,6 +3,7 @@
   "android": {
     "modules": [
       "expo.modules.applocale.AppLocaleModule",
+      "expo.modules.applocale.LauncherIconModule",
       "expo.modules.applocale.SystemTypographyModule"
     ]
   }

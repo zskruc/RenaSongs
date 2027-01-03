@@ -18,7 +18,7 @@ const TIER_COLORS = {
   dark: { standard: '#D2DFF0', lossless: '#86E1BA', hiRes: '#DFC9FF' },
 };
 
-function BadgeFace({ label, tier, color, compact, dark }: {
+export function AudioQualityBadgeFace({ label, tier, color, compact, dark }: {
   label: string | null; tier: AudioQualityTier; color?: ColorValue; compact?: boolean; dark?: boolean;
 }) {
   const presentation = useSettings((s) => s.audioQualityBadgeStyle);
@@ -40,7 +40,7 @@ export function AudioQualityBadge({ song, onPress, color, compact = false, dark 
 }) {
   const { label, tier } = usePlaybackQuality(song);
   const t = useT();
-  const text = <BadgeFace label={label} tier={tier} color={color} compact={compact} dark={dark} />;
+  const text = <AudioQualityBadgeFace label={label} tier={tier} color={color} compact={compact} dark={dark} />;
   return onPress && label ? (
     <Pressable onPress={onPress} hitSlop={8} accessibilityRole="button" accessibilityLabel={`${t('Audio quality')}, ${label}`}
       style={({ pressed }) => [{ alignSelf: compact ? 'center' : 'flex-start', maxWidth: compact ? '100%' : undefined,
@@ -51,9 +51,9 @@ export function AudioQualityBadge({ song, onPress, color, compact = false, dark 
 export function AudioQualityBadgePreview() {
   const t = useT();
   return <View accessible accessibilityLabel={t('Quality badge preview')} style={styles.preview}>
-    <BadgeFace label="MP3 · 256 kbps" tier="standard" />
-    <BadgeFace label="FLAC · 16-bit / 44.1 kHz" tier="lossless" />
-    <BadgeFace label="FLAC · 24-bit / 96 kHz" tier="hiRes" />
+    <AudioQualityBadgeFace label="MP3 · 256 kbps" tier="standard" />
+    <AudioQualityBadgeFace label="FLAC · 16-bit / 44.1 kHz" tier="lossless" />
+    <AudioQualityBadgeFace label="FLAC · 24-bit / 96 kHz" tier="hiRes" />
   </View>;
 }
 

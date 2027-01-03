@@ -90,5 +90,7 @@ only fetched upstream main and wrote this local report. It did not merge,
 publish, or update the review baseline.
 EOF
 
+node scripts/upstream-priorities.mjs "$report_dir"
+
 printf '%s\n' "Upstream comparison: $report_dir/report.md" \
   "New commits since review: $new_count (review still required)."

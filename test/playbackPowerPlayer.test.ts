@@ -29,7 +29,7 @@ function harness() {
     localSourceFor: (song: any) => files.get(song.id), podcastFile: (song: any) => files.get(song.id),
     useEqualizer: { getState: () => eq }, useSilenceTrim: { getState: () => silence }, getPodcastPreferences: () => preferences,
     selectedTrackTransition: () => undefined, speechSettingsFor: (song: any) => song?.podcastChannelId ? preferences : undefined,
-    speedFor: () => state.speed,
+    speedFor: () => state.speed, tuningFor: () => state.trackTuning ?? null,
     isAudiobookTrack: () => false,
     fadeState: null, pauseFadeTimer: null, sleepFadeTimer: null, remoteKind: () => null };
   globals.setExpectedPlaybackBeatInterval = () => {};
@@ -81,10 +81,11 @@ test('compressed offload is opt-in only for a finite single item with compatible
   const h = harness(); h.app.currentState = 'background'; h.state.queue = [h.state.queue[0]];
   h.sync(); assert.equal(h.last()[2], true); assert.equal(h.calls[1].at(-1)![2], false, 'reserve player never opts in');
   for (const change of [() => { h.eq.enabled = true; }, () => { h.state.speed = 1.25; },
+    () => { h.state.trackTuning = { semitones: 2 }; },
     () => { h.settings.replayGain = 'track'; }, () => { h.state.repeat = 'all'; },
     () => { h.state.radioMode = true; }, () => { h.state.queue[0].url = 'https://radio'; }]) {
     change(); h.sync(); assert.equal(h.last()[2], false);
-    h.eq.enabled = false; h.state.speed = 1; h.settings.replayGain = 'off'; h.state.repeat = 'off';
+    h.eq.enabled = false; h.state.speed = 1; h.state.trackTuning = null; h.settings.replayGain = 'off'; h.state.repeat = 'off';
     h.state.radioMode = false; delete h.state.queue[0].url; h.sync();
   }
 });

@@ -72,13 +72,13 @@ export function PlayerArtworkOverlay() {
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, thumbStyle]}>
         <Cover uri={thumb} size={size} autoplay={false} preferStatic transition={0}
           onImageMetadata={(uri, value) => { if (currentBinding.current === binding && uri === thumb) setThumbMetadata({ binding, value }); }}
-          contentFit={fit ? 'contain' : 'cover'} style={styles.cover} />
+          contentFit={fit ? 'contain' : 'cover'} square />
       </Animated.View>
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, cardStyle]}>
         <Cover uri={card} size={size} autoplay={false} preferStatic transition={0}
           onAnimatedDetected={(uri) => { if (currentBinding.current === binding && uri === card) setReady(binding); }}
           onImageMetadata={(uri, value) => { if (currentBinding.current === binding && uri === card) setCardMetadata({ binding, value }); }}
-          contentFit={fit ? 'contain' : 'cover'} style={styles.cover} />
+          contentFit={fit ? 'contain' : 'cover'} square />
       </Animated.View>
     </Animated.View>
   </View>;
@@ -86,5 +86,4 @@ export function PlayerArtworkOverlay() {
 
 const styles = StyleSheet.create({
   image: { position: 'absolute', left: 0, top: 0, overflow: 'hidden' },
-  cover: { borderRadius: 0 },
 });

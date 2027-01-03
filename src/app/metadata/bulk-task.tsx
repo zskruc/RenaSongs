@@ -86,7 +86,7 @@ function BulkMetadataTask({ id }: { id?: string }) {
       </View>}
       renderItem={({ item }) => <View style={{ paddingVertical: spacing.md, gap: spacing.xs, borderBottomWidth: 0.5, borderBottomColor: palette.border }}>
         <Text style={metadataStyles.label} numberOfLines={2}>{item.song.title}</Text><Text style={metadataStyles.note}>{item.song.artist} · {t(item.status)}</Text>
-        {item.issue ? <Text style={metadataStyles.warning}>{t(item.issue)}</Text> : null}
+        {item.issue ? <Text style={metadataStyles.warning}>{item.issue === 'No new embedded metadata' ? t('No new embedded metadata') : t(item.issue)}</Text> : null}
         {item.status === 'review' || item.status === 'failed' ? <MetadataButton title={t('Review this song')} onPress={() => {
           if (!owner.current() || !alive.current) return; openMetadataTarget({ kind: 'song', id: item.song.id, title: item.song.title, songs: [item.song] }); router.push('/metadata/song');
         }} /> : null}

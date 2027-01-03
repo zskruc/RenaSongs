@@ -116,7 +116,7 @@ export type LiquidGlassDiagnostics = {
 };
 
 const nativeModule = Platform.OS === 'android'
-  ? requireOptionalNativeModule<{ isSupported: boolean; menuMorphSupported?: boolean; menuTriggerGroupSupported?: boolean; themeTraceEnabled?: boolean; artistFocusTraceEnabled?: boolean; artistImageTraceEnabled?: boolean; getDiagnostics(): Promise<LiquidGlassDiagnostics>;
+  ? requireOptionalNativeModule<{ isSupported: boolean; commentSheetGripSupported?: boolean; menuMorphSupported?: boolean; menuTriggerGroupSupported?: boolean; themeTraceEnabled?: boolean; artistFocusTraceEnabled?: boolean; artistImageTraceEnabled?: boolean; getDiagnostics(): Promise<LiquidGlassDiagnostics>;
     updateTabsMotion: UpdateTabsMotion; updateDockProgress: UpdateDockProgress;
     updateButtonMotion: UpdateButtonMotion; readDockScrollIntent: ReadDockScrollIntent;
     expandDockScrollInput: ExpandDockScrollInput; restoreDockScrollTarget: RestoreDockScrollTarget;
@@ -124,6 +124,10 @@ const nativeModule = Platform.OS === 'android'
     disableViewFocusHighlight?: (viewTag: number, nativeId: string) => Promise<boolean>;
     measureMenuOrigin?: (viewTag: number) => Promise<number[] | null>;
     setPlayerTransitionTrace?: (enabled: boolean) => void }>('ResonusLiquidGlass')
+  : null;
+
+export const CommentSheetGrip = nativeModule?.commentSheetGripSupported
+  ? requireNativeView<ViewProps & { collapsed: boolean }>('ResonusLiquidGlass', 'CommentSheetGrip')
   : null;
 
 export const isLiquidGlassAvailable = Boolean(nativeModule?.isSupported);

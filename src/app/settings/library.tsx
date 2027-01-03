@@ -1,5 +1,6 @@
 /** Settings › Library: scanning, server libraries and cache clearing. */
 import { DockScrollView } from '@/components/DockScrollView';
+import { ProfileStorage } from '@/components/storage/ProfileStorage';
 import { GlassPressable } from '@/components/glass';
 import Icon from '@/components/Icon';
 import { MenuGlassCardFrame, MenuGlassCardHeader } from '@/components/MenuGlassCard';
@@ -152,9 +153,10 @@ export default function LibrarySettings() {
     queryClient.clear();
     // The copy left behind by the last "send to another app" counts as cache
     // too, and it is the biggest thing in it: a whole song.
-    clearExportCache();
-    await Promise.all([Image.clearMemoryCache(), Image.clearDiskCache()]).catch(() => {});
-    toast(t('Cache cleared'));
+    const exportsCleared = clearExportCache();
+    const results = await Promise.allSettled([Image.clearMemoryCache(), Image.clearDiskCache()]);
+    toast(exportsCleared && results.every((r) => r.status === 'fulfilled' && r.value)
+      ? t('Cache cleared') : t('Some temporary files could not be cleared. Try again.'));
   }
 
   return (
@@ -199,6 +201,8 @@ export default function LibrarySettings() {
               label={rescanning ? t('Rescanning your music…') : t('Rescan')}
               onPress={rescanNow}
             />
+            <SettingRow icon="pricetag-outline" label={t('Reread embedded tags')} chevron
+              onPress={() => router.push({ pathname: '/metadata/bulk', params: { method: 'embedded' } })} />
             <SettingRow icon="swap-horizontal" label={t('Change source')} onPress={() => setChanging(true)} />
             </SettingsGroup>
           </>
@@ -232,9 +236,10 @@ export default function LibrarySettings() {
         <SettingsGroup>
           <SettingRow icon="cloud-outline" label={t('OpenList music')} chevron onPress={() => router.push('/openlist')} />
         </SettingsGroup>
+        {local && <ProfileStorage />}
         <SettingsGroup title={t('Storage')}>
           <SettingRow icon="trash-outline" label={t('Clear cache')}
-            description={t('Clears browsing data, artwork and temporary exports. Your downloads stay on this device.')}
+            description={t('Clear shared browsing data, temporary images and exports across profiles. Keep downloads, offline covers and local edits.')}
             onPress={clearCache} />
         </SettingsGroup>
       </DockScrollView>

@@ -21,6 +21,9 @@ import { create } from 'zustand';
 
 import { COVER, type Album, type Artist, type Playlist, type Song, type Starred, type SubsonicAuth } from '@/api/subsonic';
 import { hashKey } from '@/lib/localLibrary';
+import { displayedCount, observeCount, restoredCounts, type PlaylistCounts, type StoredCount } from '@/lib/catalog/playlistCounts';
+import { canPrune, type DownloadsView } from '@/lib/catalog/readiness';
+import { captureLyricOwner } from '@/lib/lyricOwner';
 import { whenIdle } from '@/lib/idle';
 import * as Db from '@/lib/mirrorDb';
 import { mediaCacheBytes } from '@/lib/mediaCacheDb';
@@ -35,18 +38,15 @@ import { useAuthStore } from './auth';
 
 export type { AlbumDetail, ArtistDetail, PlaylistDetail } from '@/lib/mirrorDb';
 
-/**
- * What the mirror needs to know about the downloads to decide what to keep.
- *
- * Handed in by the caller rather than imported: `downloads` already imports
- * this module to mirror the tracklists of what it downloads, and reaching back
- * for it would be a require cycle. `hydrated` is not optional: before the
- * files are read from disk they all look absent, and something downloaded
- * would look disposable.
- */
-export interface DownloadsView {
-  files: Record<string, string>;
-  hydrated: boolean;
+export type { DownloadsView } from '@/lib/catalog/readiness';
+
+function cleanupGuard(snapshot: DownloadsView) {
+  const owns = captureLyricOwner();
+  // Late binding breaks the downloads → mirror cycle. Always check the live
+  // index again after idle scheduling and before executing a queued delete.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { useDownloads } = require('./downloads') as typeof import('./downloads');
+  return () => owns() && canPrune(snapshot, useDownloads.getState());
 }
 
 /**
@@ -212,14 +212,39 @@ export function flushMirror(): Promise<void> {
   return flushing;
 }
 
+// Summaries and details arrive independently. Publish display corrections
+// without writing a synthetic server count into the cache or the mirror.
+interface PlaylistDisplay {
+  profile: string;
+  summaries: ReadonlyMap<string, Playlist>;
+  counts: PlaylistCounts;
+}
+
+const countProfile = (s: { auth: SubsonicAuth | null; offline: boolean }) =>
+  s.auth && !s.offline ? pathsFor(s.auth).profile : null;
+
+export function usePlaylistDisplayCounts() {
+  const profile = useAuthStore(countProfile);
+  return useLibraryMirror(s => s.display?.profile === profile ? s.display.counts : undefined);
+}
+
+/** Cards only need to repaint if their own label changes. */
+export function usePlaylistDisplayCount(playlist: Playlist | null) {
+  const profile = useAuthStore(countProfile);
+  return useLibraryMirror(s => playlist
+    ? displayedCount(playlist, s.display?.profile === profile ? s.display.counts : undefined) : undefined);
+}
+
 interface MirrorState {
+  display?: PlaylistDisplay;
   /** Profile whose mirror is open (empty = none). */
   profile: string;
   /** Opens the active profile's mirror, migrating its JSON the first time. */
   load: () => Promise<void>;
   saveStarred: (s: Starred) => void;
-  savePlaylists: (list: Playlist[]) => void;
-  savePlaylistDetail: (id: string, playlist: Playlist, songs: Song[]) => void;
+  preparePlaylistCounts: typeof preparePlaylistCounts;
+  savePlaylists: (list: Playlist[], prepared?: PreparedCounts, review?: (id: string) => void) => void;
+  savePlaylistDetail: (id: string, playlist: Playlist, songs: Song[], edit?: boolean) => void;
   savePlaylistDetails: (entries: { id: string; playlist: Playlist; songs: Song[] }[]) => void;
   saveAlbum: (id: string, album: Album, songs: Song[], downloads: DownloadsView) => void;
   saveArtist: (id: string, artist: Artist, albums: Album[]) => void;
@@ -233,7 +258,7 @@ interface MirrorState {
   flush: () => Promise<void>;
   /** Applies the "worth keeping" rule to what is already stored. Needs the
    *  downloads hydrated, so it is called after them. */
-  prune: (downloads: DownloadsView) => Promise<void>;
+  prune: (downloads: DownloadsView, allowed?: () => boolean) => Promise<void>;
   /** Size and contents, for Settings › Downloads. */
   stats: () => Promise<MirrorStats>;
 
@@ -256,23 +281,85 @@ interface MirrorState {
   albumIds: () => Promise<Set<string>>;
 }
 
+interface PreparedCounts {
+  profile: string;
+  current: () => boolean;
+  pending: Promise<StoredCount[]>;
+  rows?: StoredCount[];
+}
+
+// Read in parallel with getPlaylists. Normally even the very first card
+// receives its count synchronously; a slow or unwritable disk never gates HTTP.
+function preparePlaylistCounts(): PreparedCounts | undefined {
+  const profile = countProfile(useAuthStore.getState());
+  if (!profile) return;
+  const current = captureLyricOwner();
+  const pending = Db.storedPlaylistCounts(DIR, profile, current).catch(() => []);
+  const prepared: PreparedCounts = { profile, current, pending };
+  void pending.then(rows => { prepared.rows = rows; });
+  return prepared;
+}
+
+function persistObservation(profile: string, id: string, counts: PlaylistCounts) {
+  const row = counts.get(id);
+  if (!row?.signature || !row.checkedAt || row.beforeSummary) return;
+  void Db.recordPlaylistCount(DIR, profile, { id, changed: row.changed ?? null, count: row.count,
+    signature: row.signature, checkedAt: row.checkedAt }, captureLyricOwner()).catch(() => {});
+}
+
+function readDisplayCounts(list: Playlist[], prepared = preparePlaylistCounts(), review?: (id: string) => void) {
+  const profile = countProfile(useAuthStore.getState());
+  if (!profile || !prepared || prepared.profile !== profile || !prepared.current()) return;
+  const navidrome = useAuthStore.getState().auth?.serverType === 'navidrome';
+  const summaries = new Map(list.map(p => [p.id, p]));
+  const before = useLibraryMirror.getState().display;
+  const counts = before?.profile === profile ? before.counts : new Map();
+  const publish = (rows: StoredCount[], live: PlaylistCounts) => {
+    const saved = restoredCounts(summaries, rows, live, navidrome);
+    useLibraryMirror.setState({ display: { profile, summaries, counts: saved } });
+    for (const [id, row] of live) if (row.beforeSummary) persistObservation(profile, id, saved);
+    if (review) for (const [id, row] of saved) {
+      if (row.review) { review(id); break; }
+    }
+  };
+  if (prepared.rows) return publish(prepared.rows, counts);
+  useLibraryMirror.setState({ display: { profile, summaries, counts } });
+  void prepared.pending.then(rows => {
+    const current = useLibraryMirror.getState().display;
+    if (current?.summaries === summaries && prepared.current()) publish(rows, current.counts);
+  });
+}
+
+function updateDisplayCount(playlist: Playlist, length: number) {
+  const profile = countProfile(useAuthStore.getState());
+  if (!profile) return;
+  const previous = useLibraryMirror.getState().display;
+  const state = previous?.profile === profile ? previous : { profile, summaries: new Map(), counts: new Map() };
+  const counts = observeCount(state.counts, state.summaries.get(playlist.id), playlist, length);
+  if (counts === state.counts) return;
+  useLibraryMirror.setState({ display: { ...state, counts } });
+  persistObservation(profile, playlist.id, counts);
+}
+
 export const useLibraryMirror = create<MirrorState>((set, get) => ({
   profile: '',
 
   load: async () => {
     const target = active();
     if (!target) {
-      set({ profile: '' });
+      set({ profile: '', display: undefined });
       return;
     }
     if (get().profile === target.profile) return;
     // The previous profile's handle stays open on purpose: closing it here
     // raced with reads that were still in flight (see `mirrorDb`).
-    await Db.mirrorDb(target.dir, target.profile).catch(() => {});
+    const owns = captureLyricOwner();
+    const db = await Db.mirrorDb(target.dir, target.profile).catch(() => undefined);
+    if (!db || !owns()) return;
     // The covers this profile already has, so the shelves can draw them
     // offline (see `mirrorCovers`).
     await loadMirrorCovers(target.profile);
-    set({ profile: target.profile });
+    if (owns()) set({ profile: target.profile });
   },
 
   saveStarred: (starred) => {
@@ -302,7 +389,9 @@ export const useLibraryMirror = create<MirrorState>((set, get) => ({
     });
   },
 
-  savePlaylists: (playlists) => {
+  preparePlaylistCounts,
+  savePlaylists: (playlists, prepared, review) => {
+    readDisplayCounts(playlists, prepared, review);
     writeMirror('playlists', async (dir, profile) => {
       keepCovers(
         profile,
@@ -312,7 +401,9 @@ export const useLibraryMirror = create<MirrorState>((set, get) => ({
     });
   },
 
-  savePlaylistDetail: (id, playlist, songs) => {
+  savePlaylistDetail: (id, playlist, songs, edit) => {
+    // Optimistic edits are not observations of the server's reported count.
+    if (!edit && playlist.id === id) updateDisplayCount(playlist, songs.length);
     writeMirror(`playlist:${id}`, async (dir, profile) => {
       // The playlist's own cover, and the album behind each of its songs: those
       // are the pictures the rows ask for offline. A playlist of five hundred
@@ -328,6 +419,7 @@ export const useLibraryMirror = create<MirrorState>((set, get) => ({
 
   savePlaylistDetails: (entries) => {
     if (entries.length === 0) return;
+    for (const e of entries) if (e.playlist.id === e.id) updateDisplayCount(e.playlist, e.songs.length);
     writeMirror(`playlists:${entries.map((e) => e.id).join(',')}`, async (dir, profile) => {
       keepCovers(profile, [
         ...entries.map((e) => ({
@@ -350,6 +442,7 @@ export const useLibraryMirror = create<MirrorState>((set, get) => ({
   },
 
   saveAlbum: (id, album, songs, dl) => {
+    const current = cleanupGuard(dl);
     writeMirror(`album:${id}`, async (dir, profile) => {
       if (worthKeepingAlbumOf(album, songs, dl.files)) {
         keepCovers(profile, [
@@ -361,10 +454,10 @@ export const useLibraryMirror = create<MirrorState>((set, get) => ({
       }
       // Before the downloads are read from disk there is no telling a
       // downloaded album from a disposable one, so nothing is thrown away.
-      if (!dl.hydrated) return;
+      if (!current()) return;
       // Dropped, not merely skipped, so unfavouriting takes it out on its own
       // the next time it is looked at.
-      await Db.dropEntry(dir, profile, 'album', id);
+      await Db.dropEntry(dir, profile, 'album', id, current);
     });
   },
 
@@ -400,19 +493,14 @@ export const useLibraryMirror = create<MirrorState>((set, get) => ({
 
   flush: () => flushMirror(),
 
-  prune: async (dl) => {
-    if (!dl.hydrated) return; // everything downloaded would look disposable
+  prune: async (dl, allowed = () => true) => {
+    const owns = cleanupGuard(dl);
+    const current = () => allowed() && owns();
+    if (!current()) return;
     await withMirror(async (dir, profile) => {
-      // Summaries, not entries. This runs on every cold start, which is the
-      // worst moment to read anything: asking for the albums themselves meant
-      // hauling every stored tracklist onto the JS thread and parsing it to
-      // look at two fields. Measured at 783 KB on a small library.
-      const albums = await Db.albumSummaries(dir, profile);
-      const drop = albums.filter((a) => !worthKeepingAlbum(a, dl.files)).map((a) => a.id);
-      await Db.dropEntries(dir, profile, 'album', drop);
-      // Artists are kept only for being favourites, so the database decides
-      // that one on its own.
-      await Db.dropUnstarredArtists(dir, profile);
+      if (profile !== get().profile || !current()) return;
+      await Db.pruneAlbums(dir, profile, album => worthKeepingAlbum(album, dl.files), current);
+      if (current()) await Db.dropUnstarredArtists(dir, profile, current);
     }, undefined);
   },
 

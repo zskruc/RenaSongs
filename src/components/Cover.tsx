@@ -44,6 +44,8 @@ interface Props {
   size: number;
   /** A circle (artists). */
   rounded?: boolean;
+  /** The enclosing card owns the corners of both art and placeholder. */
+  square?: boolean;
   /** Fade when loading/switching the image (ms). 0 for instant changes. */
   transition?: number;
   /** Placeholder icon when no image (e.g. radio). */
@@ -337,6 +339,7 @@ export function Cover({
   resetKey,
   size,
   rounded,
+  square,
   transition = 200,
   placeholderIcon = 'musical-notes',
   contentFit = 'cover',
@@ -394,7 +397,9 @@ export function Cover({
   const redraw = useRedrawOnReturn(imageRef, shown);
   const animation = useImageAnimation(imageRef, imageLease.active && autoplay && !failed, shown, redraw.nonce);
   const corner = useCoverRadius(size);
-  const borderRadius = rounded ? radius.pill : corner;
+  // ExpoView clips even a zero-valued borderRadius through a path on Android.
+  // Omit it for square art so a rounded parent remains the sole clip.
+  const borderRadius = square ? undefined : rounded ? radius.pill : corner || undefined;
   const notifiedError = useRef<typeof binding | null>(null);
   const terminalError = imageLease.active && (failed || cacheOnly && !!cached && cached.uri === uri && !cached.path);
   useEffect(() => {

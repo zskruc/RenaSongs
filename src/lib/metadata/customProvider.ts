@@ -5,7 +5,7 @@ import { validLyricDocument } from '@/lib/lyricDocuments';
 import { scraperCredentials } from './repository';
 import { expandMetadataTemplate, jsonMetadataPath, type MetadataEndpoint, type ScraperProfile } from './config';
 import { metadataRequest } from './request';
-import { metadataCheck, metadataText, metadataUrl, type ScrapeCandidate, type ScrapeOperation, type ScrapeRequest } from './models';
+import { metadataCheck, metadataText, metadataUrl, type ScrapeCandidate, type ScrapeField, type ScrapeOperation, type ScrapeRequest } from './models';
 import { isMetadataCancelled } from './models';
 import { parseRelativeMetadataLyrics } from './relativeLyrics';
 import type { SongLyrics } from '@/api/subsonic';
@@ -57,22 +57,31 @@ export async function searchCustomMetadata(profile: ScraperProfile, request: Scr
   const list = config.items ? jsonMetadataPath(result, config.items) : result;
   return (Array.isArray(list) ? list : list ? [list] : []).slice(0, 30).flatMap((entry) => customMetadataCandidate(profile, entry, config) ?? []);
 }
-export async function detailCustomMetadata(profile: ScraperProfile, candidate: ScrapeCandidate, operation: ScrapeOperation): Promise<ScrapeCandidate> {
+export async function detailCustomMetadata(profile: ScraperProfile, candidate: ScrapeCandidate, operation: ScrapeOperation, requested?: readonly ScrapeField[]): Promise<ScrapeCandidate> {
   let updated = candidate;
   if (profile.detail) {
     const data = await endpoint(profile, 'detail', { id: candidate.externalId }, operation);
     updated = customMetadataCandidate(profile, data, profile.detail, candidate.externalId) ?? candidate;
   }
-  if (profile.cover) {
-    const data = await endpoint(profile, 'cover', { id: candidate.externalId }, operation);
-    const first = Array.isArray(data) ? data[0] : data;
-    const cover = metadataUrl(jsonMetadataPath(first, profile.cover.fields?.cover ?? 'coverUrl'));
-    if (cover) updated = { ...updated, coverUrl: cover };
-  }
-  if (profile.lyrics) {
-    const data = await endpoint(profile, 'lyrics', { id: candidate.externalId }, operation);
-    const lyrics = await customLyrics(profile, data, profile.lyrics, operation);
-    if (lyrics && validLyricDocument(lyrics)) updated = { ...updated, lyrics };
+  // Optional endpoints fail independently. Do not discard usable tags or
+  // artwork just because the same provider's lyric endpoint is unavailable.
+  for (const field of ['cover', 'lyrics'] as const) {
+    const config = profile[field];
+    if (!config || (requested && !requested.includes(field))) continue;
+    if (field === 'lyrics' && candidate.lyrics && !profile.search) continue;
+    try {
+      const data = await endpoint(profile, field, { id: candidate.externalId }, operation);
+      if (field === 'cover') {
+        const cover = metadataUrl(jsonMetadataPath(Array.isArray(data) ? data[0] : data, config.fields?.cover ?? 'coverUrl'));
+        if (cover) updated = { ...updated, coverUrl: cover };
+      } else {
+        const lyrics = await customLyrics(profile, data, config, operation);
+        if (lyrics && validLyricDocument(lyrics)) updated = { ...updated, lyrics };
+      }
+    } catch (error) {
+      metadataCheck(operation);
+      if (isMetadataCancelled(error) || (requested?.length === 1 && !(field === 'lyrics' ? updated.lyrics : updated.coverUrl))) throw error;
+    }
   }
   return updated;
 }

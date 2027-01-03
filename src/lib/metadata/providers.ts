@@ -5,7 +5,7 @@ import { parseTtml } from '@/lib/ttml';
 import { validLyricDocument } from '@/lib/lyricDocuments';
 import { metadataJson, metadataRequest, MetadataRequestError } from './request';
 import { isMetadataCancelled, metadataCheck, metadataText, metadataUrl, type MetadataSettings, type ScrapeCandidate, type ScrapeOperation, type ScrapeRelease, type ScrapeRequest, type ScrapeSearch, type ScrapeField } from './models';
-import { orderMetadataCandidates } from './matching';
+import { orderMetadataCandidates, rankMetadataCandidate } from './matching';
 import { type ScraperProfile } from './config';
 import { searchCustomMetadata, detailCustomMetadata } from './customProvider';
 
@@ -78,8 +78,9 @@ export async function searchMetadata(song: Pick<Song, 'title' | 'artist' | 'albu
   for (const id of order) {
     metadataCheck(operation);
     const profile = profiles.find((entry) => entry.id === id);
-    if (!enabled.has(id) || profile?.enabled === false || parts === 'metadata' && ['lrclib', 'amll'].includes(id)
-      || parts === 'lyrics' && ['itunes', 'musicbrainz'].includes(id)) continue;
+    if (!enabled.has(id) || profile?.enabled === false) continue;
+    if (parts === 'metadata' && !canSupply(id, 'title', profile) && !canSupply(id, 'cover', profile)) continue;
+    if (parts === 'lyrics' && !canSupply(id, 'lyrics', profile)) continue;
     try {
       const request = { ...song, limit: 15 };
       const found = id === 'itunes' ? await searchItunes(request, operation) : id === 'musicbrainz' ? await searchMusicBrainz(request, operation)
@@ -87,13 +88,14 @@ export async function searchMetadata(song: Pick<Song, 'title' | 'artist' | 'albu
           : profile ? await searchCustomMetadata(profile, request, operation) : [];
       metadataCheck(operation); candidates.push(...found.slice(0, 25));
     } catch (error) {
+      metadataCheck(operation);
       if (isMetadataCancelled(error)) throw error;
       issues.push({ provider: id, reason: error instanceof MetadataRequestError ? error.code : 'invalid-response' });
     }
   }
   return { candidates: orderMetadataCandidates(song, candidates).slice(0, 80), issues };
 }
-export async function detailMetadata(candidate: ScrapeCandidate, profiles: readonly ScraperProfile[], operation: ScrapeOperation): Promise<ScrapeCandidate> {
+export async function detailMetadata(candidate: ScrapeCandidate, profiles: readonly ScraperProfile[], operation: ScrapeOperation, requested?: readonly ScrapeField[]): Promise<ScrapeCandidate> {
   metadataCheck(operation);
   if (candidate.provider === 'amll') {
     const data = await metadataJson<{ data?: { lyrics?: string } }>('amll', url('https://api.amll.dev/v1/lyrics/get', { id: candidate.externalId }), operation);
@@ -105,26 +107,74 @@ export async function detailMetadata(candidate: ScrapeCandidate, profiles: reado
     return { ...candidate, ...musicBrainzMetadata(item) };
   }
   const profile = profiles.find((entry) => entry.id === candidate.provider);
-  return profile ? detailCustomMetadata(profile, candidate, operation) : candidate;
+  return profile ? detailCustomMetadata(profile, candidate, operation, requested) : candidate;
 }
-/** Complementary providers keep their provenance; a metadata-only result cannot masquerade as a lyric success. */
-export async function resolveMetadataCandidateForFields(candidates: readonly ScrapeCandidate[], fields: readonly ScrapeField[], profiles: readonly ScraperProfile[], operation: ScrapeOperation): Promise<ScrapeCandidate | undefined> {
-  const trusted = candidates.filter((candidate) => candidate.confident);
-  const lyricCapable = (candidate: ScrapeCandidate) => !!candidate.lyrics || candidate.provider === 'amll' || !!profiles.find((profile) => profile.id === candidate.provider)?.lyrics;
-  const metadataFields = fields.filter((field) => field !== 'lyrics' && field !== 'cover');
-  const first = metadataFields.length ? trusted.find((candidate) => metadataFields.some((field) => candidate.fields[field] !== undefined))
-    : fields.includes('cover') ? trusted.find((candidate) => !!candidate.coverUrl) : trusted.find(lyricCapable);
-  if (!first) return;
-  let selected = await detailMetadata(first, profiles, operation); metadataCheck(operation);
-  if (fields.includes('lyrics') && !selected.lyrics) {
-    const other = trusted.find((candidate) => candidate.id !== first.id && lyricCapable(candidate));
-    if (other) {
-      const lyric = await detailMetadata(other, profiles, operation); metadataCheck(operation);
-      if (lyric.lyrics) selected = { ...selected, lyrics: lyric.lyrics, lyricsSource: { provider: lyric.provider, externalId: lyric.externalId } };
+export function canSupply(id: string, field: ScrapeField, profile?: ScraperProfile): boolean {
+  if (field === 'mediaKind') return false;
+  if (id === 'amll' || id === 'lrclib') return field === 'lyrics';
+  if (id === 'itunes') return field !== 'lyrics';
+  if (id === 'musicbrainz') return !['track', 'discNumber', 'lyrics'].includes(field);
+  const part = field === 'cover' || field === 'lyrics' ? field : 'metadata';
+  return !!profile?.capabilities.includes(part);
+}
+
+/** Only the best confident recording from each source participates. A preferred
+ * source never bypasses matching, nor do lyric lookup keys become song tags. */
+export async function resolveMetadataCandidateForFields(candidates: readonly ScrapeCandidate[], fields: readonly ScrapeField[],
+  profiles: readonly ScraperProfile[], operation: ScrapeOperation, settings?: MetadataSettings,
+  song?: Pick<Song, 'title' | 'artist' | 'album' | 'duration'>): Promise<ScrapeCandidate | undefined> {
+  metadataCheck(operation);
+  const sources = new Map<string, ScrapeCandidate>();
+  const profilesById = new Map(profiles.map(profile => [profile.id, profile]));
+  for (const c of candidates) {
+    if (!c.confident || sources.has(c.provider) || settings && !settings.enabled.includes(c.provider)
+        || profilesById.get(c.provider)?.enabled === false) continue;
+    sources.set(c.provider, c);
+  }
+  const order = [...new Set([...(settings?.order ?? []), ...sources.keys()])].filter(id => sources.has(id));
+  const details = new Map<string, ScrapeCandidate | null>();
+  let firstFailure: unknown, selected: ScrapeCandidate | undefined;
+  const merged: ScrapeCandidate['fields'] = {};
+  const requested = fields.filter(field => field !== 'mediaKind' && settings?.rules?.[field]?.mode !== 'skip');
+  for (const field of requested) {
+    if (field === 'mediaKind') continue;
+    const preferred = settings?.rules?.[field]?.preferredSource;
+    const ids = preferred && sources.has(preferred) ? [preferred, ...order.filter(id => id !== preferred)] : order;
+    for (const id of ids) {
+      if (!canSupply(id, field, profilesById.get(id))) continue;
+      if (!details.has(id)) {
+        const source = sources.get(id)!;
+        try {
+          const result = await detailMetadata(source, profiles, operation, requested);
+          metadataCheck(operation);
+          const values = Object.entries(result.fields).filter(([, value]) => value && (!Array.isArray(value) || value.length));
+          const detail = { ...source, ...result, duration: result.duration ?? source.duration,
+            coverUrl: result.coverUrl ?? source.coverUrl, lyrics: result.lyrics ?? source.lyrics,
+            fields: { ...source.fields, ...Object.fromEntries(values) } };
+          details.set(id, song && !rankMetadataCandidate(song, detail).confident ? null : detail);
+        } catch (error) {
+          metadataCheck(operation);
+          if (isMetadataCancelled(error)) throw error;
+          firstFailure ??= error;
+          details.set(id, null);
+        }
+      }
+      const detail = details.get(id);
+      if (!detail) continue;
+      const value = field === 'lyrics' ? detail.lyrics : field === 'cover' ? detail.coverUrl : detail.fields[field];
+      if (!value || Array.isArray(value) && !value.length || typeof value === 'string' && !value.trim()) continue;
+      if (!selected) selected = { ...detail, fields: merged, coverUrl: undefined, lyrics: undefined,
+        lyricsSource: undefined, lyricsChecked: requested.includes('lyrics'), confident: true };
+      if (field === 'lyrics') {
+        selected.lyrics = detail.lyrics;
+        selected.lyricsSource = { provider: detail.provider, externalId: detail.externalId };
+      } else if (field === 'cover') selected.coverUrl = detail.coverUrl;
+      else Object.assign(merged, { [field]: value });
+      break;
     }
   }
-  if (fields.every((field) => field === 'lyrics') && !selected.lyrics) return;
-  return { ...selected, lyricsChecked: fields.includes('lyrics') };
+  if (!selected && firstFailure) throw firstFailure;
+  return selected;
 }
 export async function searchMetadataReleases(title: string, artist: string | undefined, provider: 'itunes' | 'musicbrainz', operation: ScrapeOperation): Promise<ScrapeRelease[]> {
   if (provider === 'itunes') {

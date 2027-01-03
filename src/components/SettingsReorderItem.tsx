@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useIsActive, useReorderableDrag } from 'react-native-reorderable-list';
 
@@ -7,6 +7,8 @@ import { settingsStyles } from '@/components/SettingsUI';
 import { useT } from '@/i18n';
 import { haptic } from '@/lib/haptics';
 import { useTheme } from '@/theme';
+
+const ShowDivider = createContext(false);
 
 /** Each cell draws its share of the group so the drag can leave its bounds. */
 export function SettingsReorderItem({ index, count, children }: { index: number; count: number; children: ReactNode }) {
@@ -20,8 +22,7 @@ export function SettingsReorderItem({ index, count, children }: { index: number;
       !active && index < count - 1 && styles.squareBottom,
       active && settingsStyles.pressedRow,
     ]}>
-      {children}
-      {!active && index > 0 ? <View pointerEvents="none" style={[settingsStyles.groupedDivider, styles.divider]} /> : null}
+      <ShowDivider.Provider value={!active && index > 0}>{children}</ShowDivider.Provider>
     </View>
   );
 }
@@ -35,9 +36,11 @@ export function SettingsReorderRow({ label, icon, muted, children }: {
   const theme = useTheme();
   const t = useT();
   const drag = useReorderableDrag();
+  const divider = useContext(ShowDivider);
   return (
     <View style={[settingsStyles.row, settingsStyles.groupedRow, muted && settingsStyles.disabledRow]}>
-      {icon ? <Icon name={icon} size={21} color={theme.textSecondary} /> : null}
+      {divider ? <View pointerEvents="none" style={[settingsStyles.groupedDivider, styles.divider, icon && settingsStyles.iconDivider]} /> : null}
+      {icon ? <View style={settingsStyles.iconSlot}><Icon name={icon} size={23} color={theme.accent} /></View> : null}
       <Text style={[settingsStyles.rowLabel, styles.label]}>{label}</Text>
       {children}
       <Pressable style={styles.handle} accessibilityRole="button" accessibilityLabel={t('Reorder')} onPressIn={() => {

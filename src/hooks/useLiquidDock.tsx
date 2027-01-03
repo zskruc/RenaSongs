@@ -101,12 +101,14 @@ export function LiquidDockProvider({ children }: PropsWithChildren) {
     handoff: 'none', restoredCompact: false, parkSerial: 0 });
   let target = targetState;
   if (targetState.scope !== scope) {
-    const parking = amll && root === 'player' && targetState.root !== 'player' && !targetState.parked;
+    const parking = ((amll && root === 'player') || root === 'song-comments')
+      && targetState.root !== root && !targetState.parked;
     const parkSerial = targetState.parkSerial + (parking ? 1 : 0);
     const parked = parking ? { scope: targetState.scope, compact: targetState.compact, token: parkSerial } : targetState.parked;
     const restoring = parked?.scope === scope;
     target = { scope, root, compact: restoring ? parked.compact : false, parkSerial,
-      parked: ['player', 'queue', 'lyrics', 'favorites-add'].includes(root) ? parked : undefined,
+      parked: ['player', 'queue', 'lyrics', 'favorites-add', 'song-comments'].includes(root)
+        || pathname === '/settings/comments' ? parked : undefined,
       handoff: restoring ? 'restore' : parking ? 'park' : 'none', restoredCompact: restoring && parked.compact };
     setTargetState(target);
   }

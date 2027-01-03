@@ -1,4 +1,5 @@
 /** Font picker — list with radio on the active one, plus custom font. */
+import { FontPreview } from '@/components/AppearancePreviews';
 import { DockScrollView } from '@/components/DockScrollView';
 import { Dialog } from '@/components/Dialog';
 import * as DocumentPicker from 'expo-document-picker';
@@ -57,7 +58,7 @@ export default function FontSettings() {
   function removeCustomFont() {
     setCustomFont(null, null);
     setAppFont('system');
-    void removeCustomFontFiles();
+    void removeCustomFontFiles(customFontUri).catch(() => undefined);
   }
 
   // Only "Active" when it really is: a font that failed to load (a missing
@@ -67,6 +68,7 @@ export default function FontSettings() {
   return (
     <SettingsPage title={t('Font')}>
       <DockScrollView contentContainerStyle={settingsStyles.content}>
+        <FontPreview label={t(APP_FONT_LABELS[appFont === 'custom' && !customActive ? 'system' : appFont])} scale={appTextScale} />
         <SelectList label={t('Text size')} value={appTextScale} onChange={setAppTextScale}
           description={t('Adjusts app text on top of your device text size.')}
           options={APP_TEXT_SCALES.map((value) => ({ value, label: value === 1 ? t('Default') : `${Math.round(value * 100)}%` }))} />

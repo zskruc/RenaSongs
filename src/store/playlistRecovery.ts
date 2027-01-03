@@ -47,10 +47,10 @@ export function saveRecoveryPlaylist(value: RecoveryPlaylist, owner = personalOw
   const valid = validate(value); owner.check();
   return run(async () => { owner.check(); const db = await database(); owner.check();
     const existing = await db.getFirstAsync<{ total: number }>('SELECT COUNT(*) total FROM recovery_playlists WHERE profile=? AND source=?', owner.profile, owner.source); owner.check();
-    if ((existing?.total ?? 0) >= 1000 && !(await db.getFirstAsync('SELECT 1 FROM recovery_playlists WHERE profile=? AND source=? AND id=?', owner.profile, owner.source, valid.playlistId))) throw new Error('Recovery list limit reached');
+    if ((existing?.total ?? 0) >= 5000 && !(await db.getFirstAsync('SELECT 1 FROM recovery_playlists WHERE profile=? AND source=? AND id=?', owner.profile, owner.source, valid.playlistId))) throw new Error('Recovery list limit reached');
     owner.check();
     const total = await db.getFirstAsync<{ total: number }>('SELECT COALESCE(SUM(entry_count),0) total FROM recovery_playlists WHERE profile=? AND source=? AND id<>?', owner.profile, owner.source, valid.playlistId);
-    owner.check(); if ((total?.total ?? 0) + valid.entries.length > 100000) throw new Error('Recovery list limit reached');
+    owner.check(); if ((total?.total ?? 0) + valid.entries.length > 500000) throw new Error('Recovery list limit reached');
     await db.runAsync('INSERT OR REPLACE INTO recovery_playlists(profile,source,id,data,entry_count) VALUES(?,?,?,?,?)', owner.profile, owner.source, valid.playlistId, JSON.stringify(valid), valid.entries.length); changed();
   });
 }
@@ -63,9 +63,32 @@ export async function exportPlaylistRecovery(owner = personalOwner()): Promise<R
   owner.check(); return rows.map((r) => validate(JSON.parse(r.data)));
 }
 export function validatePlaylistRecovery(value: unknown): RecoveryPlaylist[] {
-  if (!Array.isArray(value) || value.length > 1000) throw new Error('Invalid recovery data');
-  const result = value.map(validate); if (result.reduce((n, p) => n + p.entries.length, 0) > 100000) throw new Error('Invalid recovery limits'); return result;
+  if (!Array.isArray(value) || value.length > 5000) throw new Error('Invalid recovery data');
+  const result = value.map(validate); if (result.reduce((n, p) => n + p.entries.length, 0) > 500000) throw new Error('Invalid recovery limits'); return result;
 }
+export async function replacePlaylistRecovery(value: unknown, owner = personalOwner()) {
+  const lists = validatePlaylistRecovery(value);
+  await run(async () => {
+    owner.check();
+    const db = await database();
+    await db.withExclusiveTransactionAsync(async (tx) => {
+      owner.check();
+      // Explicit collection merges cannot be undone. Their newly created
+      // playlists need their placeholders even after local history is undone.
+      await tx.runAsync(`DELETE FROM recovery_playlists WHERE profile=? AND source=? AND id NOT IN
+        (SELECT value FROM restore_ledger WHERE profile=? AND source=?)`,
+        owner.profile, owner.source, owner.profile, owner.source);
+      for (const list of lists) {
+        owner.check();
+        await tx.runAsync('INSERT OR REPLACE INTO recovery_playlists(profile,source,id,data,entry_count) VALUES(?,?,?,?,?)',
+          owner.profile, owner.source, list.playlistId, JSON.stringify(list), list.entries.length);
+      }
+      owner.check();
+    });
+    changed();
+  });
+}
+
 export async function importPlaylistRecovery(value: unknown, owner = personalOwner()) {
   const lists = validatePlaylistRecovery(value); for (const list of lists) { owner.check(); if (!(await readRecoveryPlaylist(list.playlistId, owner))) await saveRecoveryPlaylist(list, owner); }
 }

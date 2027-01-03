@@ -20,7 +20,7 @@ const hook = registerHooks({ resolve(specifier, context, next) {
   const stub = specifier === './auth' && context.parentURL?.endsWith('/store/lyricOffsets.ts') ? auth : stubs.get(specifier);
   return stub ? { url: `data:text/javascript,${encodeURIComponent(stub)}`, shortCircuit: true } : next(specifier, context);
 } });
-const { useLyricOffsets } = await import('@/store/lyricOffsets');
+const { useLyricOffsets, importLyricOffsets, relinkLyricOffsets } = await import('@/store/lyricOffsets');
 hook.deregister();
 const key = (profile: string) => `resonus.lyricOffsets.${profile}`;
 function deferred() { let done!: () => void; const promise = new Promise<void>((resolve) => { done = resolve; }); return { promise, done }; }
@@ -87,4 +87,48 @@ test('storage failures never become empty records that overwrite saved timing', 
   assert.equal(useLyricOffsets.getState().error, true);
   assert.equal(await s.setOffset('one', 0, 'A'), false);
   assert.equal(JSON.parse(h.data.get(key('A'))!).one, 100);
+});
+
+test('batch timing restore takes one write, exact undo drops only additions in the chosen profile', async () => {
+  await useLyricOffsets.getState().setOffset('old', 120, 'A');
+  let writes = 0;
+  h.writeGate = async () => { writes++; };
+  const batch = Object.fromEntries(Array.from({ length: 10_001 }, (_, i) => [String(i), 50]));
+  await importLyricOffsets(batch, 'A', () => true);
+  assert.equal(writes, 1);
+  assert.equal(Object.keys(useLyricOffsets.getState().offsets).length, 10_002);
+  await importLyricOffsets({ old: 120 }, 'A', () => true, true);
+  assert.deepEqual(JSON.parse(h.data.get(key('A'))!), { old: 120 });
+  await assert.rejects(importLyricOffsets({}, 'B', () => true, true));
+  assert.equal(writes, 2);
+});
+
+test('relink waits for edits, keeps existing offsets and never repeats a completed move', async () => {
+  await importLyricOffsets({ old: -220, next: 100, source: 900 }, 'A', () => true);
+  const moves = new Map([['old', 'renamed'], ['source', 'next']]);
+  let writes = 0;
+  h.writeGate = async () => { writes++; };
+  await Promise.all([
+    useLyricOffsets.getState().setOffset('next', 500, 'A'),
+    relinkLyricOffsets('A', moves, () => true),
+  ]);
+  await relinkLyricOffsets('A', moves, () => true);
+  assert.equal(writes, 2);
+  assert.deepEqual(JSON.parse(h.data.get(key('A'))!), { renamed: -220, next: 500, source: 900 });
+  assert.deepEqual(useLyricOffsets.getState().offsets, { renamed: -220, next: 500, source: 900 });
+});
+
+test('a failed or stale offset move leaves the prior account untouched for retry', async () => {
+  await importLyricOffsets({ old: 330 }, 'A', () => true);
+  const moves = new Map([['old', 'new']]);
+  h.failWrite = true;
+  await assert.rejects(relinkLyricOffsets('A', moves, () => true));
+  h.failWrite = false;
+  h.getGate = async () => { h.profile = 'B'; };
+  await assert.rejects(relinkLyricOffsets('A', moves, () => true));
+  assert.equal(h.data.has(key('B')), false);
+  assert.deepEqual(JSON.parse(h.data.get(key('A'))!), { old: 330 });
+  h.getGate = undefined; h.profile = 'A';
+  await relinkLyricOffsets('A', moves, () => true);
+  assert.deepEqual(JSON.parse(h.data.get(key('A'))!), { new: 330 });
 });

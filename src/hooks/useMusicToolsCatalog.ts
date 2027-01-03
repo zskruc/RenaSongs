@@ -5,8 +5,9 @@ import { readMusicCatalog, type MusicCatalog } from '@/lib/musicToolsCatalog';
 import { profileScopeId, useAuthStore } from '@/store/auth';
 import { useLibraries } from '@/store/libraries';
 
-export function useMusicToolsCatalog() {
+export function useMusicToolsCatalog(enabled = true) {
   const auth = useAuthStore((state) => state.auth), offline = useAuthStore((state) => state.offline);
+  const autoOffline = useAuthStore(s => s.autoOffline);
   const source = useAuthStore((state) => state.offlineSource);
   const folders = useLibraries((state) => state.disabled);
   const scope = profileScopeId();
@@ -15,6 +16,7 @@ export function useMusicToolsCatalog() {
   const [state, setState] = useState<{ auth: typeof auth; offline: boolean; source: typeof source;
     folders: typeof folders; scope: string; loading: boolean; count: number; error: boolean; catalog?: MusicCatalog }>();
   useEffect(() => {
+    if (!enabled) { setState(undefined); return; }
     let active = true;
     const token = ++generation.current;
     const current = () => active && generation.current === token && profileScopeId() === scope;
@@ -27,7 +29,7 @@ export function useMusicToolsCatalog() {
       if (current()) setState({ auth, offline, source, folders, scope, loading: false, count: 0, error: true });
     });
     return () => { active = false; };
-  }, [auth, offline, source, folders, scope, revision]);
+  }, [auth, offline, source, folders, scope, revision, enabled, autoOffline]);
   const matches = state?.auth === auth && state.offline === offline && state.source === source && state.folders === folders && state.scope === scope;
   const refresh = useCallback(() => setRevision((value) => value + 1), []);
   return { catalog: matches ? state.catalog : undefined, loading: !matches || state.loading,

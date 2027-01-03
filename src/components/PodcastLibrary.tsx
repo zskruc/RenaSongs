@@ -95,7 +95,7 @@ export function PodcastLibrary({ query = '', favoritesOnly = true, inLibraryTab 
   (item) => sort === 'recent' ? item.recent : item.added), [items, query, sort, hidden, offline, files]);
   return <Animated.FlatList ref={listRef} {...listPerf} data={rows} keyExtractor={(item) => `${item.kind}:${item.id}`}
     contentContainerStyle={{ paddingHorizontal: padding, paddingBottom: bottom, gap: spacing.md }}
-    onScroll={scroll} scrollEventThrottle={16} keyboardShouldPersistTaps="handled"
+    onScroll={scroll} scrollEventThrottle={16} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
     ListHeaderComponent={<DownloadedFavoritesFilter enabled={onlyDownloaded}
       onToggle={() => setFilterProfile(onlyDownloaded ? undefined : profile)} />}
     refreshControl={<RefreshControl {...pull} tintColor={colors.accent} />}

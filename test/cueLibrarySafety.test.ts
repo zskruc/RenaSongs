@@ -88,17 +88,22 @@ test('concurrent profile cleanup leases stay closed until every owner releases, 
 test('the actual profile cleanup retires ownership and drains SQL before CUE cleanup, database close and file removal',async()=>{
  const h=harness('scope|A'),events:string[]=[];const song=h.song('old');await h.api.appendCueTracks([song],h.scope,h.owns());h.files.set(song.localUri,'owned');h.files.set('content://original/disc','original');
  const gate=deferred();h.holdWrite(gate.promise);const write=h.extras.writeListeningExtra('held-write',{safe:true},h.scope,h.owns());await tick();
- const noop=async()=>{},clear=()=>events.push('clear');
+ const retired=deferred(),noop=async()=>{},clear=()=>events.push('clear');
  const modules:Record<string,any>={
-  'expo-file-system/legacy':h.fs,'./downloadsDb':{closeCatalog:noop},'./localLibrary':h.local,'./mediaCacheDb':{...h.media,closeMediaCacheFor:async()=>{assert.ok(events.includes('drained'));assert.ok(events.includes('bulk-drained'));events.push('close');}},
-  './mirrorDb':{closeMirrorFor:noop},'./mirrorCovers':{removeMirrorCovers:noop},'./podcastDb':{closePodcastDb:noop,podcastDbDir:()=> 'file:///app/podcast/'},
-  './serverUrls':{primaryUrl:()=> 'scope'},'./songCacheDb':{closeCacheDb:noop},'./storage':{deleteItem:noop},'@/store/offlineQueue':{stopOfflineQueueProfile:noop},
+  '@/store/downloads':{stopDownloadProfile:async(auth:{username:string})=>{assert.equal(auth.username,'A');events.push('downloads-stopped');}},
+  'expo-file-system/legacy':h.fs,'./downloadsDb':{closeCatalog:async()=>{assert.ok(events.includes('downloads-stopped'));}},'./localLibrary':h.local,'./mediaCacheDb':{...h.media,closeMediaCacheFor:async()=>{assert.ok(events.includes('drained'));assert.ok(events.includes('bulk-drained'));assert.ok(events.includes('playlists-drained'));events.push('close');}},
+  './mirrorDb':{closeMirrorFor:async()=>{assert.equal(events.at(-1),'covers');events.push('mirror-closed');}},
+  './mirrorCovers':{removeMirrorCovers:async(_scope:string,close:()=>Promise<void>)=>{events.push('covers');await close();}},
+  './podcastDb':{closePodcastDb:noop,podcastDbDir:()=> 'file:///app/podcast/'},
+  './serverUrls':{primaryUrl:()=> 'scope'},'./songCacheDb':{closeCacheDb:noop},'./storage':{deleteItemStrict:noop},'@/store/offlineQueue':{stopOfflineQueueProfile:noop},
   './cueLibrary':h.api,'./podcastStorage':{stopPodcastStorageProfile:noop},'./playbackCheckpoint':{clearPlaybackCheckpoint:noop},
+  './localQueries':{drainPersonalPlaylists:async(profile:string)=>{assert.equal(profile,'scope|A');events.push('playlists-drained');}},
   './navidromeRepair':{clearNavidromeRepairProfile:noop},'./staleDownloads':{clearStaleDownloadProfile:noop},'@/store/player':{clearPlayerQueueProfile:noop},
+  '@/store/songComments':{clearCommentProfile:async(profile:string)=>{assert.equal(profile,'scope|A');events.push('comments');}},
   '@/store/recentSearches':{clearRecentSearchesProfile:noop},
   '@/store/savedQueues':{clearSavedQueuesProfile:async(profile:string)=>{assert.equal(profile,'scope|A');events.push('saved-queues');}},
   './listeningDb':{clearMusicToolsProfile:noop},'@/store/silenceTrim':{clearSilenceTrimProfile:noop},'@/store/longAudio':{clearLongAudioProfile:noop},'@/store/podcastPreferences':{clearPodcastPreferencesProfile:noop},
-  './localCustomizations':{clearLocalCustomizationsProfile:async()=>{events.push('retire');h.switch();}},'@/store/discoveryPreferences':{clearDiscoveryProfile:noop},'@/store/listeningTools':{clearListeningToolsProfile:noop},
+  './localCustomizations':{clearLocalCustomizationsProfile:async()=>{events.push('retire');h.switch();retired.resolve();}},'@/store/discoveryPreferences':{clearDiscoveryProfile:noop},'@/store/listeningTools':{clearListeningToolsProfile:noop},
   '@/store/playlistRecovery':{clearPlaylistRecoveryProfile:noop},'./musicDiscoveryIndex':{clearMusicDiscoveryProfile:noop},'@/store/pendingSongMarks':{clearPendingSongMarksProfile:noop},
   '@/store/playlistOrganization': { clearPlaylistOrganizationProfile: noop },
   './openListLibrary': { clearOpenListProfile: noop },
@@ -110,8 +115,9 @@ test('the actual profile cleanup retires ownership and drains SQL before CUE cle
   './listeningExtras':{drainListeningExtrasProfile:async(profile:string)=>{events.push('drain');await h.extras.drainListeningExtrasProfile(profile);events.push('drained');}},
  };
  const production=load('lib/profileData.ts',modules);let complete=false;const deletion=production.deleteProfileData({username:'A'}).then(()=>{complete=true;});
- await tick();assert.equal(complete,false);assert.equal(events.includes('close'),false);gate.resolve();await assert.rejects(write,/owner changed/);await deletion;
- assert.ok(events.indexOf('retire')<events.indexOf('drain'));assert.ok(events.indexOf('drained')<events.indexOf('close'));assert.ok(events.includes('saved-queues'));
+ await Promise.race([retired.promise, deletion]);assert.equal(complete,false);assert.equal(events.includes('close'),false);gate.resolve();await assert.rejects(write,/owner changed/);await deletion;
+ assert.ok(events.includes('mirror-closed'));
+ assert.ok(events.indexOf('retire')<events.indexOf('drain'));assert.ok(events.indexOf('drained')<events.indexOf('close'));assert.ok(events.includes('saved-queues'));assert.ok(events.includes('comments'));
  assert.equal(h.raw.prepare("SELECT data FROM listening_extras WHERE key='held-write'").get(),undefined);assert.equal(h.files.has(song.localUri),false);assert.equal(h.files.get('content://original/disc'),'original');
  const lease=h.api.beginCueImport(h.scope);lease.release();
 });

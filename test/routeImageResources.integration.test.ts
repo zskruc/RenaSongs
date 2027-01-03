@@ -89,7 +89,7 @@ function harness() {
     '@/hooks/useImageAnimation': { useImageAnimation: () => ({ autoplay: false, onDisplay() {} }) },
     '@/lib/perfLog': { bump() {} }, '@/lib/coverPathCache': { createCoverPathCache },
     '@/store/settings': { useSettings: (select: (state: object) => unknown) => select({ coverCorners: 'default' }) },
-    '@/theme': { colors: { surfaceHighlight: '#333333', textSecondary: '#aaaaaa' }, radius: { sm: 4, md: 8, lg: 12, xl: 16 } },
+    '@/theme': { colors: { surfaceHighlight: '#333333', textSecondary: '#aaaaaa' }, radius: { sm: 4, md: 8, lg: 12, xl: 16, pill: 999 } },
   });
   function Page({ route }: { route: Route }) {
     const [state] = React.useState(() => {
@@ -117,7 +117,7 @@ function harness() {
   let listeners: { transitionStart: (event: object) => void; transitionEnd: (event: object) => void };
   const app = element(resources.RootImageResourceProvider, { children: (next: typeof listeners) => { listeners = next; return element(Pages); } });
   let renderer: ReactTestRenderer;
-  return { resources, Hero: hero.VoltaDetailHeroFade, NativeImage, nativeImages, nativeMasks, connectedPages, pageMounts, pageState, events, metadata,
+  return { resources, covers, Hero: hero.VoltaDetailHeroFade, NativeImage, nativeImages, nativeMasks, connectedPages, pageMounts, pageState, events, metadata,
     async mount() { await act(async () => { renderer = create(app); }); },
     async navigate(next: Route[], complete = true) {
       routes = next; navigationState = { index: routes.length - 1, routes };
@@ -131,6 +131,40 @@ function harness() {
 }
 
 describe('real React route image resource commits and Suspense', () => {
+  it('clips portrait artwork once while retaining the stack, placeholder and standalone circle', async () => {
+    const h = harness();
+    const flatten = (style: any) => Object.assign({}, ...[style].flat(Infinity));
+    const { ArtistCard } = compile('../src/components/ArtistCard.tsx', {
+      'react-native': { View: 'view', Pressable: 'button', Text: 'text', StyleSheet: { flatten } },
+      '@/lib/metadata/hooks': { useMetadataArtwork: (_type: string, _id: string, uri: string) => uri },
+      '@/components/DetailLink': { DetailLink: 'link' },
+      '@/api/data': { COVER: { card: 600, thumb: 100 }, coverArtUrl: (id: string) => id },
+      '@/hooks/useAppleMusicStyle': { useAppleMusicStyle: () => true },
+      '@/theme/appleMusic': { appleMusicStyles: {} }, '@/lib/perfLog': { bump() {} },
+      '@/theme': { useTheme() {}, themed: (factory: (colors: object) => unknown) => factory({}),
+        radius: { lg: 16 }, spacing: {}, fontSize: {}, lineHeight: {} },
+      './Cover': h.covers,
+    });
+    const card = (portrait: boolean) => element(ArtistCard, { artist: { id: 'artist', name: 'Singer' }, width: 150,
+      portrait, albumCovers: ['a', 'b', 'c', 'd'] });
+    let root!: ReactTestRenderer;
+    await act(async () => { root = create(card(true)); });
+    const images = () => root.root.findAllByType(h.NativeImage);
+    const clips = () => root.root.findAllByType('view' as any).filter(node => flatten(node.props.style).overflow === 'hidden');
+    assert.equal(clips().length, 1);
+    assert.equal(flatten(clips()[0].props.style).borderRadius, 16);
+    assert.deepEqual(images().map(node => flatten(node.props.style).borderRadius), [undefined, 4, 4, 4]);
+    assert.equal(flatten(images()[0].props.style).height, 177);
+    await act(async () => images()[0].props.onError());
+    const fallback = root.root.findByType('icon' as any).parent!;
+    assert.equal(flatten(fallback.props.style).borderRadius, undefined);
+    assert.equal(clips().length, 1);
+    await act(async () => { root.update(card(false)); });
+    assert.equal(clips().length, 0);
+    assert.deepEqual(images().map(node => flatten(node.props.style).borderRadius), [999]);
+    await act(async () => { root.unmount(); });
+  });
+
   it('settles the hidden two-image composite after a request changes while its field URI stays the same', async () => {
     const h = harness(); const readiness: boolean[] = [];
     const props = { uri: 'https://example.com/full.jpg', sourceUri: 'file:///full.jpg', textureUri: 'file:///field.png',

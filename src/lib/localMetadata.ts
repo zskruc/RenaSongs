@@ -21,10 +21,10 @@ export function aliasName(name: string | undefined, artistId: string | undefined
   return (artistId ? index.ids.get(artistId) : undefined) ?? index.names.get(name) ?? name;
 }
 export function applySongDisplay(song: Song, corrections: Readonly<Record<string, LocalSongMetadata>>, aliases: readonly LocalArtistAlias[]): Song {
-  const raw = sourceSong(song), patch = corrections[raw.id]?.patch;
-  const artist = aliasName(patch?.artist ?? raw.artist, raw.artistId, aliases);
-  if (!patch && artist === raw.artist) return raw;
-  const displayed = { ...raw, ...patch, ...(artist === undefined ? {} : { artist }) };
+  const raw = sourceSong(song), correction = corrections[raw.id];
+  const artist = aliasName(correction?.patch.artist ?? correction?.embedded?.artist ?? raw.artist, raw.artistId, aliases);
+  if (!correction && artist === raw.artist) return raw;
+  const displayed = { ...raw, ...correction?.embedded, ...correction?.patch, ...(artist === undefined ? {} : { artist }) };
   rememberSourceSong(displayed, raw); return displayed;
 }
 export function applyArtistDisplay(artist: Artist, aliases: readonly LocalArtistAlias[]): Artist {

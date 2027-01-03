@@ -17,17 +17,17 @@ function sameAlbum(old: Album, fresh: Album): boolean {
     && (!old.year || !fresh.year || old.year === fresh.year);
 }
 
-export function findStaleAlbum(old: Album, results: Album[], searchLimit: number): Album | undefined {
+export function findStaleAlbum(old: Album, results: Album[], searchLimit: number, includeSame = false): Album | undefined {
   // A truncated search may hide a second pressing of the record.
   if (results.length >= searchLimit) return;
   const matches = results.filter((album) => sameAlbum(old, album));
-  if (matches.length === 1 && matches[0].id !== old.id) return matches[0];
+  if (matches.length === 1 && (includeSame || matches[0].id !== old.id)) return matches[0];
 }
 
 export function planStaleAlbum(
   old: Album, before: Song[], fresh: Album, after: Song[], downloaded: Readonly<Record<string, string>>,
 ): DownloadedAlbumMove | 'duplicate' | undefined {
-  if (!fresh.id || fresh.id === old.id || !sameAlbum(old, fresh) || !before.length) return;
+  if (!fresh.id || !sameAlbum(old, fresh) || !before.length) return;
   const trackKey = (song: Song) => `${song.discNumber ?? 1}|${song.track}|${normalize(song.title)}`;
   const tracks = new Map<string, Song | null>();
   for (const song of after) {
@@ -44,6 +44,18 @@ export function planStaleAlbum(
       || match.id === song.id || match.albumId && match.albumId !== fresh.id || used.has(match.id)
       || !song.duration || !match.duration || Math.abs(song.duration - match.duration) > 2
       || song.musicBrainzId && match.musicBrainzId && song.musicBrainzId !== match.musicBrainzId) return;
+    if (song.artist && match.artist && normalize(song.artist) !== normalize(match.artist)) return;
+    const sourceCodes = song.isrc?.map(normalize).filter(Boolean) ?? [];
+    const targetCodes = match.isrc?.map(normalize).filter(Boolean) ?? [];
+    const shared = sourceCodes.some(code => targetCodes.includes(code));
+    if (sourceCodes.length && targetCodes.length && !shared) return;
+    // A rename can keep the album ID and change just one track. In this case
+    // require recording-level evidence in addition to the unique track slot.
+    const identifier = sourceCodes.some(code => /^[a-z]{2}[a-z0-9]{3}[0-9]{7}$/.test(code) && targetCodes.includes(code))
+      || !!song.musicBrainzId && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(song.musicBrainzId)
+        && song.musicBrainzId === match.musicBrainzId;
+    if (fresh.id === old.id && (!identifier
+      || song.duration !== match.duration)) return;
     duplicate ||= !!downloaded[match.id];
     used.add(match.id);
     songs.push({ from: song.id, to: match.id, localUri: uri });

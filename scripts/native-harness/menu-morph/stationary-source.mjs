@@ -8,7 +8,7 @@ const material = readFileSync(new URL('LiquidGlassView.kt', native), 'utf8');
 const windowBackdrop = readFileSync(new URL('WindowBackdrop.kt', native), 'utf8');
 // Separate foreground/light passes legitimately translate their own local
 // coordinates. The backdrop child itself must never inherit those matrices.
-const draw = host.slice(host.indexOf('internal fun drawWindowFrame('), host.indexOf('drawSourceFill(canvas, liveFrame.contentProgress, true)'));
+const draw = host.slice(host.indexOf('internal fun drawWindowFrame('), host.indexOf('drawSourceFill(canvas, liveFrame.contentProgress, rasterClip)'));
 assert.ok(draw.includes('drawChild(canvas, material, drawingTime)'), 'Draw the existing material at its native physical origin');
 assert.doesNotMatch(draw, /canvas\.(?:scale|concat|setMatrix|translate)\s*\(/,
   'A Canvas matrix on the material would move/scale its already captured page texture');
@@ -139,8 +139,13 @@ assert.ok(host.includes('!settled || !requestedOpen'),
 const rasterPolicy = readFileSync(new URL('MenuMaterialRaster.kt', native), 'utf8');
 assert.ok(rasterPolicy.includes('val forceFullResolution: Boolean = false') &&
   rasterPolicy.includes('if (forceFullResolution || w.toLong() * h <= budget) animationScale = 1f') &&
-  rasterPolicy.includes('val next = if (forceFullResolution || !animated) 1f else animationScale'),
+  rasterPolicy.includes('retainFilteredLayer: Boolean = false') &&
+  rasterPolicy.includes('val next = if (forceFullResolution || (!animated && !retainFilteredLayer)) 1f else animationScale'),
   'Full-resolution A/B must be an explicit default-off menu policy; the ordinary budgeted reservation and immutable epoch path remain available');
+assert.ok(material.includes('val retainFilteredLayer = menuMaterial.active && glassEnabled && blurRadius > 0f') &&
+  material.includes('menuRaster.setAnimating(animated, retainFilteredLayer)') &&
+  /if \(epoch\.scale < 1f\)\s+compositingStrategy = CompositingStrategy\.Offscreen/.test(rasterLayout),
+  'Filtered menus must keep the same backing across opaque rest, press and reversal; clear glass stays native at rest');
 assert.match(material, /private val menuRaster = MenuMaterialRaster\(forceFullResolution =\s*Log\.isLoggable\("ResonusGlassFullMaterial", Log\.DEBUG\)\)/,
   'The menu-only full-resolution experiment must resolve its dedicated DEBUG gate once per native instance');
 assert.equal((material.match(/ResonusGlassFullMaterial/g) ?? []).length, 1,

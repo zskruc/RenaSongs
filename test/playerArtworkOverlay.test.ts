@@ -83,6 +83,10 @@ for (const [width, height] of [[900, 800], [800, 900], [800, 800]]) {
     view.cardImage.props.onImageMetadata('A/600', metadata);
     view.cardImage.props.onAnimatedDetected('A/600', false);
     view = h.render();
+    assert.equal(view.outer.props.style[0].overflow, 'hidden');
+    assert.equal(view.outerStyle().borderRadius, 70);
+    assert.equal(view.thumbImage.props.square, true, 'only the animated outer frame rounds the shared artwork');
+    assert.equal(view.cardImage.props.square, true);
     assert.equal(view.thumbImage.props.contentFit, 'contain');
     assert.equal(view.cardImage.props.contentFit, 'contain');
     assert.equal(view.cardStyle().opacity, 1);

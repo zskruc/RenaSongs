@@ -14,14 +14,16 @@
  * the lyrics screen is following the song word by word.
  */
 import { GlassSlider as Slider } from '@/components/glass';
-import type { PlayerSliderComponent } from '@/components/AmllSlider';
+import { SeekBarLook } from '@/components/SeekBarLook';
+import { AmllSlider, type PlayerSliderComponent } from '@/components/AmllSlider';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState, Platform, Pressable, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { useT } from '@/i18n';
 import { formatDuration } from '@/lib/format';
+import { musicHoldPosition, type MusicHoldSeek } from '@/lib/musicHoldSeek';
 import { canApplyPlayerSeek } from '@/lib/playerSeek';
-import { currentSong, usePlayerStore } from '@/store/player';
+import { currentPlaybackRate, currentSong, usePlayerStore } from '@/store/player';
 import { useSettings } from '@/store/settings';
 import { colors, fontSize, themed, useTheme } from '@/theme';
 
@@ -34,6 +36,7 @@ export function SeekBar({
   sliderComponent,
   active = true,
   centerAccessory,
+  holdSeek,
 }: {
   duration: number;
   style?: StyleProp<ViewStyle>;
@@ -47,6 +50,7 @@ export function SeekBar({
   active?: boolean;
   /** Optional inline quality badge between the two time labels. */
   centerAccessory?: ReactNode;
+  holdSeek?: MusicHoldSeek;
 }) {
   // Its own subscription to the theme: the screens around it have one, but a
   // component that reads a colour is the one that has to be told to paint again.
@@ -54,12 +58,29 @@ export function SeekBar({
   const t = useT();
   const positionSec = usePlayerStore((s) => s.positionSec);
   const songKey = usePlayerStore((s) => currentSong(s)?.id);
-  const sampleRate = usePlayerStore((s) => s.isPlaying && !s.isBuffering ? s.speed : 0);
-  const PlayerSlider = sliderComponent ?? Slider;
+  const sampleRate = usePlayerStore((s) => s.isPlaying && !s.isBuffering ? currentPlaybackRate(s) : 0);
+  const look = useSettings((s) => s.seekBarStyle);
+  const custom = look !== 'default';
+  const PlayerSlider: PlayerSliderComponent = custom ? AmllSlider : sliderComponent ?? Slider;
   // Null while nobody is touching it, which is when the song is in charge.
   const [held, setHeld] = useState<{ song: string; value: number } | null>(null);
   const dragSong = useRef<string | undefined>(undefined);
-  const shown = active && held !== null && held.song === songKey ? held.value : positionSec;
+  // Sample the projected cursor only in this bar. Never re-render the player or
+  // send decoder/network seek requests on a timer during a transport hold.
+  const [cursor, setCursor] = useState<{ owner: MusicHoldSeek; value: number }>();
+  useEffect(() => {
+    if (!active || !holdSeek) return;
+    let last = holdSeek.start;
+    const timer = setInterval(() => {
+      const value = musicHoldPosition(holdSeek, performance.now());
+      if (value === last) { clearInterval(timer); return; }
+      last = value;
+      setCursor({ owner: holdSeek, value });
+    }, 40);
+    return () => clearInterval(timer);
+  }, [active, holdSeek]);
+  const shown = active && holdSeek ? cursor?.owner === holdSeek ? cursor.value : holdSeek.start
+    : active && held !== null && held.song === songKey ? held.value : positionSec;
   useLayoutEffect(() => {
     dragSong.current = undefined;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- A source/visibility handoff cancels a held position before the next frame.
@@ -79,17 +100,27 @@ export function SeekBar({
   const remaining = useSettings((s) => s.showRemainingTime);
   const setRemaining = useSettings((s) => s.setShowRemainingTime);
 
+  const times: [string, string] = [
+    formatDuration(shown),
+    remaining ? `-${formatDuration(Math.max(0, duration - shown))}` : formatDuration(duration),
+  ];
   return (
     <View style={style}>
       <PlayerSlider
-        {...(sliderComponent ? { interactionKey: JSON.stringify([songKey, active]),
-          playbackRate: active && held === null ? sampleRate : 0 } : {})}
-        style={[styles.slider, Platform.OS === 'ios' && styles.sliderIos]}
+        accessibilityLabel={t('Progress bar')}
+        {...(custom || sliderComponent ? { interactionKey: JSON.stringify([songKey, active, look]),
+          playbackRate: active && held === null && !holdSeek ? sampleRate : 0 } : {})}
+        {...(custom ? { drawTrack: (progress, reversed) => (
+          <SeekBarLook look={look} share={progress} held={held !== null || !!holdSeek} reversed={reversed}
+            playing={active && sampleRate > 0} color={tint ?? colors.text} trackTint={mutedTrackTint}
+            times={times} />
+        ) } : {})}
+        style={[styles.slider, !custom && Platform.OS === 'ios' && styles.sliderIos]}
         thumbSize={Platform.OS === 'ios' ? 12 : undefined}
         minimumValue={0}
         maximumValue={duration}
         value={shown}
-        disabled={!active}
+        disabled={!active || !!holdSeek}
         // Held down without moving yet: the thumb is already the finger's, so
         // the position stops being sent to it from here on.
         onSlidingStart={() => {
@@ -120,8 +151,10 @@ export function SeekBar({
         maximumTrackTintColor={mutedTrackTint ?? colors.mediaTrack}
         thumbTintColor={tint ?? colors.text}
       />
-      <View style={styles.times}>
-        <Text style={[styles.time, centerAccessory ? { flex: 1 } : undefined, textTint ? { color: textTint } : undefined]}>{formatDuration(shown)}</Text>
+      {look === 'inside'
+        ? centerAccessory ? <View style={{ alignItems: 'center' }}>{centerAccessory}</View> : null
+        : <View style={styles.times}>
+        <Text style={[styles.time, centerAccessory ? { flex: 1 } : undefined, textTint ? { color: textTint } : undefined]}>{times[0]}</Text>
         {centerAccessory ? <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>{centerAccessory}</View> : null}
         <Pressable
           // Not upward: that is the end of the bar, which has to seek.
@@ -132,10 +165,10 @@ export function SeekBar({
           onPress={() => setRemaining(!remaining)}
         >
           <Text style={[styles.time, textTint ? { color: textTint } : undefined]}>
-            {remaining ? `-${formatDuration(Math.max(0, duration - shown))}` : formatDuration(duration)}
+            {times[1]}
           </Text>
         </Pressable>
-      </View>
+      </View>}
     </View>
   );
 }

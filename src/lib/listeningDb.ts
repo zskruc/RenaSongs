@@ -51,6 +51,10 @@ async function database() {
       CREATE TABLE IF NOT EXISTS listening_meta(profile TEXT PRIMARY KEY NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, started_at INTEGER);
       CREATE TABLE IF NOT EXISTS listening_days(profile TEXT NOT NULL, day TEXT NOT NULL, song_id TEXT NOT NULL, song TEXT NOT NULL, artist TEXT NOT NULL, seconds REAL NOT NULL, plays INTEGER NOT NULL, PRIMARY KEY(profile,day,song_id));
       CREATE TABLE IF NOT EXISTS listening_spoken_days(profile TEXT NOT NULL,kind TEXT NOT NULL,day TEXT NOT NULL,song_id TEXT NOT NULL,song TEXT NOT NULL,artist TEXT NOT NULL,seconds REAL NOT NULL,plays INTEGER NOT NULL,PRIMARY KEY(profile,kind,day,song_id));
+      CREATE TABLE IF NOT EXISTS listening_details(
+        profile TEXT NOT NULL,kind TEXT NOT NULL,day TEXT NOT NULL,hour INTEGER NOT NULL,
+        genre_key TEXT NOT NULL,genre TEXT NOT NULL,seconds REAL NOT NULL,
+        PRIMARY KEY(profile,kind,day,hour,genre_key));
       CREATE TABLE IF NOT EXISTS listening_podcast_identity(profile TEXT NOT NULL,song_id TEXT NOT NULL,channel_id TEXT NOT NULL,PRIMARY KEY(profile,song_id));
       ${classifiedListeningDays}
       CREATE TABLE IF NOT EXISTS artist_radios(profile TEXT NOT NULL, radio_key TEXT NOT NULL, tracks TEXT NOT NULL, refreshed_at INTEGER NOT NULL, PRIMARY KEY(profile,radio_key));
@@ -123,12 +127,16 @@ export function setListeningEnabled(profile: string, enabled: boolean): Promise<
   });
 }
 
-const pending = new Map<string, ListeningCredit>();
+type PendingListeningCredit = ListeningCredit & { kind: ListeningContentKind; genre: string };
+const pending = new Map<string, PendingListeningCredit>();
 const profileVersions = new Map<string, number>();
 let timer: ReturnType<typeof setTimeout> | undefined;
 let consecutiveFailures = 0;
-function addPending(credit: ListeningCredit) {
-  const key = JSON.stringify([credit.profile, credit.day, credit.song.id, credit.song.mediaKind ?? 'music']);
+function boundGenre(value: unknown): string {
+  return typeof value === 'string' ? value.normalize('NFKC').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 100) : '';
+}
+function addPending(credit: PendingListeningCredit) {
+  const key = JSON.stringify([credit.profile, credit.day, credit.song.id, credit.kind, credit.hour, credit.genre.toLowerCase()]);
   const old = pending.get(key);
   pending.set(key, old ? { ...credit, seconds: old.seconds + credit.seconds, plays: old.plays + credit.plays, at: Math.min(old.at, credit.at) } : credit);
 }
@@ -139,7 +147,8 @@ function scheduleFlush() {
 }
 export function queueListeningCredit(credit: ListeningCredit) {
   const kind = getSongContentKind(credit.song);
-  addPending({ ...credit, song: { ...credit.song, mediaKind: kind } }); scheduleFlush();
+  const genre = kind === 'music' ? boundGenre(credit.song.genre) || boundGenre(credit.song.genres?.[0]?.name) : '';
+  addPending({ ...credit, kind, genre, song: { ...credit.song, mediaKind: kind } }); scheduleFlush();
 }
 export function flushListeningCredits(): Promise<void> {
   if (timer) { clearTimeout(timer); timer = undefined; }
@@ -159,6 +168,11 @@ export function flushListeningCredits(): Promise<void> {
           } else await db.runAsync(`INSERT INTO listening_days(profile,day,song_id,song,artist,seconds,plays) VALUES(?,?,?,?,?,?,?)
               ON CONFLICT(profile,day,song_id) DO UPDATE SET song=excluded.song,artist=excluded.artist,seconds=seconds+excluded.seconds,plays=plays+excluded.plays`,
             row.profile, row.day, row.song.id, JSON.stringify(safeSong(row.song)), row.song.artist ?? '', row.seconds, row.plays);
+          if (validDetailHour(row.hour) && row.seconds > 0) {
+            await db.runAsync(`INSERT INTO listening_details(profile,kind,day,hour,genre_key,genre,seconds) VALUES(?,?,?,?,?,?,?)
+              ON CONFLICT(profile,kind,day,hour,genre_key) DO UPDATE SET seconds=seconds+excluded.seconds`,
+            row.profile, row.kind, row.day, row.hour, row.genre.toLowerCase(), row.genre, row.seconds);
+          }
         }
       });
       consecutiveFailures = 0;
@@ -187,11 +201,30 @@ export function clearMusicToolsProfile(profile: string): Promise<void> {
     await db.withTransactionAsync(async () => {
       await db.runAsync('DELETE FROM listening_days WHERE profile=?', profile);
       await db.runAsync('DELETE FROM listening_spoken_days WHERE profile=?', profile);
+      await db.runAsync('DELETE FROM listening_details WHERE profile=?', profile);
       await db.runAsync('DELETE FROM listening_podcast_identity WHERE profile=?', profile);
       await db.runAsync('DELETE FROM artist_radios WHERE profile=?', profile);
       await db.runAsync('DELETE FROM listening_meta WHERE profile=?', profile);
       await db.runAsync('DELETE FROM smart_rules WHERE profile=?', profile);
     });
+  });
+}
+
+export async function homeListeningTotals(profile: string) {
+  const version = profileVersions.get(profile) ?? 0;
+  const check = () => {
+    if (version !== (profileVersions.get(profile) ?? 0)) throw new Error('Listening profile changed');
+  };
+  await flushListeningCredits();
+  return serialized(async () => {
+    check();
+    const db = await database();
+    await resolveLegacyPodcastIdentities(db, profile, check);
+    const totals = await db.getFirstAsync<{ seconds: number; activeDays: number; songs: number }>(
+      `SELECT COALESCE(SUM(seconds), 0) seconds, COUNT(DISTINCT day) activeDays, COUNT(DISTINCT song_id) songs
+       FROM listening_classified_days WHERE profile=? AND kind='music' AND seconds>0`, profile);
+    check();
+    return totals ?? { seconds: 0, activeDays: 0, songs: 0 };
   });
 }
 
@@ -235,6 +268,57 @@ export interface ListeningArtistRank {
 export interface ListeningAlbumRank extends ListeningArtistRank {
   artist: string;
 }
+
+export interface HomeArtistRank {
+  key: string;
+  id?: string;
+  name: string;
+  plays: number;
+  albumCovers: string[];
+}
+
+/** Music-only rankings stay in SQLite. Artwork comes from the same listening
+ * ledger, so a shelf needs no per-artist metadata requests. */
+export async function homeArtistRankPage(profile: string, offset: number, limit: number, current: () => boolean): Promise<HomeArtistRank[]> {
+  const version = profileVersions.get(profile) ?? 0;
+  const check = () => {
+    if (!current() || version !== (profileVersions.get(profile) ?? 0)) throw new Error('Listening profile changed');
+  };
+  check(); await flushListeningCredits(); check();
+  return serialized(async () => {
+    check(); const db = await database(); check();
+    const field = (key: string) => `CASE WHEN json_valid(song) THEN CASE
+      WHEN json_type(song,'$.${key}')='text' THEN NULLIF(TRIM(json_extract(song,'$.${key}')),'') END END`;
+    const rows = await db.getAllAsync<{ key: string; id: string | null; name: string; plays: number; covers: string | null }>(`
+      WITH fields AS (
+        SELECT TRIM(artist) name,day,plays,${field('artistId')} id,
+          ${field('albumId')} album_id,${field('coverArt')} cover_id
+        FROM listening_classified_days WHERE profile=? AND kind='music' AND artist<>'' AND plays>0
+      ), entries AS (
+        SELECT *,CASE WHEN id IS NULL THEN 'name:'||name ELSE 'id:'||id END artist_key
+        FROM fields WHERE name<>''
+      ), ranked AS (
+        SELECT artist_key,id,name,SUM(plays) plays,MAX(day) latest_day
+        FROM entries GROUP BY artist_key ORDER BY plays DESC,artist_key LIMIT ? OFFSET ?
+      ), albums AS (
+        SELECT entries.artist_key,entries.album_id,SUM(entries.plays) plays,
+          COALESCE(entries.cover_id,entries.album_id) cover_id,MAX(entries.day) latest_day
+        FROM entries JOIN ranked USING(artist_key)
+        WHERE entries.album_id IS NOT NULL GROUP BY entries.artist_key,entries.album_id
+      ), numbered AS (
+        SELECT *,ROW_NUMBER() OVER (PARTITION BY artist_key ORDER BY plays DESC,album_id) position FROM albums
+      )
+      SELECT ranked.artist_key key,ranked.id,ranked.name,ranked.plays,
+        (SELECT group_concat(cover_id,char(10)) FROM (
+          SELECT cover_id FROM numbered WHERE artist_key=ranked.artist_key AND position<=3 ORDER BY position
+        )) covers FROM ranked ORDER BY plays DESC,ranked.artist_key`, profile, limit, offset);
+    check();
+    return rows.map(({ key, id, name, plays, covers }) => ({
+      key, id: id ?? undefined, name, plays, albumCovers: [...new Set(covers?.split('\n') ?? [])],
+    }));
+  });
+}
+
 export interface ListeningReport extends ListeningSummary {
   /** Earliest actual ledger day for this profile/content kind, even outside
    * the selected window. Imported history can predate the device preference. */
@@ -245,6 +329,16 @@ export interface ListeningReport extends ListeningSummary {
   albumCount: number;
   artistRanks: ListeningArtistRank[];
   albumRanks: ListeningAlbumRank[];
+  /** Collected separately from legacy daily totals. */
+  details?: {
+    hourly: { hour: number; seconds: number }[];
+    genres: { genre: string; seconds: number }[];
+    taggedSeconds: number;
+  };
+}
+
+function validDetailHour(hour: unknown): hour is number {
+  return typeof hour === 'number' && Number.isInteger(hour) && hour >= 0 && hour < 24;
 }
 
 function reportSong(raw: string, id: string): Song | undefined {
@@ -381,6 +475,16 @@ export async function listeningReport(
     const days = await db.getAllAsync<{ day: string; seconds: number; plays: number }>(
       `SELECT day,SUM(seconds) seconds,SUM(plays) plays FROM ${table} WHERE ${where} GROUP BY day ORDER BY day`, args);
     check();
+    const hourly = await db.getAllAsync<{ hour: number; seconds: number }>(
+      `SELECT hour,SUM(seconds) seconds FROM listening_details WHERE ${where} GROUP BY hour ORDER BY hour`, args);
+    check();
+    const genreRows = kind === 'music' && hourly.length ? await db.getAllAsync<{ genre: string; seconds: number; tagged_seconds: number }>(
+      `WITH genres AS (
+        SELECT MIN(genre) genre,SUM(seconds) seconds FROM listening_details
+        WHERE ${where} AND genre_key<>'' GROUP BY genre_key
+      ) SELECT genre,seconds,SUM(seconds) OVER () tagged_seconds FROM genres
+      ORDER BY seconds DESC,genre LIMIT 7`, args) : [];
+    check();
     // SQLite's single MAX aggregate binds the representative bare columns to
     // the most recent recorded day, so renamed tracks do not show stale titles.
     const top = await db.getAllAsync<{ song_id: string; song: string; seconds: number; plays: number }>(
@@ -410,7 +514,8 @@ export async function listeningReport(
       days, top: top.flatMap((row) => {
         const song = reportSong(row.song, row.song_id);
         return song ? [{ song, seconds: row.seconds, plays: row.plays }] : [];
-      }), artists: artists.slice(0, 10).map((row) => ({ name: row.name, seconds: row.seconds })), artistRanks, albumRanks };
+      }), artists: artists.slice(0, 10).map((row) => ({ name: row.name, seconds: row.seconds })), artistRanks, albumRanks,
+      details: hourly.length ? { hourly, genres: genreRows.map(({ genre, seconds }) => ({ genre, seconds })), taggedSeconds: genreRows[0]?.tagged_seconds ?? 0 } : undefined };
   });
 }
 export async function savedSmartRules(profile: string): Promise<SmartRule[]> {
@@ -428,6 +533,30 @@ export function saveSmartRule(profile: string, rule: SmartRule, current: () => b
     await db.withExclusiveTransactionAsync(async (tx) => { await tx.runAsync('INSERT INTO smart_rules(profile,id,data) VALUES(?,?,?) ON CONFLICT(profile,id) DO UPDATE SET data=excluded.data', profile, normalized.id, JSON.stringify(normalized)); check(); });
   });
 }
+/** Replace only this account's rules, in one transaction, on explicit local undo. */
+export function replaceSmartRules(profile: string, value: unknown, current: () => boolean): Promise<void> {
+  if (!Array.isArray(value)) throw new Error('Invalid smart playlist rules');
+  const rules = value.map((item) => {
+    const rule = normalizeSmartRule(item);
+    if (!rule) throw new Error('Invalid smart playlist rule');
+    return rule;
+  });
+  const version = profileVersions.get(profile) ?? 0;
+  return serialized(async () => {
+    const check = () => { if (!current() || version !== (profileVersions.get(profile) ?? 0)) throw new Error('Library changed'); };
+    check();
+    const db = await database();
+    await db.withExclusiveTransactionAsync(async (tx) => {
+      check();
+      await tx.runAsync('DELETE FROM smart_rules WHERE profile=?', profile);
+      for (const rule of rules) {
+        check();
+        await tx.runAsync('INSERT INTO smart_rules(profile,id,data) VALUES(?,?,?)', profile, rule.id, JSON.stringify(rule));
+      }
+      check();
+    });
+  });
+}
 export function deleteSmartRule(profile: string, id: string, current: () => boolean = () => true): Promise<void> {
   const version = profileVersions.get(profile) ?? 0;
   return serialized(async () => {
@@ -441,7 +570,16 @@ export interface ListeningLedgerBackup {
   version: 1;
   preferences: { enabled: boolean; startedAt?: number };
   rows: { day: string; song: Song; seconds: number; plays: number }[];
+  details?: ListeningDetailBackupRow[];
 }
+interface ListeningDetailBackupRow {
+  kind: ListeningContentKind;
+  day: string;
+  hour: number;
+  genre: string;
+  seconds: number;
+}
+
 export function validateListeningLedger(raw: unknown): ListeningLedgerBackup {
   const x = raw as ListeningLedgerBackup;
   if (!x || x.version !== 1 || !x.preferences || typeof x.preferences.enabled !== 'boolean' || !Array.isArray(x.rows) || x.rows.length > 100000) throw new Error('Invalid listening history');
@@ -454,7 +592,24 @@ export function validateListeningLedger(raw: unknown): ListeningLedgerBackup {
     seen.add(JSON.stringify([kind, r.day, r.song.id]));
     return { day: r.day, song: safeSong(r.song), seconds: r.seconds, plays: r.plays };
   });
-  return { version: 1, preferences: { enabled: x.preferences.enabled, startedAt: Number.isFinite(x.preferences.startedAt) ? x.preferences.startedAt : undefined }, rows };
+  let details: ListeningDetailBackupRow[] | undefined;
+  if (x.details !== undefined) {
+    if (!Array.isArray(x.details) || x.details.length > 100000) throw new Error('Invalid listening details');
+    const detailKeys = new Set<string>();
+    details = x.details.map((r) => {
+      if (!r || !['music', 'podcast', 'audiobook'].includes(r.kind) || typeof r.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(r.day) ||
+        !validDetailHour(r.hour) || typeof r.genre !== 'string' || r.genre.length > 100 ||
+        (r.kind !== 'music' && r.genre !== '') || !Number.isFinite(r.seconds) || r.seconds <= 0 || r.seconds > 86400) {
+        throw new Error('Invalid listening detail');
+      }
+      const genre = boundGenre(r.genre);
+      const key = JSON.stringify([r.kind, r.day, r.hour, genre.toLowerCase()]);
+      if (detailKeys.has(key)) throw new Error('Invalid listening detail');
+      detailKeys.add(key);
+      return { kind: r.kind, day: r.day, hour: r.hour, genre, seconds: r.seconds };
+    });
+  }
+  return { version: 1, preferences: { enabled: x.preferences.enabled, startedAt: Number.isFinite(x.preferences.startedAt) ? x.preferences.startedAt : undefined }, rows, details };
 }
 export async function exportListeningLedger(profile: string): Promise<ListeningLedgerBackup> {
   await flushListeningCredits();
@@ -462,16 +617,26 @@ export async function exportListeningLedger(profile: string): Promise<ListeningL
     const db = await database();
     const rows = await db.getAllAsync<{ day: string; song: string; seconds: number; plays: number }>(`SELECT day,song,seconds,plays FROM listening_days WHERE profile=? UNION ALL SELECT day,song,seconds,plays FROM listening_spoken_days WHERE profile=? ORDER BY day LIMIT 100001`, profile, profile);
     const pref = await db.getFirstAsync<{ enabled: number; started_at: number | null }>('SELECT enabled,started_at FROM listening_meta WHERE profile=?', profile);
-    return validateListeningLedger({ version: 1, preferences: { enabled: pref ? pref.enabled === 1 : true, startedAt: pref?.started_at ?? undefined }, rows: rows.map((r) => ({ ...r, song: JSON.parse(r.song) })) });
+    const details = await db.getAllAsync<ListeningDetailBackupRow>(
+      'SELECT kind,day,hour,genre,seconds FROM listening_details WHERE profile=? ORDER BY kind,day,hour,genre_key LIMIT 100001', profile);
+    return validateListeningLedger({ version: 1, preferences: { enabled: pref ? pref.enabled === 1 : true, startedAt: pref?.started_at ?? undefined },
+      rows: rows.map((r) => ({ ...r, song: JSON.parse(r.song) })), details });
   });
 }
 /** Merge with MAX by day/song, so importing the same file never doubles totals. */
-export function importListeningLedger(profile: string, raw: unknown, current: () => boolean): Promise<void> {
+export function importListeningLedger(profile: string, raw: unknown, current: () => boolean, replace = false): Promise<void> {
   const value = validateListeningLedger(raw), version = profileVersions.get(profile) ?? 0;
   return serialized(async () => {
     const check = () => { if (!current() || version !== (profileVersions.get(profile) ?? 0)) throw new Error('Library changed'); };
     check(); const db = await database(); check();
     await db.withExclusiveTransactionAsync(async (tx) => {
+      if (replace) {
+        check();
+        await tx.runAsync('DELETE FROM listening_days WHERE profile=?', profile);
+        await tx.runAsync('DELETE FROM listening_spoken_days WHERE profile=?', profile);
+        await tx.runAsync('DELETE FROM listening_details WHERE profile=?', profile);
+        await tx.runAsync('DELETE FROM listening_meta WHERE profile=?', profile);
+      }
       for (const r of value.rows) {
         check();
         if (r.song.mediaKind === 'podcast' || r.song.mediaKind === 'audiobook') {
@@ -479,6 +644,16 @@ export function importListeningLedger(profile: string, raw: unknown, current: ()
             ON CONFLICT(profile,kind,day,song_id) DO UPDATE SET seconds=MAX(seconds,excluded.seconds),plays=MAX(plays,excluded.plays)`, profile, r.song.mediaKind, r.day, r.song.id, JSON.stringify(r.song), r.song.artist ?? '', r.seconds, r.plays);
         } else await tx.runAsync(`INSERT INTO listening_days(profile,day,song_id,song,artist,seconds,plays) VALUES(?,?,?,?,?,?,?)
           ON CONFLICT(profile,day,song_id) DO UPDATE SET seconds=MAX(seconds,excluded.seconds),plays=MAX(plays,excluded.plays)`, profile, r.day, r.song.id, JSON.stringify(r.song), r.song.artist ?? '', r.seconds, r.plays);
+      }
+      const details = value.details ?? [];
+      for (let offset = 0; offset < details.length; offset += 400) {
+        check();
+        const batch = details.slice(offset, offset + 400).map((r) => ({ ...r, genreKey: r.genre.toLowerCase() }));
+        await tx.runAsync(`INSERT INTO listening_details(profile,kind,day,hour,genre_key,genre,seconds)
+          SELECT ?,json_extract(value,'$.kind'),json_extract(value,'$.day'),json_extract(value,'$.hour'),
+            json_extract(value,'$.genreKey'),json_extract(value,'$.genre'),json_extract(value,'$.seconds')
+          FROM json_each(?) WHERE true
+          ON CONFLICT(profile,kind,day,hour,genre_key) DO UPDATE SET seconds=MAX(seconds,excluded.seconds)`, profile, JSON.stringify(batch));
       }
       check(); await tx.runAsync('INSERT INTO listening_meta(profile,enabled,started_at) VALUES(?,?,?) ON CONFLICT(profile) DO NOTHING', profile, value.preferences.enabled ? 1 : 0, value.preferences.startedAt ?? null);
       check();

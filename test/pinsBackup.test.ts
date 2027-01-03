@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { createStore } from 'zustand/vanilla';
 import ts from 'typescript';
+import { mergePins } from '../src/lib/settingsExtras';
 import { profileScopeGuard } from '../src/lib/profileScope';
 
 function harness(initial: Record<string, number> = {}) {
@@ -21,7 +22,7 @@ function harness(initial: Record<string, number> = {}) {
   }, deleteItem: async (key: string) => { disk.delete(key); } };
   const exports: Record<string, any> = {};
   const dependencies: Record<string, unknown> = { zustand: { create: createStore }, '@/lib/localLibrary': { hashKey: (value: string) => value },
-    '@/lib/navidromeRemap': { remapPinKey: (value: string) => value }, '@/lib/profileScope': { profileScopeGuard }, '@/lib/storage': storage,
+    '@/lib/settingsExtras': { mergePins }, '@/lib/navidromeRemap': { remapPinKey: (value: string) => value }, '@/lib/profileScope': { profileScopeGuard }, '@/lib/storage': storage,
     '@/store/auth': { profileScopeId: () => profile } };
   runInNewContext(ts.transpileModule(readFileSync(new URL('../src/store/pins.ts', import.meta.url), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -87,4 +88,23 @@ test('an invalid owner and an account A to B to A while reading refuse the actua
   const current = h.owner(), work = h.api.importPins('A', { 'radio:new': 2 }, current), rejected = assert.rejects(work, /Profile changed/);
   while (!entered) await turn(); h.switch('B'); h.switch('A'); release(); await rejected;
   assert.deepEqual(h.saved(), { 'album:old': 1 }); assert.deepEqual(plain(h.store.getState().pins), { 'album:old': 1 }); assert.equal(h.writes.length, 0);
+});
+
+test('offline playlist remap is durable before hydration, replayable and keeps the original pin time', async () => {
+  const h = harness({ 'playlist:tmp': 31, 'album:same': 14 });
+  const move = () => h.api.remapOfflinePlaylistPin('A', 'tmp', 'server', h.owner());
+  h.fault(false, true); await assert.rejects(move(), /Write unavailable/);
+  h.fault(false, false); await move(); await h.store.getState().hydrate(); await move();
+  assert.deepEqual(h.saved(), { 'playlist:server': 31, 'album:same': 14 });
+  assert.deepEqual(plain(h.store.getState().pins), h.saved()); assert.equal(h.writes.length, 1);
+});
+
+test('pin remap preserves a concurrent manual toggle and an already-pinned destination', async () => {
+  const h = harness({ 'playlist:tmp': 31, 'playlist:server': 8 }); await h.store.getState().hydrate();
+  let release!: () => void; const waiting = new Promise<void>((resolve) => { release = resolve; });
+  h.gateWrite(() => waiting);
+  const moved = h.api.remapOfflinePlaylistPin('A', 'tmp', 'server', h.owner());
+  await turn(); h.store.getState().toggle('radio:test'); release(); await moved; await h.api.exportPins('A');
+  assert.equal(h.saved()['playlist:server'], 8); assert.equal(h.saved()['playlist:tmp'], undefined);
+  assert.ok(h.saved()['radio:test']); assert.deepEqual(plain(h.store.getState().pins), h.saved());
 });

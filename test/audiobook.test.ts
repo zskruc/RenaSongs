@@ -76,3 +76,12 @@ test('tracker flushes outgoing owner on pause/change/background and completion c
   assert.equal(saved.length, count + 1, 'the completed A position must not be written back');
   assert.deepEqual(deleted, [['A', 'book']]);
 });
+
+test('audiobook rollback restores the original timestamp and other profiles survive', async () => {
+  const old = { trackId: 'original', updatedAt: 12, positionSec: 8.5 };
+  let disk = JSON.stringify({ A: { newer: old }, B: { untouched: old } });
+  const repository = new AlbumProgressPersistence({ read: async () => disk, write: async value => { disk = value; } });
+  await repository.replaceProfile('A', { earlier: old }, () => true);
+  await assert.rejects(repository.replaceProfile('B', {}, () => false));
+  assert.deepEqual(JSON.parse(disk), { A: { earlier: old }, B: { untouched: old } });
+});

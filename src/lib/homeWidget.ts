@@ -57,7 +57,7 @@ function push() {
   }
 }
 
-function installShortcuts() {
+export function installShortcuts() {
   if (!native) return;
   try {
     native.setShortcuts([

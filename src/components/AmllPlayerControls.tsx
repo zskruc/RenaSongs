@@ -12,6 +12,7 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { useT } from '@/i18n';
+import type { SkipDirection, SkipHoldBindings, SpokenStepButton } from '@/components/SkipPeek';
 import type { Song } from '@/api/data';
 import { FavoriteButton } from '@/components/FavoriteButton';
 import { useFavoriteIds } from '@/hooks/useFavoriteIds';
@@ -19,6 +20,7 @@ import {
   amllBottomActionLayout, amllMoreButtonSize, amllPlayerControlLayout,
   type AmllTransportAction,
 } from '@/lib/amllPlayerControls';
+import type { PlayerAction, PlayerControlLayout } from '@/lib/playerControlLayout';
 import { motion } from '@/theme/motion';
 
 const WHITE = '#FFFFFF';
@@ -46,26 +48,30 @@ function Glyph({ name, size, rotate = 0 }: { name: string; size: number; rotate?
     contentFit="contain" transition={0} recyclingKey={name} accessible={false} pointerEvents="none" />;
 }
 
-function MediaButton({ label, size, visualSize = size, active, selected, onPress, onLongPress, onRelease, children, kind = 'media' }: {
+type MorePress = (onNativeOpen: () => void) => void;
+type ButtonAction =
+  | { kind?: 'media' | 'toggle' | 'menu'; onPress: () => void }
+  | { kind: 'more'; onPress: MorePress };
+
+export function MediaButton({ label, size, visualSize = size, active, selected, onPress, onLongPress, skipHold, children, kind }: ButtonAction & {
   label: string;
   size: number;
   visualSize?: number;
   active: boolean;
   selected?: boolean;
-  onPress: () => void;
   onLongPress?: () => void;
-  onRelease?: () => void;
+  skipHold?: SkipHoldBindings;
   children: ReactNode;
-  kind?: 'media' | 'toggle' | 'menu';
 }) {
   const scale = useSharedValue(1);
   const highlight = useSharedValue(0);
-  const live = useRef({ active, mounted: true, hovered: false });
+  const live = useRef({ active, mounted: true, hovered: false, press: 0, takenOver: false });
   const animated = useAnimatedStyle(() => ({ transform: [{ scale: scale.get() }] }));
   const background = useAnimatedStyle(() => ({ backgroundColor: 'white', opacity: highlight.get() }));
   useLayoutEffect(() => {
     live.current.active = active;
     if (!active) {
+      live.current.press++;
       cancelAnimation(scale); cancelAnimation(highlight); scale.set(1); highlight.set(0);
     }
   }, [active, scale, highlight]);
@@ -80,36 +86,50 @@ function MediaButton({ label, size, visualSize = size, active, selected, onPress
       accessibilityState={{ disabled: !active, ...(selected == null ? {} : { selected }) }}
       onPress={() => {
         if (!canAct()) return;
-        onPress();
+        if (kind !== 'more') { onPress(); return; }
+        // Only this press's native menu can retire its covered button. RN may
+        // deliver a short tap's press-out after the dialog already started.
+        const press = ++live.current.press;
+        onPress(() => {
+          if (!canAct() || press !== live.current.press || live.current.takenOver) return;
+          live.current.takenOver = true;
+          cancelAnimation(scale); cancelAnimation(highlight);
+          scale.set(1); highlight.set(0);
+        });
       }}
-      onLongPress={onLongPress ? () => { if (canAct()) onLongPress(); } : undefined}
-      delayLongPress={onRelease ? 260 : undefined}
+      {...skipHold}
+      onLongPress={onLongPress || skipHold?.onLongPress ? (event) => {
+        if (!canAct()) return;
+        if (onLongPress) onLongPress();
+        else skipHold?.onLongPress?.(event);
+      } : undefined}
       onPressIn={() => {
         if (!canAct()) return;
+        live.current.press++; live.current.takenOver = false;
         cancelAnimation(scale);
         scale.set(withTiming(.9, { ...PRESS_TIMING, duration: 80 }));
         highlight.set(withTiming(2 / 15, { ...PRESS_TIMING, duration: 80 }));
       }}
-      onPressOut={() => {
-        if (!live.current.mounted) return;
-        onRelease?.();
+      onPressOut={(event) => {
+        if (!live.current.mounted || live.current.takenOver) return;
+        skipHold?.onPressOut?.(event);
         if (!canAct()) { scale.set(1); highlight.set(0); return; }
         scale.set(withTiming(1, { ...PRESS_TIMING, duration: 140 }));
         highlight.set(withTiming(canAct() && live.current.hovered ? 2 / 15 : 0,
           { ...PRESS_TIMING, duration: 140 }));
       }}
       onHoverIn={() => {
-        live.current.hovered = true;
+        live.current.hovered = true; live.current.takenOver = false;
         if (canAct()) highlight.set(withTiming(2 / 15, { ...PRESS_TIMING, duration: 80 }));
       }}
       onHoverOut={() => {
         live.current.hovered = false;
-        if (live.current.mounted) highlight.set(withTiming(0, { ...PRESS_TIMING, duration: 140 }));
+        if (live.current.mounted && !live.current.takenOver) highlight.set(withTiming(0, { ...PRESS_TIMING, duration: 140 }));
       }}
       style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
       <View pointerEvents="none" style={[styles.buttonSurface,
         { width: visualSize, height: visualSize, borderRadius: visualSize / 2 },
-        kind === 'menu' && { backgroundColor: 'rgba(255,255,255,0.15)' }]}>
+        (kind === 'menu' || kind === 'more') && { backgroundColor: 'rgba(255,255,255,0.15)' }]}>
         <Animated.View style={[StyleSheet.absoluteFill, { borderRadius: visualSize / 2 }, background]} />
         <Animated.View style={[styles.glyphCenter, animated]}>{children}</Animated.View>
       </View>
@@ -129,13 +149,16 @@ export interface AmllPlayerBottomActionsProps {
   onLyrics: () => void;
   onOutput: () => void;
   onQueue: () => void;
+  buttonLayout?: PlayerControlLayout;
+  renderShortcut?: (action: PlayerAction, location: 'bar' | 'edge') => ReactNode;
 }
 
 /** Source row-reverse puts output at left and lyrics/queue at right in landscape. */
 export function AmllPlayerBottomActions({ width, viewportWidth = width, viewportHeight = 840, horizontal,
-  showLyrics, queueOpen = false, outputLabel, active = true, onLyrics, onOutput, onQueue }: AmllPlayerBottomActionsProps) {
+  showLyrics, queueOpen = false, outputLabel, active = true, onLyrics, onOutput, onQueue, buttonLayout, renderShortcut }: AmllPlayerBottomActionsProps) {
   const t = useT();
-  const geometry = amllBottomActionLayout(width, horizontal, viewportWidth, viewportHeight);
+  const geometry = amllBottomActionLayout(width, horizontal, viewportWidth, viewportHeight, buttonLayout?.bar);
+  if (!geometry.slots.length) return null;
   const labels = { lyrics: showLyrics ? t('Show cover') : t('Lyrics'), output: outputLabel || t('Devices'), queue: t('View queue') };
   const handlers = { lyrics: onLyrics, output: onOutput, queue: onQueue };
   const selected = { lyrics: showLyrics, output: false, queue: queueOpen };
@@ -144,13 +167,17 @@ export function AmllPlayerBottomActions({ width, viewportWidth = width, viewport
       bounces={false} style={{ width, height: geometry.height, flexGrow: 0 }}
       contentContainerStyle={{ width: geometry.contentWidth, height: geometry.height }}>
       <View style={{ width: geometry.contentWidth, height: geometry.height }}>
-        {geometry.slots.map(({ action, left, size }) => (
+        {geometry.slots.map(({ action, left, size }) => action === 'lyrics' || action === 'queue' || action === 'output' ? (
           <View key={action} style={{ position: 'absolute', left, top: 0, opacity: selected[action] ? 1 : .8 }}>
             <MediaButton kind="toggle" label={labels[action]} size={size} active={active} selected={selected[action]}
               onPress={handlers[action]}>
               <Glyph name={action === 'output' ? 'output' : `${action === 'queue' ? 'queue' : 'lyrics'}-${selected[action] ? 'on' : 'off'}`}
                 size={selected[action] ? geometry.selectedGlyphSize : geometry.glyphSize} />
             </MediaButton>
+          </View>
+        ) : (
+          <View key={action} style={{ position: 'absolute', left, top: 0, width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+            {renderShortcut?.(action, 'bar')}
           </View>
         ))}
       </View>
@@ -165,21 +192,25 @@ export interface AmllPlayerControlsProps extends AmllPlayerBottomActionsProps {
   buffering?: boolean;
   progress: ReactNode;
   volume?: ReactNode;
+  volumeBelow?: boolean;
+  compactLyrics?: boolean;
   onPrevious: () => void;
   onToggle: () => void;
   onNext: () => void;
   onLongPressPlay?: () => void;
-  onLongPressSkip?: (action: 'previous' | 'next') => void;
-  onReleaseSkip?: () => void;
+  spokenButton?: SpokenStepButton;
+  bindSkip?: (action: SkipDirection) => SkipHoldBindings;
   skipPreview?: ReactNode;
 }
 
 export function AmllPlayerControls(props: AmllPlayerControlsProps) {
   const { width, viewportWidth = width, viewportHeight, horizontal, fontScale = 1, active = true,
     playing, buffering = false, progress, volume,
-    onPrevious, onToggle, onNext, onLongPressPlay, onLongPressSkip, onReleaseSkip, skipPreview } = props;
+    onPrevious, onToggle, onNext, onLongPressPlay, bindSkip, skipPreview } = props;
   const t = useT();
-  const layout = amllPlayerControlLayout({ width, viewportWidth, viewportHeight, horizontal, fontScale, showVolume: !!volume });
+  const layout = amllPlayerControlLayout({ width, viewportWidth, viewportHeight, horizontal, fontScale,
+    showVolume: !!volume, volumeBelow: props.volumeBelow, compactLyrics: props.compactLyrics,
+    hasBar: props.buttonLayout?.bar.length !== 0 });
   const labels: Record<AmllTransportAction, string> = {
     previous: t('Previous'), toggle: playing ? t('Pause') : t('Play'), next: t('Next'),
   };
@@ -198,20 +229,30 @@ export function AmllPlayerControls(props: AmllPlayerControlsProps) {
           width, height: layout.transportHeight, flexGrow: 0 }}
         contentContainerStyle={{ width: layout.contentWidth, height: layout.transportHeight }}>
         <View style={{ width: layout.contentWidth, height: layout.transportHeight }}>
-          {layout.slots.map(({ action, left, top, size }) => <View key={action}
-            style={{ position: 'absolute', left, top }}>
-            <MediaButton label={labels[action]} size={size} active={active} onPress={handlers[action]}
-              onLongPress={action === 'toggle' ? onLongPressPlay : () => onLongPressSkip?.(action)}
-              onRelease={action === 'toggle' ? undefined : onReleaseSkip}>
-              {glyph(action)}
-            </MediaButton>
-          </View>)}
+          {(['leading', 'trailing'] as const).map(edge => {
+            const action = props.buttonLayout?.[edge];
+            return action ? <View key={edge} style={{ position: 'absolute', left: layout.edges[edge], top: layout.edges.top }}>
+              {props.renderShortcut?.(action, 'edge')}
+            </View> : null;
+          })}
+          {layout.slots.map(({ action, left, top, size }) => {
+            const step = action === 'toggle' ? undefined
+              : props.spokenButton?.(action, Math.min(size, layout.skipGlyphSize * .75), WHITE);
+            return <View key={action} style={{ position: 'absolute', left, top }}>
+              <MediaButton label={step?.label ?? labels[action]} size={size} active={active}
+                onPress={step?.onPress ?? handlers[action]}
+                onLongPress={action === 'toggle' ? onLongPressPlay : undefined}
+                skipHold={action === 'toggle' || !active ? undefined : bindSkip?.(action)}>
+                {step?.glyph ?? glyph(action)}
+              </MediaButton>
+            </View>;
+          })}
         </View>
       </ScrollView>
       {skipPreview ? <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: layout.transportTop }}>
         {skipPreview}
       </View> : null}
-      {!horizontal ? <View style={{ position: 'absolute', left: 0, top: layout.auxiliaryTop }}>
+      {layout.auxiliaryHeight > 0 ? <View style={{ position: 'absolute', left: 0, top: layout.auxiliaryTop }}>
         <AmllPlayerBottomActions {...props} active={active} />
       </View> : null}
       {volume ? <View style={{ position: 'absolute', left: horizontal ? 0 : width / 12, right: horizontal ? 0 : width / 12,
@@ -221,26 +262,26 @@ export function AmllPlayerControls(props: AmllPlayerControlsProps) {
 }
 
 export function AmllPlayerMoreButton({ onPress, viewportWidth, viewportHeight, label, active = true }: {
-  onPress: () => void; viewportWidth: number; viewportHeight: number; label?: string; active?: boolean;
+  onPress: MorePress; viewportWidth: number; viewportHeight: number; label?: string; active?: boolean;
 }) {
   const t = useT();
   const size = amllMoreButtonSize(viewportWidth, viewportHeight);
-  return <MediaButton kind="menu" onPress={onPress} active={active} label={label || t('More options')}
+  return <MediaButton kind="more" onPress={onPress} active={active} label={label || t('More options')}
     size={Math.max(44, size)} visualSize={size}>
     <Glyph name="more" size={size * .72} rotate={viewportHeight >= viewportWidth ? 90 : 0} />
   </MediaButton>;
 }
 
 /** The shared favorite transaction with a flat player-only star presentation. */
-export function AmllPlayerFavoriteButton({ id, starred, active = true, playlistSong }: {
-  id: string; starred?: boolean; active?: boolean; playlistSong?: Song;
+export function AmllPlayerFavoriteButton({ id, starred, active = true, playlistSong, flat = false }: {
+  id: string; starred?: boolean; active?: boolean; playlistSong?: Song; flat?: boolean;
 }) {
   const favorites = useFavoriteIds(active);
   return <View pointerEvents={active ? 'auto' : 'none'} accessibilityElementsHidden={!active}
     importantForAccessibility={active ? 'auto' : 'no-hide-descendants'}
     style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-    <View pointerEvents="none" style={{ position: 'absolute', width: 28, height: 28, borderRadius: 14,
-      backgroundColor: 'rgba(255,255,255,0.15)' }} />
+    {!flat && <View pointerEvents="none" style={{ position: 'absolute', width: 28, height: 28, borderRadius: 14,
+      backgroundColor: 'rgba(255,255,255,0.15)' }} />}
     <FavoriteButton id={id} starred={favorites ? favorites.has(id) : starred} glyph="star" size={22}
       playlistSong={active ? playlistSong : undefined}
       selectedColor={WHITE} unselectedColor={WHITE} resetKey={`amll:${id}`} hitSlop={0}

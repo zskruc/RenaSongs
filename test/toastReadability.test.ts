@@ -42,6 +42,7 @@ function harness() {
   const react = {
     forwardRef: (render: unknown) => render,
     createRef: () => ({ current: null }),
+    useRef: (current: unknown) => ({ current }),
     useEffect(create: () => (() => void) | void, deps: unknown[]) {
       const saved = effects[cursor++] ??= {};
       if (saved.deps && deps.every((value, i) => Object.is(value, saved.deps![i]))) return;
@@ -160,6 +161,18 @@ describe('glass control color selection', () => {
       h.nativeGlass.isLiquidGlassAvailable = false;
       assert.equal(h.glass.GlassSlider(normal).props.minimumTrackTintColor, '#DB46AC');
       assert.equal(h.glass.GlassSlider(artwork).props.minimumTrackTintColor, '#FE843A');
+      const events: string[] = [];
+      const slider = h.glass.GlassSlider({ ...normal, value: 3,
+        onSlidingStart: (n: number) => events.push('start' + n),
+        onValueChange: (n: number) => events.push('change' + n),
+        onSlidingComplete: (n: number) => events.push('end' + n) }).props;
+      slider.onValueChange(4);
+      slider.onSlidingComplete(4);
+      slider.onSlidingStart(4);
+      slider.onValueChange(6);
+      slider.onValueChange(7);
+      slider.onSlidingComplete(7);
+      assert.deepEqual(events, ['start3', 'change4', 'end4', 'start4', 'change6', 'change7', 'end7']);
     } finally { h.unmount(); }
   });
 });

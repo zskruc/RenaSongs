@@ -85,6 +85,9 @@ open class ListeningExtrasWidget : AppWidgetProvider() {
     }
     private fun open(context: Context, kind: String, profile: String, id: String): PendingIntent {
       val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: Intent()
+      launch.resolveActivityInfo(context.packageManager, 0)?.let { info ->
+        info.targetActivity?.let { launch.setClassName(info.packageName, it) }
+      }
       val uri = registeredScheme(context)?.let { scheme -> Uri.Builder().scheme(scheme).authority("widget-listening").appendQueryParameter("kind", kind)
         .appendQueryParameter("profile", profile).appendQueryParameter("id", id).build() }
       if (uri != null) { launch.action = Intent.ACTION_VIEW; launch.data = uri; launch.addCategory(Intent.CATEGORY_BROWSABLE) }

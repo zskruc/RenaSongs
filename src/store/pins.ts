@@ -1,6 +1,6 @@
 /**
  * Pinned items, always at the very top of their list whatever the sort order.
- * Key = 'playlist:<id>', 'album:<id>' or 'radio:<id>'; the value is when it was
+ * Key = 'playlist:<id>', 'folder:<id>', 'album:<id>' or 'radio:<id>'; the value is when it was
  * pinned, which is the order they keep among themselves.
  *
  * Whatever removes an item has to take its pin too: the ceiling counts every
@@ -11,6 +11,7 @@ import { create } from 'zustand';
 import { hashKey } from '@/lib/localLibrary';
 import type { Remap } from '@/lib/navidromeRemap';
 import { remapPinKey } from '@/lib/navidromeRemap';
+import { mergePins } from '@/lib/settingsExtras';
 import { profileScopeGuard } from '@/lib/profileScope';
 import { getItem, setItemStrict } from '@/lib/storage';
 import { profileScopeId } from '@/store/auth';
@@ -91,7 +92,7 @@ export const usePins = create<PinsState>((set, get) => ({
   /** A pin's key is a kind and an id (`album:…`), so only the id half moves. */
   remapIds: (f) => {
     const pins: Record<string, number> = {};
-    for (const [key, at] of Object.entries(get().pins)) pins[remapPinKey(key, f)] = at;
+    for (const [key, at] of Object.entries(get().pins)) pins[key.startsWith('folder:') ? key : remapPinKey(key, f)] = at;
     set({ pins });
     save(pins);
   },
@@ -125,24 +126,55 @@ export async function exportPins(profile: string): Promise<Record<string, number
 }
 function validPins(value: unknown): Record<string, number> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
-  return Object.fromEntries(Object.entries(value).filter(([key, at]) => /^(?:album|playlist|radio):.{1,1024}$/.test(key)
+  return Object.fromEntries(Object.entries(value).filter(([key, at]) => /^(?:album|playlist|radio|folder):.{1,1024}$/.test(key)
     && typeof at === 'number' && Number.isFinite(at) && at > 0).slice(0, MAX_PINS));
 }
-export async function importPins(profile: string, value: unknown, current: () => boolean) {
-  const incoming = validPins(value); if (!current() || profile !== profileScopeId()) throw new Error('Profile changed');
+type Pins = Record<string, number>;
+async function updateStoredPins(profile: string, current: () => boolean, update: (existing: Pins) => Pins) {
+  if (!current() || profile !== profileScopeId()) throw new Error('Profile changed');
   await flushPendingPins();
-  const key = `${KEY}.${hashKey(profile)}`, version = pinVersions.get(key) ?? 0;
+  const key = `${KEY}.${hashKey(profile)}`;
+  let version = pinVersions.get(key) ?? 0;
+  const valid = () => current() && profile === profileScopeId() && (pinVersions.get(key) ?? 0) === version;
   const task = pinWrites.catch(() => {}).then(async () => {
-    if (!current() || (pinVersions.get(key) ?? 0) !== version) throw new Error('Profile changed');
+    if (!valid()) throw new Error('Profile changed');
     const raw = await getItem(key);
-    if (!current()) throw new Error('Profile changed');
-    const existing = scope.owns(key) ? usePins.getState().pins : validPins(raw ? JSON.parse(raw) : {});
-    // Existing pins keep their order and the shared 50-item allowance.
-    const next = validPins(Object.fromEntries([...Object.entries(existing), ...Object.entries(incoming).filter(([id]) => !Object.hasOwn(existing, id))]));
-    await setItemStrict(key, JSON.stringify(next));
-    if (current() && profile === profileScopeId() && scope.owns(key)) usePins.setState({ pins: next });
+    let superseded = false;
+    while (valid()) {
+      const existing = scope.owns(key) ? usePins.getState().pins : validPins(raw ? JSON.parse(raw) : {});
+      const next = update(existing);
+      if (next === existing && !superseded) return;
+      await setItemStrict(key, JSON.stringify(next));
+      if (!valid() || !scope.owns(key)) return;
+      if (usePins.getState().pins === existing) {
+        usePins.setState({ pins: next });
+        return;
+      }
+      // A manual toggle queued its own write during the await. Reapply the
+      // change on top of it and retire its pre-merge snapshot.
+      superseded = true;
+      pinVersions.set(key, ++version);
+    }
+    throw new Error('Profile changed');
   });
   pinWrites = task; await task;
+}
+export async function importPins(profile: string, value: unknown, current: () => boolean, replace = false) {
+  const incoming = validPins(value);
+  // Existing pins keep their order and the shared 50-item allowance.
+  return updateStoredPins(profile, current, (existing) =>
+    replace ? incoming : mergePins(existing, incoming, MAX_PINS));
+}
+
+/** The outbox can retry after a write failure or restart, even before hydration. */
+export function remapOfflinePlaylistPin(profile: string, from: string, to: string, current: () => boolean) {
+  return updateStoredPins(profile, current, (pins) => {
+    const source = `playlist:${from}`, destination = `playlist:${to}`;
+    if (from === to || !Object.hasOwn(pins, source)) return pins;
+    const updated = { ...pins, [destination]: pins[destination] ?? pins[source] };
+    delete updated[source];
+    return updated;
+  });
 }
 export async function clearPinsProfile(profile: string) {
   const key = `${KEY}.${hashKey(profile)}`; pinVersions.set(key, (pinVersions.get(key) ?? 0) + 1);

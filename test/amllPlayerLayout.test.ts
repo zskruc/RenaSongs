@@ -72,3 +72,33 @@ test('landscape retains a 45 percent information column and can center that same
   assert.ok(layout.centeredColumnLeft >= 0);
   assert.ok(layout.centeredColumnLeft + layout.leftWidth <= layout.innerWidth);
 });
+
+test('compact lyric transport reserves space without clipping the last lyric on short and large text screens', async () => {
+  const { amllPlayerControlLayout } = await import('@/lib/amllPlayerControls');
+  for (const width of [260, 320, 384, 412]) for (const height of [320, 560, 832]) {
+    for (const fontScale of [1, 2.5]) for (const hasBar of [false, true]) {
+      const options = { width, height, fontScale, showVolume: true, showQuality: true, lyricBar: true, lyricHasBar: hasBar, hasBar };
+      const page = amllPlayerLayout(options);
+      const panel = amllPlayerControlLayout({ width, viewportHeight: height, fontScale, horizontal: false,
+        showVolume: false, compactLyrics: true, hasBar });
+      assert.ok(page.lyricsHeight >= 96);
+      assert.ok(page.lyricsTop + page.lyricsHeight <= page.lyricControlsTop - 8);
+      assert.ok(page.lyricControlsTop + panel.height <= page.contentHeight - 12 + .001);
+    }
+  }
+});
+
+test('phone landscape keeps the complete transport, volume and shortcut row visible without scrolling', () => {
+  for (const height of [328, 355, 384]) for (const showVolume of [false, true]) {
+    for (const hasBar of [true, false]) {
+      const layout = amllPlayerLayout({ width: 840, height, fontScale: 1, showVolume, showQuality: true,
+        hasBar, lyricHasBar: hasBar });
+      assert.equal(layout.scrollable, false);
+      assert.equal(layout.footerHeight, hasBar ? 48 : 0);
+      assert.ok(layout.largeCover.size >= 44);
+      assert.ok(layout.controlLayout.transportButtonSize >= 44);
+      assert.ok(layout.largeCover.y + layout.largeCover.size <= layout.metadataTop);
+      assert.ok(layout.headerHeight + layout.controlsTop + layout.controlLayout.height + layout.footerHeight <= height + .001);
+    }
+  }
+});

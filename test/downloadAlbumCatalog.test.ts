@@ -1,3 +1,4 @@
+import * as downloadFiles from '../src/lib/downloadFiles';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
@@ -24,6 +25,7 @@ test('offline album queries filter empty metadata before pagination and keep ver
             return { makeDirectoryAsync: async () => {}, getInfoAsync: async () => ({ exists: false }) };
           case 'expo-sqlite': return { openDatabaseAsync: async () => sqlite };
           case './navidromeRemap': return {};
+          case './downloadFiles': return downloadFiles;
           case './perfLog': return { timed: (_name: string, work: () => unknown) => work() };
           default: throw new Error(`Unexpected catalog import ${module}`);
         }

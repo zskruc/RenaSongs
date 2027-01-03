@@ -88,3 +88,29 @@ test('phone SVG whitespace yields compact visible glyphs without shrinking the t
   assert.ok(layout.slots.every((slot) => slot.size >= 44));
   assert.equal(amllBottomActionLayout(348, false).height, 48);
 });
+
+test('optional transport edges and every configurable bar fit or scroll with no overlapping targets', () => {
+  const actions = ['comments', 'favorite', 'speed', 'output', 'lyrics', 'queue'] as const;
+  for (const width of [1, 150, 220, 235, 299, 344, 384, 412, 720]) {
+    for (const horizontal of [true, false]) {
+      const layout = amllPlayerControlLayout({ width, viewportHeight: 812, horizontal, showVolume: true, volumeBelow: true });
+      const { edges, slots } = layout;
+      assert.ok(edges.size >= 44 && edges.leading >= 0 && edges.trailing + edges.size <= layout.contentWidth);
+      assert.ok(edges.leading + edges.size <= slots[0].left + .001);
+      assert.ok(edges.trailing >= slots[2].left + slots[2].size - .001);
+      assert.ok(layout.volumeTop >= layout.transportTop + layout.transportHeight);
+      assert.ok(layout.volumeTop + layout.volumeHeight <= (horizontal ? layout.height : layout.auxiliaryTop));
+      for (let n = 0; n <= actions.length; n++) {
+        const bar = amllBottomActionLayout(width, horizontal, width, 812, actions.slice(0, n));
+        assert.deepEqual(bar.slots.map(slot => slot.action), actions.slice(0, n));
+        assert.equal(bar.height, n ? 48 : 0);
+        let end = 0;
+        for (const slot of bar.slots) {
+          assert.ok(slot.left >= end - .001 && slot.size >= 44);
+          end = slot.left + slot.size;
+        }
+        assert.ok(end <= bar.contentWidth + .001);
+      }
+    }
+  }
+});

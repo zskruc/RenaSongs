@@ -108,3 +108,17 @@ test('a synchronous tracker save during enable is persisted after the older enab
   assert.equal(JSON.parse(h.disk.get('A')!).asmr.positionSec, 125);
   assert.equal(h.repository.getSnapshot().entries.asmr.positionSec, 125);
 });
+
+test('local rollback replaces long audio positions in one write and rejects stale profiles', async () => {
+  const h = harness();
+  await h.repository.load();
+  await h.enable();
+  const original = JSON.parse(h.disk.get('A')!);
+  await h.repository.change('A', 'more', () => longAudioEntry({ ...song, id: 'more' }));
+  const n = h.writes.length;
+  assert.equal(await h.repository.replace('A', original), true);
+  assert.equal(h.writes.length, n + 1);
+  h.profile('B');
+  assert.equal(await h.repository.replace('A', {}), false);
+  assert.deepEqual(JSON.parse(h.disk.get('A')!), original);
+});

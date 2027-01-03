@@ -8,11 +8,12 @@ export const MUSIC_MENU_ACTIONS = {
   artist: 'Go to artist',
   download: 'Download',
   export: 'Export',
+  comments: 'View comments',
   lyrics: 'Lyrics',
   lyricsTools: 'Lyrics tools',
   lyricSources: 'Lyric sources',
   lyricEditor: 'Edit and export lyrics',
-  findMetadata: 'Find metadata for this song',
+  findMetadata: 'Metadata & scraping',
   localMetadata: 'Local song metadata',
   shuffleLinks: 'Linked shuffle groups',
   lyricPoster: 'Lyric poster',
@@ -53,7 +54,7 @@ export const PLAYER_MENU_ACTIONS = {
   music: MUSIC_MENU_ACTIONS,
   podcast: PODCAST_MENU_ACTIONS,
   audiobook: Object.fromEntries(Object.entries(MUSIC_MENU_ACTIONS)
-    .filter(([action]) => action !== 'dislike' && action !== 'transition')),
+    .filter(([action]) => action !== 'dislike' && action !== 'transition' && action !== 'comments')),
 } as const;
 
 export type PlayerMenuKind = keyof typeof PLAYER_MENU_ACTIONS;

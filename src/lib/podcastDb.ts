@@ -45,6 +45,8 @@ CREATE TABLE IF NOT EXISTS podcast_episodes (
 );
 CREATE INDEX IF NOT EXISTS podcast_episodes_channel
   ON podcast_episodes(channel_id, published_at DESC);
+CREATE INDEX IF NOT EXISTS podcast_recent_playable
+  ON podcast_episodes(published_at DESC, id ASC, channel_id) WHERE url IS NOT NULL AND url <> '';
 CREATE TABLE IF NOT EXISTS podcast_favorites (
   id TEXT PRIMARY KEY NOT NULL,
   kind TEXT NOT NULL,
@@ -302,15 +304,40 @@ async function writeChannel(db: SQLite.SQLiteDatabase, channel: PodcastChannel) 
   await db.runAsync('INSERT OR IGNORE INTO podcast_access(channel_id,last_accessed_at) VALUES(?,?)', [channel.id, Date.now()]);
 }
 
-/**
- * A channel's episodes, replaced by what its feed lists now: an episode the
- * publisher pulled goes too.
- *
- * A download whose episode the publisher renamed or pulled points at a file
- * nothing can reach any more: the row goes with it, and the file goes with
- * the row — left alone, those bytes would sit in „Storage used" under a badge
- * and a row no surface shows.
- */
+type EpisodeIdentity = { id: string; url?: string | null; firstSeenAt?: number | null };
+function readEpisodeIdentities(db: SQLite.SQLiteDatabase, channelId: string) {
+  return db.getAllAsync<EpisodeIdentity>(
+    "SELECT id, url, json_extract(data, '$.firstSeenAt') AS firstSeenAt FROM podcast_episodes WHERE channel_id = ?",
+    [channelId],
+  );
+}
+
+/** Only identities cross the bridge, even for shows with thousands of full descriptions. */
+export async function listEpisodeIdentities(scope: string, channelId: string) {
+  const db = await podcastDb(scope);
+  return serialized(() => readEpisodeIdentities(db, channelId));
+}
+
+/** Only an unambiguous enclosure within this show can identify a changed GUID. */
+export function changedEpisodeIds(previous: EpisodeIdentity[], episodes: EpisodeIdentity[]): Map<string, string> {
+  const moves = new Map<string, string>();
+  if (!previous.length || !episodes.length) return moves;
+  const listed = new Set(episodes.map((e) => e.id));
+  const existing = new Set(previous.map((e) => e.id));
+  if (episodes.every((e) => existing.has(e.id))) return moves;
+  function uniqueUrls(rows: EpisodeIdentity[]) {
+    const urls = new Map<string, string | null>();
+    for (const { id, url } of rows) if (url) urls.set(url, urls.has(url) ? null : id);
+    return urls;
+  }
+  const fresh = uniqueUrls(episodes);
+  for (const [url, id] of uniqueUrls(previous)) {
+    const target = fresh.get(url);
+    if (id && target && !listed.has(id) && !existing.has(target)) moves.set(id, target);
+  }
+  return moves;
+}
+
 export async function replaceEpisodes(
   scope: string,
   channelId: string,
@@ -318,55 +345,61 @@ export async function replaceEpisodes(
   current: () => boolean = () => true,
 ): Promise<void> {
   const db = await podcastDb(scope);
-  const orphans: string[] = [];
   await serialized(async () => {
     await db.withTransactionAsync(async () => {
-      await replaceEpisodeRows(db, channelId, episodes, current, orphans);
+      await replaceEpisodeRows(db, channelId, episodes, current);
     });
     clearEpisodePageOrder(scope, channelId);
   });
-  for (const file of orphans) await FileSystem.deleteAsync(file, { idempotent: true }).catch(() => {});
 }
 
 const EPISODES_PER_INSERT = 100; // 500 bound parameters, below SQLite's default limit.
 
 async function replaceEpisodeRows(
-  db: SQLite.SQLiteDatabase, channelId: string, episodes: PodcastEpisode[], current: () => boolean, orphans: string[],
+  db: SQLite.SQLiteDatabase, channelId: string, episodes: PodcastEpisode[], current: () => boolean,
+  changed?: ReadonlyMap<string, string>,
 ): Promise<void> {
+  if (!current()) throw new Error('Podcast scope changed');
+  const moves = changed ?? changedEpisodeIds(await readEpisodeIdentities(db, channelId), episodes);
+  // A trimmed feed cannot revoke a local download, manual request, heart, or resume point.
+  await db.runAsync(`DELETE FROM podcast_episodes WHERE channel_id = ?
+    AND NOT EXISTS (SELECT 1 FROM podcast_downloads d WHERE d.episode_id = podcast_episodes.id)
+    AND NOT EXISTS (SELECT 1 FROM podcast_favorites f WHERE f.kind='episode' AND f.id = podcast_episodes.id)
+    AND NOT EXISTS (SELECT 1 FROM podcast_progress p WHERE p.episode_id = podcast_episodes.id)
+    AND NOT EXISTS (SELECT 1 FROM podcast_manual_downloads m WHERE m.episode_id = podcast_episodes.id)
+    AND NOT EXISTS (SELECT 1 FROM podcast_transcript_cache t WHERE t.episode_id = podcast_episodes.id)`, [channelId]);
+  if (moves.size) {
+    // Limit migrations to rows that actually have local data. Never overwrite another saved file.
+    const kept = await db.getAllAsync<{ id: string }>('SELECT id FROM podcast_episodes WHERE channel_id = ?', [channelId]);
+    for (const { id } of kept) {
       if (!current()) throw new Error('Podcast scope changed');
-      // The publisher can trim a feed; an explicitly downloaded episode is
-      // still the listener's audio and remains reachable until they delete it.
-      await db.runAsync(`DELETE FROM podcast_episodes WHERE channel_id = ?
-        AND NOT EXISTS (SELECT 1 FROM podcast_downloads d WHERE d.episode_id = podcast_episodes.id)`, [channelId]);
-      for (let start = 0; start < episodes.length; start += EPISODES_PER_INSERT) {
-        if (!current()) throw new Error('Podcast scope changed');
-        const batch = episodes.slice(start, start + EPISODES_PER_INSERT);
-        await db.runAsync(
-          `INSERT OR REPLACE INTO podcast_episodes
-             (id, channel_id, published_at, url, data)
-           VALUES ${batch.map(() => '(?, ?, ?, ?, ?)').join(',')}`,
-          batch.flatMap((episode) => [
-            episode.id, episode.channelId, episode.publishedAt ?? null, episode.url ?? null, JSON.stringify(episode),
-          ]),
-        );
+      const target = moves.get(id);
+      if (!target) continue;
+      await db.runAsync('UPDATE podcast_downloads SET episode_id = ? WHERE episode_id = ?', [target, id]);
+      await db.runAsync("UPDATE OR IGNORE podcast_favorites SET id = ? WHERE id = ? AND kind='episode'", [target, id]);
+      await db.runAsync("DELETE FROM podcast_favorites WHERE id = ? AND kind='episode'", [id]);
+      for (const table of ['podcast_progress', 'podcast_manual_downloads', 'podcast_transcript_cache']) {
+        await db.runAsync(`UPDATE OR IGNORE ${table} SET episode_id = ? WHERE episode_id = ?`, [target, id]);
+        await db.runAsync(`DELETE FROM ${table} WHERE episode_id = ?`, [id]);
       }
-      // Read once the new episodes are in: these are the downloads this very
-      // read orphaned. The file's own address is in the row, so the file can
-      // go with it.
-      const rows = await db.getAllAsync<{ file: string }>(
-        `SELECT d.file FROM podcast_downloads AS d
-         WHERE d.channel_id = ?
-         AND NOT EXISTS (SELECT 1 FROM podcast_episodes AS e WHERE e.id = d.episode_id)`,
-        [channelId],
-      );
-      for (const r of rows) orphans.push(r.file);
-      await db.runAsync(
-        `DELETE FROM podcast_downloads
-         WHERE channel_id = ?
-         AND NOT EXISTS (SELECT 1 FROM podcast_episodes AS e WHERE e.id = episode_id)`,
-        [channelId],
-      );
-      if (!current()) throw new Error('Podcast scope changed');
+      await db.runAsync(`UPDATE podcast_downloads SET automatic=0 WHERE episode_id=?
+        AND EXISTS(SELECT 1 FROM podcast_manual_downloads WHERE episode_id=?)`, [target, target]);
+      await db.runAsync('DELETE FROM podcast_episodes WHERE id=? AND channel_id=?', [id, channelId]);
+    }
+  }
+  for (let start = 0; start < episodes.length; start += EPISODES_PER_INSERT) {
+    if (!current()) throw new Error('Podcast scope changed');
+    const batch = episodes.slice(start, start + EPISODES_PER_INSERT);
+    await db.runAsync(
+      `INSERT OR REPLACE INTO podcast_episodes
+         (id, channel_id, published_at, url, data)
+       VALUES ${batch.map(() => '(?, ?, ?, ?, ?)').join(',')}`,
+      batch.flatMap((episode) => [
+        episode.id, episode.channelId, episode.publishedAt ?? null, episode.url ?? null, JSON.stringify(episode),
+      ]),
+    );
+  }
+  if (!current()) throw new Error('Podcast scope changed');
 }
 
 /** Prefixes never replace a feed or validators, and never downgrade a full cache. */
@@ -406,20 +439,20 @@ export async function mergePreview(
 /** Completeness, validators and the whole episode set land or roll back together. */
 export async function saveFeedSnapshot(
   scope: string, channel: PodcastChannel, episodes: PodcastEpisode[], current: () => boolean = () => true,
+  changed?: ReadonlyMap<string, string>,
 ): Promise<void> {
   if (episodes.some((episode) => episode.channelId !== channel.id)) throw new Error('Invalid podcast snapshot');
   if (!current()) throw new Error('Podcast scope changed');
-  const db = await podcastDb(scope), orphans: string[] = [];
+  const db = await podcastDb(scope);
   await serialized(async () => {
     await db.withTransactionAsync(async () => {
       if (!current()) throw new Error('Podcast scope changed');
-      await replaceEpisodeRows(db, channel.id, episodes, current, orphans);
+      await replaceEpisodeRows(db, channel.id, episodes, current, changed);
       await writeChannel(db, { ...channel, syncComplete: true });
       if (!current()) throw new Error('Podcast scope changed');
     });
     clearEpisodePageOrder(scope, channel.id);
   });
-  for (const file of orphans) await FileSystem.deleteAsync(file, { idempotent: true }).catch(() => {});
 }
 
 /** Artwork only merges into the exact full generation that requested it. */
@@ -739,7 +772,7 @@ export async function listRecentEpisodes(scope: string, limit = 20): Promise<Rec
      JOIN podcast_channels c ON c.id = e.channel_id
      JOIN podcast_added a ON a.channel_id = c.id
      WHERE e.url IS NOT NULL AND e.url <> ''
-     ORDER BY COALESCE(e.published_at, 0) DESC, e.id ASC
+     ORDER BY e.published_at DESC, e.id ASC
      LIMIT ?`,
     [limit],
   );
@@ -986,11 +1019,37 @@ export async function downloadedPodcastChannelIds(scope: string): Promise<Set<st
   });
 }
 
-/** Every feed kept on the device, the one least recently read first. The
- * channels are the feeds — a show is only filed once its feed has been read, and
- * a read that failed keeps the address it tried — so a refresh-all has nothing
- * else to ask for. A row written before this change can have no address, and
- * there is nothing to read for it. */
+/** Only subscribed shows. Viewing a preview, retaining an episode or
+ * keeping a local file cannot opt a show into background network access. */
+export async function duePodcastFeeds(scope: string, before: number) {
+  const db = await podcastDb(scope);
+  return serialized(() => db.getAllAsync<{ id: string; url: string }>(
+    `SELECT c.id, c.feed_url AS url FROM podcast_added a JOIN podcast_channels c ON c.id=a.channel_id
+     WHERE c.feed_url<>'' AND COALESCE(c.refreshed_at,0)<=?
+     ORDER BY COALESCE(c.refreshed_at,0) ASC, c.id ASC LIMIT 12`, [before]));
+}
+
+export async function podcastFeedStillDue(scope: string, id: string, url: string, before: number) {
+  const db = await podcastDb(scope);
+  return serialized(() => db.getFirstAsync<{ id: string }>(
+    `SELECT c.id FROM podcast_added a JOIN podcast_channels c ON c.id=a.channel_id
+     WHERE c.id=? AND c.feed_url=? AND COALESCE(c.refreshed_at,0)<=?`, [id, url, before]));
+}
+
+/** A parser error or partial cache must not monopolize the first batch.
+ * Only advance the SQL scheduling clock; leave the last good channel,
+ * episodes, validators and syncComplete flag exactly as they were. */
+export async function deferPodcastFeed(scope: string, id: string, before: number, current: () => boolean) {
+  const db = await podcastDb(scope);
+  await serialized(async () => {
+    if (!current()) return;
+    await db.runAsync(
+      `UPDATE podcast_channels SET refreshed_at=? WHERE id=? AND COALESCE(refreshed_at,0)<=?
+       AND EXISTS (SELECT 1 FROM podcast_added WHERE channel_id=?)`, [Date.now(), id, before, id]);
+  });
+}
+
+/** Refresh subscriptions only. Previewing a show never signs it up for periodic reads. */
 export async function listFeeds(scope: string): Promise<string[]> {
   const db = await podcastDb(scope);
   const rows = await db.getAllAsync<{ feed_url: string }>(
@@ -1525,17 +1584,38 @@ export async function clearPodcastArtReferences(scope: string, files: readonly s
 export interface PodcastCatalogPruneResult { removedChannels: number; removedEpisodes: number; removedArtFiles: string[] }
 /** Removes only rebuildable, unopened previews. User-owned references stay reachable. */
 export async function prunePreviewCatalog(scope: string, olderThan: number, protectedChannelIds: readonly string[] = [],
-  current: () => boolean = () => true): Promise<PodcastCatalogPruneResult> {
+  current: () => boolean = () => true, excessBytes?: number): Promise<PodcastCatalogPruneResult> {
   const result: PodcastCatalogPruneResult = { removedChannels: 0, removedEpisodes: 0, removedArtFiles: [] };
-  if (!Number.isFinite(olderThan) || olderThan < 0) return result;
+  if (!Number.isFinite(olderThan) || olderThan < 0 || (excessBytes !== undefined &&
+    (!Number.isSafeInteger(excessBytes) || excessBytes <= 0))) return result;
   checkMaintenanceOwner(current); const db = await podcastDb(scope), protectedIds = new Set(protectedChannelIds), changed: string[] = [];
   await serialized(() => db.withTransactionAsync(async () => {
     checkMaintenanceOwner(current);
     const rows = await db.getAllAsync<{ id: string; artFile: string | null }>(`SELECT c.id,json_extract(c.data,'$.artFile') AS artFile
       FROM podcast_channels c JOIN podcast_access x ON x.channel_id=c.id
-      WHERE x.last_accessed_at<=? AND NOT EXISTS(SELECT 1 FROM podcast_added a WHERE a.channel_id=c.id)`, [olderThan]);
+      WHERE x.last_accessed_at<=? AND NOT EXISTS(SELECT 1 FROM podcast_added a WHERE a.channel_id=c.id)
+      ORDER BY x.last_accessed_at,c.id`, [olderThan]);
+    let reclaimed = 0;
     for (const row of rows) {
       checkMaintenanceOwner(current); if (protectedIds.has(row.id)) continue;
+      if (excessBytes !== undefined) {
+        if (reclaimed >= excessBytes || changed.length >= 32) break;
+        // A storage budget is not permission to evict a saved episode,
+        // its show notes, playback position, transcript, or subscription.
+        const candidate = await db.getFirstAsync<{ bytes: number }>(`SELECT
+          length(CAST(c.data AS BLOB)) +
+          COALESCE((SELECT SUM(length(CAST(e.data AS BLOB))) FROM podcast_episodes e WHERE e.channel_id=c.id),0) AS bytes
+          FROM podcast_channels c WHERE c.id=?
+            AND NOT EXISTS(SELECT 1 FROM podcast_favorites WHERE id=c.id OR channel_id=c.id)
+            AND NOT EXISTS(SELECT 1 FROM podcast_progress WHERE channel_id=c.id)
+            AND NOT EXISTS(SELECT 1 FROM podcast_downloads WHERE channel_id=c.id)
+            AND NOT EXISTS(SELECT 1 FROM podcast_auto_download WHERE channel_id=c.id)
+            AND NOT EXISTS(SELECT 1 FROM podcast_manual_downloads m JOIN podcast_episodes e ON m.episode_id=e.id WHERE e.channel_id=c.id)`,
+          [row.id]);
+        checkMaintenanceOwner(current);
+        if (!candidate) continue;
+        reclaimed += candidate.bytes;
+      }
       const deleted = await db.runAsync(`DELETE FROM podcast_episodes WHERE channel_id=?
         AND NOT EXISTS(SELECT 1 FROM podcast_downloads d WHERE d.episode_id=podcast_episodes.id)
         AND NOT EXISTS(SELECT 1 FROM podcast_progress p WHERE p.episode_id=podcast_episodes.id)

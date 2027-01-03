@@ -1,3 +1,4 @@
+import { HomePartPreview } from '@/components/HomeFeed';
 /**
  * Settings › Home chips: draggable list (same engine as the queue and
  * playlists) to show/hide and reorder the Home chips. Changes are applied and
@@ -106,6 +107,7 @@ export default function HomeChipsSettings() {
       <Text style={[styles.hint, { paddingHorizontal: centredPadding(width, spacing.lg) }]}>{t('Drag to reorder, toggle to show or hide.')}</Text>
       <ReorderableList
         onScroll={dockScroll}
+        ListHeaderComponent={anyOn ? <HomePartPreview part="chips" /> : null}
         data={visible}
         shouldUpdateActiveItem
         keyExtractor={(item) => item.key}

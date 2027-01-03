@@ -46,7 +46,7 @@ index d58a1320c85b1129c6e965784a0785674747b79b..89872ef683485d78f4dadc85dc977fe3
        .readTimeout(60, TimeUnit.SECONDS)
        .writeTimeout(60, TimeUnit.SECONDS)
 diff --git a/android/src/main/java/expo/modules/filesystem/legacy/FileSystemLegacyModule.kt b/android/src/main/java/expo/modules/filesystem/legacy/FileSystemLegacyModule.kt
-index 4626dac32067ec203788ae69de4b0f1d5b03eec0..ca3fee72f47570da3682b3c8cac0e1570dc9a9bb 100644
+index 4626dac32067ec203788ae69de4b0f1d5b03eec0..e070a8d827a3e540eb96a90a89e6ae21130fc983 100644
 --- a/android/src/main/java/expo/modules/filesystem/legacy/FileSystemLegacyModule.kt
 +++ b/android/src/main/java/expo/modules/filesystem/legacy/FileSystemLegacyModule.kt
 @@ -14,6 +14,7 @@
@@ -57,7 +57,104 @@ index 4626dac32067ec203788ae69de4b0f1d5b03eec0..ca3fee72f47570da3682b3c8cac0e157
  import expo.modules.core.errors.ModuleDestroyedException
  import expo.modules.kotlin.Promise
  import expo.modules.kotlin.exception.Exceptions
-@@ -993,6 +994,7 @@
+@@ -85,7 +86,7 @@
+     get() = appContext.cacheDirectory
+   private var client: OkHttpClient? = null
+   private var dirPermissionsRequest: Promise? = null
+-  private val taskHandlers: MutableMap<String, TaskHandler> = HashMap()
++  private val taskHandlers = java.util.concurrent.ConcurrentHashMap<String, TaskHandler>()
+   private val moduleCoroutineScope = CoroutineScope(Dispatchers.Default)
+ 
+   @SuppressLint("WrongConstant", "DiscouragedApi")
+@@ -670,7 +671,8 @@
+ 
+       val request = requestBuilder.url(url).build()
+       val call = client.newCall(request)
+-      taskHandlers[uuid] = DownloadTaskHandler(fileUri, call)
++      val handler = DownloadTaskHandler(fileUri, call)
++      taskHandlers[uuid] = handler
+       val params = DownloadResumableTaskParams(
+         options,
+         call,
+@@ -680,6 +682,9 @@
+       )
+       moduleCoroutineScope.launch {
+         downloadResumableTask(params)
++      }.invokeOnCompletion {
++        // A resume can already own this UUID by the time the old call settles.
++        taskHandlers.remove(uuid, handler)
+       }
+     }
+ 
+@@ -917,25 +922,51 @@
+     val promise: Promise
+   )
+ 
++  // Only private offline-music transfers use this name. Persist a validator
++  // from the actual response before writing any bytes, never the signed URL.
++  // A killed process may append only when the bytes still represent that entity.
++  private fun musicResumeMarker(file: File, response: Response, append: Boolean) {
++    if (!file.name.contains(".queue-") || file.parentFile?.name != "files" ||
++      file.parentFile?.parentFile?.parentFile != File(filesDirectory, "downloads")) return
++    val marker = File(file.path + ".resume")
++    val length = response.header("Content-Length")?.toLongOrNull() ?: 0L
++    val tag = response.header("ETag")
++    val mime = response.header("Content-Type").orEmpty().lowercase(Locale.ROOT)
++    val raw = length > 0 && response.header("Content-Encoding") == null &&
++      (mime.startsWith("audio/") || mime.startsWith("application/octet-stream"))
++    if (append) {
++      // The legacy implementation writes *all* responses, even a 200 after
++      // Range was ignored. Invalidate the marker before an unsafe append.
++      val offset = file.length()
++      if (raw && response.code == 206 && tag != null && offset > 0 &&
++        response.header("Content-Range") == "bytes $offset-${offset + length - 1}/${offset + length}" &&
++        marker.isFile && marker.length() <= 512L &&
++        runCatching { marker.readText() }.getOrNull() == "${offset + length}\n$tag") return
++    }
++    if (marker.exists() && !marker.delete()) throw IOException("Cannot reset download checkpoint")
++    if (!append && response.code == 200 && raw && tag != null && tag.length in 3..258 &&
++      tag.first() == '"' && tag.last() == '"' && tag.substring(1, tag.lastIndex).all { it == '!' || it in '#'..'~' }) {
++      // Missing/truncated metadata is deliberately not resumable.
++      runCatching { marker.writeText("$length\n$tag") }
++    }
++  }
++
+   private suspend fun downloadResumableTask(params: DownloadResumableTaskParams) = withContext(Dispatchers.IO) {
+     val (options, call, file, isResume, promise) = params
+     try {
+-      val response = call.execute()
+-      val responseBody = response.body
+-      val input = BufferedInputStream(responseBody!!.byteStream())
+-      val output = FileOutputStream(file, isResume)
+-      val data = ByteArray(1024)
+-      var count: Int
+-      while (input.read(data).also { count = it } != -1) {
+-        output.write(data, 0, count)
+-      }
+-      val result = Bundle().apply {
+-        putString("uri", Uri.fromFile(file).toString())
+-        putInt("status", response.code)
+-        putBundle("headers", translateHeaders(response.headers))
+-        options.md5.takeIf { it }?.let { putString("md5", md5(file)) }
+-      }
+-      response.close()
++      val result = call.execute().use { response ->
++        musicResumeMarker(file, response, isResume)
++        val responseBody = response.body
++        BufferedInputStream(responseBody!!.byteStream()).use { input ->
++          FileOutputStream(file, isResume).use { output -> input.copyTo(output) }
++        }
++        Bundle().apply {
++          putString("uri", Uri.fromFile(file).toString())
++          putInt("status", response.code)
++          putBundle("headers", translateHeaders(response.headers))
++          options.md5.takeIf { it }?.let { putString("md5", md5(file)) }
++        }
++      }
+       promise.resolve(result)
+       null
+     } catch (e: Exception) {
+@@ -993,6 +1024,7 @@
      get() {
        if (client == null) {
          val builder = OkHttpClient.Builder()
@@ -65,3 +162,70 @@ index 4626dac32067ec203788ae69de4b0f1d5b03eec0..ca3fee72f47570da3682b3c8cac0e157
            .connectTimeout(60, TimeUnit.SECONDS)
            .readTimeout(60, TimeUnit.SECONDS)
            .writeTimeout(60, TimeUnit.SECONDS)
+diff --git a/src/legacy/FileSystem.ts b/src/legacy/FileSystem.ts
+index e53ad0ac42ea044d26440d3aaa60973eb1790eb0..2efd5d301231de386e228e8cb570b7c66fcae1ee 100644
+--- a/src/legacy/FileSystem.ts
++++ b/src/legacy/FileSystem.ts
+@@ -455,6 +455,8 @@
+ }
+ 
+ export class DownloadResumable extends FileSystemCancellableNetworkTask<DownloadProgressData> {
++  private generation = 0;
++
+   constructor(
+     private url: string,
+     private _fileUri: string,
+@@ -490,14 +492,19 @@
+       return;
+     }
+ 
++    const run = ++this.generation;
+     this.addSubscription();
+-    return await ExponentFileSystem.downloadResumableStartAsync(
+-      this.url,
+-      this._fileUri,
+-      this.uuid,
+-      this.options,
+-      this.resumeData
+-    );
++    try {
++      return await ExponentFileSystem.downloadResumableStartAsync(
++        this.url,
++        this._fileUri,
++        this.uuid,
++        this.options,
++        this.resumeData
++      );
++    } finally {
++      if (this.generation === run) this.removeSubscription();
++    }
+   }
+ 
+   /**
+@@ -541,14 +548,19 @@
+       return;
+     }
+ 
++    const run = ++this.generation;
+     this.addSubscription();
+-    return await ExponentFileSystem.downloadResumableStartAsync(
+-      this.url,
+-      this.fileUri,
+-      this.uuid,
+-      this.options,
+-      this.resumeData
+-    );
++    try {
++      return await ExponentFileSystem.downloadResumableStartAsync(
++        this.url,
++        this.fileUri,
++        this.uuid,
++        this.options,
++        this.resumeData
++      );
++    } finally {
++      if (this.generation === run) this.removeSubscription();
++    }
+   }
+ 
+   /**

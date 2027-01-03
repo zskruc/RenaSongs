@@ -6,6 +6,7 @@ import * as React from 'react';
 import * as JSXRuntime from 'react/jsx-runtime';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import ts from 'typescript';
+import { MUSIC_MENU_ACTIONS } from '../src/lib/playerMenuActions';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
@@ -132,7 +133,7 @@ function entry(path: string, label: string, artist = false) {
     if (!match) ts.forEachChild(node, visit);
   }
   visit(file); assert.ok(match, `${path} ${label}`);
-  const source = `export function render(env) { const { metadataOwner, metadataOpening, metadataPage, id, album, playlist, item, name, data, styles, t, dismissAction, close, router, openMetadataTarget } = env;
+  const source = `export function render(env) { const { metadataOwner, metadataOpening, metadataPage, id, album, playlist, item, name, data, song, captureCustomizationOwner, styles, t, dismissAction, close, router, openMetadataTarget } = env;
     const Action = 'Action', Pressable = 'Pressable', MenuMorphItem = 'Pressable', Icon = 'Icon', Text = 'Text', colors = {}; return ${match.getText(file)}; }`;
   return evaluate(source, { 'react/jsx-runtime': JSXRuntime }).render;
 }
@@ -174,8 +175,21 @@ test('artist bulk entry guards duplicate taps, changed pages and account changes
 
 test('existing album/artist artwork and biography menu entries stay available without preloading whole discographies', () => {
   for (const [path, artist] of [['../src/components/MediaMenuSheet.tsx', false], ['../src/app/artist/[id].tsx', true]] as const) {
-    const h = entryHarness(); entry(path, 'Metadata and local artwork', artist)(h.env).props.onPress(); h.after[0]();
+    const h = entryHarness(); entry(path, 'Metadata & scraping', artist)(h.env).props.onPress(); h.after[0]();
     assert.equal(h.routes[0], '/metadata');
     assert.deepEqual(plain(h.targets[0]), { kind: artist ? 'artist' : 'album', id: artist ? 'artist' : 'album', title: artist ? 'Artist' : 'Album', songs: [] });
+  }
+});
+
+test('the player menu uses the same scraping label and only forwards the song to the current account', () => {
+  assert.equal(MUSIC_MENU_ACTIONS.findMetadata, 'Metadata & scraping');
+  const render = entry('../src/components/SongMenuSheet.tsx', MUSIC_MENU_ACTIONS.findMetadata);
+  for (const changed of [false, true]) {
+    const h = entryHarness(), song = { id: 's1', title: 'Song' };
+    render({ ...h.env, song, captureCustomizationOwner: () => h.env.metadataOwner }).props.onPress();
+    if (changed) h.changeOwner();
+    h.after[0]();
+    assert.deepEqual(h.routes, changed ? [] : ['/metadata']);
+    assert.deepEqual(plain(h.targets), changed ? [] : [{ kind: 'song', id: song.id, title: song.title, songs: [song] }]);
   }
 });

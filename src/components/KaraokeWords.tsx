@@ -25,13 +25,16 @@ import { lyricClockPlan } from '@/lib/lyricLifecycle';
 import { wordGroups } from '@/lib/lyricWords';
 import { LyricFontText } from '@/components/LyricsTypography';
 import {
+  GENTLE_WORD_BOUNCE_SCALE,
+  lyricSweepEndMs,
   lyricWordDurationMs,
   MIN_WORD_TRANSITION_MS,
   WORD_BOUNCE_SCALE,
   WORD_SWEEP_EDGE_FRACTION,
   WORD_SWEEP_LEAD_MS,
 } from '@/lib/lyricMotion';
-import { usePlayerStore } from '@/store/player';
+import { currentPlaybackRate, usePlayerStore } from '@/store/player';
+import { useSettings } from '@/store/settings';
 import { motion } from '@/theme/motion';
 
 interface KaraokeWordsProps {
@@ -43,8 +46,10 @@ interface KaraokeWordsProps {
   /** Freeze the rendered words in place while the page exits or is hidden. */
   active?: boolean;
   centered: boolean;
+  right?: boolean;
   textStyle: StyleProp<TextStyle>;
   activeColor: string;
+  gradientEnd?: string;
   inactiveColor: string;
   paddingVertical: number;
 }
@@ -59,8 +64,10 @@ export const KaraokeWords = memo(function KaraokeWords({
   warm = false,
   active = true,
   centered,
+  right = false,
   textStyle,
   activeColor,
+  gradientEnd,
   inactiveColor,
   paddingVertical,
 }: KaraokeWordsProps) {
@@ -91,6 +98,7 @@ export const KaraokeWords = memo(function KaraokeWords({
       highlighted={highlighted}
       textStyle={textStyle}
       activeColor={activeColor}
+      gradientEnd={highlighted ? gradientEnd : undefined}
       inactiveColor={inactiveColor}
     />
   ) : (
@@ -107,7 +115,7 @@ export const KaraokeWords = memo(function KaraokeWords({
       accessibilityLabel={label}
       style={[
         styles.flow,
-        centered && styles.flowCentered,
+        right ? styles.flowRight : centered && styles.flowCentered,
         { paddingVertical },
       ]}
     >
@@ -123,6 +131,44 @@ function inGroups(groups: number[][], render: (index: number) => ReactNode) {
   ));
 }
 
+/** A word's visual centre within the line, without measuring or reflowing any text. */
+function gradientColors(words: LyricWord[], from: string, to?: string): string[] | undefined {
+  if (!to || to === from || words.length < 2 || !/^#[\da-f]{6}$/i.test(from) || !/^#[\da-f]{6}$/i.test(to)) return;
+  let width = 0;
+  const centers = words.map(({ value }) => {
+    const start = width;
+    for (const char of value) width += /\s/u.test(char) ? 0.5 : /[\u2e80-\u9fff\uac00-\ud7af]/u.test(char) ? 2 : 1;
+    return (width + start) / 2;
+  });
+  const span = centers[centers.length - 1] - centers[0];
+  if (!span) return;
+  const start = parseInt(from.slice(1), 16), end = parseInt(to.slice(1), 16);
+  return centers.map((center) => {
+    const t = (center - centers[0]) / span;
+    return '#' + [16, 8, 0].map((shift) => {
+      const a = start >> shift & 255, b = end >> shift & 255;
+      return Math.round(a + (b - a) * t).toString(16).padStart(2, '0');
+    }).join('');
+  });
+}
+
+type WaveFeel = 'slow' | 'normal' | 'fast';
+const waveRelease = { slow: 600, normal: 500, fast: 350 };
+const GLOW_RELEASE = 450;
+
+/** Primuse's gentle and lively curves. The faster variant has a shorter tail. */
+function waveCrest(elapsed: number, duration: number, previousGap: number, feel: WaveFeel): number {
+  'worklet';
+  const lead = feel === 'slow' ? Math.min(160, Math.max(0, previousGap)) : 0;
+  if (elapsed <= -lead || elapsed >= duration + waveRelease[feel]) return 0;
+  const attack = feel === 'slow' ? 160 : feel === 'fast' ? 70 : 100;
+  const p = Math.min(1, (elapsed + lead) / (lead + attack));
+  const rise = feel === 'slow' ? p * p * (3 - 2 * p) : 1 - (1 - p) ** 3;
+  if (elapsed <= duration) return rise;
+  const t = (elapsed - duration) / waveRelease[feel];
+  return rise * (1 - t * t * (3 - 2 * t));
+}
+
 function ActiveWordFlow({
   words,
   groups,
@@ -130,22 +176,38 @@ function ActiveWordFlow({
   highlighted,
   textStyle,
   activeColor,
+  gradientEnd,
   inactiveColor,
 }: Omit<KaraokeWordsProps, 'centered' | 'paddingVertical' | 'warm'> & { groups: number[][] }) {
   const lineText = useMemo(() => words.map((word) => word.value).join(''), [words]);
-  const positionSec = usePlayerStore((s) => active && highlighted ? s.positionSec : 0);
-  const isPlaying = usePlayerStore((s) => active && highlighted && s.isPlaying);
-  const speed = usePlayerStore((s) => active && highlighted ? s.speed : 1);
+  const colors = useMemo(() => gradientColors(words, activeColor, gradientEnd), [words, activeColor, gradientEnd]);
+  const wordMotion = useSettings((s) => s.lyricsWordMotion);
+  const appearance = useSettings((s) => s.lyricAppearance);
   const reduceMotion = useReducedMotion();
+  const bounceScale = reduceMotion || wordMotion === 'off'
+    ? 0 : wordMotion === 'gentle' ? GENTLE_WORD_BOUNCE_SCALE : WORD_BOUNCE_SCALE;
+  const wave = bounceScale > 0 && appearance?.wave ? appearance.waveFeel : undefined;
+  const glow = !reduceMotion && !!appearance?.glow;
+  const fontSize = wave || glow ? StyleSheet.flatten(textStyle)?.fontSize ?? 24 : 0;
+  const durations = useMemo(() => words.map((_, index) => lyricWordDurationMs(words, index)), [words]);
+  const sweepEnd = useMemo(() => lyricSweepEndMs(words, durations), [words, durations]);
+  // Keep the existing single UI-thread clock alive just long enough to settle
+  // the last word. No per-syllable timer or second animation loop.
+  const endMs = sweepEnd + Math.max(wave ? waveRelease[wave] : 0, glow ? GLOW_RELEASE : 0);
+  // Keep the final clock value stable instead of updating every status tick
+  // during the silence. Seeking back below it restarts the same sweep.
+  const positionSec = usePlayerStore((s) => active && highlighted ? Math.min(s.positionSec, endMs / 1000) : 0);
+  const isPlaying = usePlayerStore((s) => active && highlighted && s.isPlaying);
+  const speed = usePlayerStore((s) => active && highlighted ? currentPlaybackRate(s) : 1);
   const clockMs = useSharedValue(positionSec * 1000);
-  const bounceEnabled = useSharedValue(isPlaying && !reduceMotion);
+  const bounceEnabled = useSharedValue(isPlaying);
 
   useLayoutEffect(() => {
     cancelAnimation(clockMs);
-    const plan = lyricClockPlan(positionSec, isPlaying, speed, active && highlighted);
+    const plan = lyricClockPlan(positionSec, isPlaying, speed, active && highlighted, endMs);
     // Cancel before the first exiting frame without changing the sweep or bounce pose.
     if (!plan) return;
-    bounceEnabled.value = isPlaying && !reduceMotion;
+    bounceEnabled.value = isPlaying;
     clockMs.value = plan.startMs;
     if (plan.durationMs > 0) {
       clockMs.value = withTiming(plan.targetMs, {
@@ -157,19 +219,24 @@ function ActiveWordFlow({
       });
     }
     return () => cancelAnimation(clockMs);
-  }, [clockMs, bounceEnabled, isPlaying, positionSec, speed, active, highlighted, reduceMotion]);
+  }, [clockMs, bounceEnabled, isPlaying, positionSec, speed, active, highlighted, endMs]);
 
   return inGroups(groups, (index) => (
     <TimedWord
       key={index}
       word={words[index]}
       context={lineText}
-      durationMs={lyricWordDurationMs(words, index)}
+      durationMs={durations[index]}
       clockMs={clockMs}
       animateBounce={bounceEnabled}
+      bounceScale={bounceScale}
+      wave={wave}
+      previousGap={index ? words[index].start - words[index - 1].start : 0}
+      fontSize={fontSize}
+      glow={glow}
       highlighted={highlighted}
       textStyle={textStyle}
-      activeColor={activeColor}
+      activeColor={colors?.[index] ?? activeColor}
       inactiveColor={inactiveColor}
     />
   ));
@@ -181,6 +248,11 @@ const TimedWord = memo(function TimedWord({
   durationMs,
   clockMs,
   animateBounce,
+  bounceScale,
+  wave,
+  previousGap,
+  fontSize,
+  glow,
   highlighted,
   textStyle,
   activeColor,
@@ -191,65 +263,45 @@ const TimedWord = memo(function TimedWord({
   durationMs: number;
   clockMs: SharedValue<number>;
   animateBounce: SharedValue<boolean>;
+  bounceScale: number;
+  wave?: WaveFeel;
+  previousGap: number;
+  fontSize: number;
+  glow: boolean;
   highlighted: boolean;
   textStyle: StyleProp<TextStyle>;
   activeColor: string;
   inactiveColor: string;
 }) {
-  const width = useSharedValue(0);
-  const height = useSharedValue(0);
-
+  const duration = Math.max(MIN_WORD_TRANSITION_MS, durationMs);
+  const start = word.start;
   const motionStyle = useAnimatedStyle(() => {
-    if (!highlighted || !animateBounce.value) return { transform: [{ scale: 1 }] };
-    const duration = Math.max(MIN_WORD_TRANSITION_MS, durationMs);
-    const raw = Math.max(0, Math.min(1, (clockMs.value - word.start) / duration));
-    const scale = 1 + WORD_BOUNCE_SCALE * Math.sin(raw * Math.PI);
-    return {
-      transform: [
-        { translateY: -height.value * (scale - 1) * 0.5 },
-        { scale },
-      ],
-    };
+    if (!highlighted || bounceScale === 0 || !animateBounce.value) return { transform: [{ scale: 1 }, { translateY: 0 }] };
+    const elapsed = clockMs.value - start;
+    const amount = wave ? waveCrest(elapsed, duration, previousGap, wave)
+      : Math.sin(Math.max(0, Math.min(1, elapsed / duration)) * Math.PI);
+    const lift = wave ? fontSize * 0.07 * (bounceScale / WORD_BOUNCE_SCALE) * amount : 0;
+    return { transform: [{ scale: 1 + bounceScale * amount }, { translateY: -lift }] };
   });
 
-  const solidStyle = useAnimatedStyle(() => {
-    if (!highlighted) return { width: width.value };
-    const duration = Math.max(MIN_WORD_TRANSITION_MS, durationMs);
-    const start = word.start - WORD_SWEEP_LEAD_MS;
-    const end = word.start + duration;
-    const raw = Math.max(0, Math.min(1, (clockMs.value - start) / (end - start)));
-    const eased = 1 - (1 - raw) * (1 - raw);
-    const edge = width.value * WORD_SWEEP_EDGE_FRACTION;
-    return { width: Math.max(0, width.value * eased - edge * 0.5) };
-  });
-
-  const edgeStyle = useAnimatedStyle(() => {
-    if (!highlighted) return { left: width.value, width: 0 };
-    const duration = Math.max(MIN_WORD_TRANSITION_MS, durationMs);
-    const start = word.start - WORD_SWEEP_LEAD_MS;
-    const end = word.start + duration;
-    const raw = Math.max(0, Math.min(1, (clockMs.value - start) / (end - start)));
-    const eased = 1 - (1 - raw) * (1 - raw);
-    const filled = width.value * eased;
-    const edge = width.value * WORD_SWEEP_EDGE_FRACTION;
-    const left = Math.max(0, filled - edge * 0.5);
-    return {
-      left,
-      width: Math.min(edge, Math.max(0, filled * 2), Math.max(0, width.value - left)),
-    };
+  // One fixed-size strip (solid + feathered edge) travels behind each glyph.
+  // Animating width/left required a Fabric layout pass for every word per tick.
+  const sweepStyle = useAnimatedStyle(() => {
+    const raw = highlighted
+      ? Math.max(0, Math.min(1, (clockMs.value - start + WORD_SWEEP_LEAD_MS) / (duration + WORD_SWEEP_LEAD_MS)))
+      : 1;
+    const shift = -100 * (1 - raw) * (1 - raw);
+    return { transform: [{ translateX: `${shift}%` as const }] };
   });
 
   return (
-    <Animated.View
-      style={motionStyle}
-      onLayout={(event) => {
-        width.set(event.nativeEvent.layout.width);
-        height.set(event.nativeEvent.layout.height);
-      }}
-    >
+    <Animated.View style={[styles.anchor, motionStyle]}>
       <Text accessible={false} style={[textStyle, { color: inactiveColor }]}>
         <LyricFontText text={word.value} context={context} />
       </Text>
+      {glow ? <WordGlow text={word.value} context={context} start={start} duration={duration}
+        clock={clockMs} playing={animateBounce} highlighted={highlighted} fontSize={fontSize}
+        textStyle={textStyle} color={activeColor} /> : null}
       <MaskedView
         pointerEvents="none"
         style={StyleSheet.absoluteFill}
@@ -259,21 +311,43 @@ const TimedWord = memo(function TimedWord({
           </Text>
         )}
       >
-        <View style={styles.sweepCanvas}>
-          <Animated.View style={[styles.sweepSolid, { backgroundColor: activeColor }, solidStyle]} />
-          <Animated.View style={[styles.sweepEdge, edgeStyle]}>
-            <LinearGradient
-              colors={[activeColor, `${activeColor}00`]}
-              start={{ x: 0, y: 0.5 }}
-              end={{ x: 1, y: 0.5 }}
-              style={StyleSheet.absoluteFill}
-            />
-          </Animated.View>
-        </View>
+        <Animated.View style={[styles.sweepCanvas, sweepStyle]}>
+          <View style={[styles.sweepSolid, { backgroundColor: activeColor }]} />
+          <LinearGradient
+            colors={[activeColor, `${activeColor}00`]}
+            start={{ x: 0, y: 0.5 }}
+            end={{ x: 1, y: 0.5 }}
+            style={styles.sweepEdge}
+          />
+        </Animated.View>
       </MaskedView>
     </Animated.View>
   );
 });
+
+/** The shadow stays static. Only the opacity of its padded layer animates. */
+function WordGlow({ text, context, start, duration, clock, playing, highlighted, fontSize, textStyle, color }: {
+  text: string; context: string; start: number; duration: number; clock: SharedValue<number>;
+  playing: SharedValue<boolean>; highlighted: boolean; fontSize: number; textStyle: StyleProp<TextStyle>; color: string;
+}) {
+  const style = useAnimatedStyle(() => {
+    if (!highlighted || !playing.value) return { opacity: 0 };
+    const elapsed = clock.value - start;
+    if (elapsed <= 0 || elapsed >= duration + GLOW_RELEASE) return { opacity: 0 };
+    const attack = 1 - (1 - Math.min(1, elapsed / 120)) ** 2;
+    const release = 1 - Math.max(0, elapsed - duration) / GLOW_RELEASE;
+    return { opacity: 0.7 * 0.85 * attack * release };
+  });
+  const radius = fontSize * 0.22, pad = Math.ceil(radius * 2);
+  return <Animated.Text accessible={false} pointerEvents="none" style={[textStyle, styles.glow, {
+    left: -pad, right: -pad, top: -pad, padding: pad, textShadowRadius: radius,
+    // Android uses the foreground alpha for a fully opaque shadow. Keep the
+    // glyph nearly clear and give the shadow its own alpha to preserve the sweep.
+    textShadowColor: /^#[\da-f]{6}$/i.test(color) ? color + 'fe' : color,
+  }, style]}>
+    <LyricFontText text={text} context={context} />
+  </Animated.Text>;
+}
 
 const styles = StyleSheet.create({
   flow: {
@@ -282,17 +356,11 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
   },
   flowCentered: { justifyContent: 'center' },
+  flowRight: { justifyContent: 'flex-end' },
+  glow: { position: 'absolute', color: '#ffffff02', textShadowOffset: { width: 0, height: 0 } },
   wordGroup: { flexDirection: 'row', alignItems: 'flex-end' },
-  sweepCanvas: { flex: 1 },
-  sweepSolid: {
-    position: 'absolute',
-    left: 0,
-    top: 0,
-    bottom: 0,
-  },
-  sweepEdge: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-  },
+  anchor: { transformOrigin: 'center bottom' },
+  sweepCanvas: { width: `${100 * (1 + WORD_SWEEP_EDGE_FRACTION)}%`, height: '100%', flexDirection: 'row', direction: 'ltr' },
+  sweepSolid: { flex: 1 },
+  sweepEdge: { flex: WORD_SWEEP_EDGE_FRACTION },
 });

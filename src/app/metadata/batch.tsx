@@ -3,20 +3,23 @@ import { ActivityIndicator, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { SettingsPage, SettingsGroup, SwitchList, SelectList, settingsStyles } from '@/components/SettingsUI';
 import { DockScrollView } from '@/components/DockScrollView';
-import { MetadataButton, MetadataInput, MetadataFields, metadataStyles } from '@/components/metadata/MetadataUI';
+import { FIELD_LABELS, MetadataButton, MetadataInput, MetadataFields, metadataStyles } from '@/components/metadata/MetadataUI';
 import { useMetadataTarget } from '@/lib/metadata/hooks';
 import { metadataOperation } from '@/lib/metadata/repository';
 import { metadataReleaseTracks, searchMetadataReleases } from '@/lib/metadata/providers';
 import { matchReleaseTracks } from '@/lib/metadata/matching';
-import { metadataCheck, isMetadataCancelled, type ScrapeCandidate, type ScrapeField, type ScrapeRelease } from '@/lib/metadata/models';
+import { fieldPlan, RULE_FIELDS, metadataCheck, isMetadataCancelled, type ScrapeCandidate, type ScrapeField, type ScrapeRelease } from '@/lib/metadata/models';
 import { useMetadataScraping } from '@/store/metadataScraping';
 import { useT } from '@/i18n';
 import { useTheme } from '@/theme';
 
 export default function BatchMetadataReview() {
   useTheme(); const t = useT(), target = useMetadataTarget(), state = useMetadataScraping();
-  const [mode, setMode] = useState<'search' | 'release' | 'edit'>('search'), [overwrite, setOverwrite] = useState(!state.settings.onlyMissing);
-  const [fields, setFields] = useState<ScrapeField[]>(['title', 'artist', 'albumArtist', 'album', 'year', 'genres', 'track', 'discNumber']);
+  const [mode, setMode] = useState<'search' | 'release' | 'edit'>('search'), [replace, setOverwrite] = useState<boolean>();
+  const overwrite = replace ?? !state.settings.onlyMissing;
+  const [requested, setFields] = useState<ScrapeField[]>(['title', 'artist', 'albumArtist', 'album', 'year', 'genres', 'track', 'discNumber']);
+  const rules = mode === 'search' ? state.settings.rules : undefined;
+  const { selected: fields, overwrite: replacements } = fieldPlan(requested, rules, overwrite);
   const [title, setTitle] = useState(target?.kind === 'album' ? target.title ?? target.songs[0]?.album ?? '' : ''), [artist, setArtist] = useState(target?.songs[0]?.artist ?? '');
   const [provider, setProvider] = useState<'itunes' | 'musicbrainz'>('itunes'), [releases, setReleases] = useState<ScrapeRelease[]>([]), [release, setRelease] = useState<ScrapeRelease>();
   const [tracks, setTracks] = useState<ScrapeCandidate[]>([]), [assignments, setAssignments] = useState<Map<string, ScrapeCandidate>>(new Map());
@@ -69,12 +72,13 @@ export default function BatchMetadataReview() {
       <MetadataInput label={t('Year')} value={year} onChangeText={setYear} editable={!busy} />
       <Text style={metadataStyles.note}>{t('Blank fields are left unchanged. Shared corrections do not rename files or merge artist IDs.')}</Text>
       {!yearValid ? <Text style={metadataStyles.warning}>{t('Enter a four-digit year')}</Text> : null}
-    </> : <MetadataFields fields={fields} onChange={setFields} />}
+    </> : <MetadataFields fields={fields} available={fieldPlan(RULE_FIELDS, rules, overwrite).selected} onChange={setFields} />}
+    {mode === 'search' && replacements.length ? <Text style={metadataStyles.note}>{t('Fields allowed to replace existing values: {fields}', { fields: replacements.map(field => t(FIELD_LABELS[field])).join(' · ') })}</Text> : null}
     <SettingsGroup><SwitchList options={[{ label: t('Replace selected existing fields'), value: overwrite, onChange: setOverwrite },
       { label: t('I reviewed this batch'), value: confirmed, onChange: setConfirmed }]} /></SettingsGroup>
     {busy ? <><ActivityIndicator /><MetadataButton title={t('Cancel request')} onPress={() => controller.current?.abort()} /></> : null}
     {message ? <Text style={metadataStyles.note}>{t(message)}</Text> : null}
-    <MetadataButton title={t('Start metadata task')} disabled={busy || !confirmed || !songs.length || (mode === 'edit' ? !commonFields.length || !yearValid : !fields.length) || mode === 'release' && !assignments.size}
+    <MetadataButton title={t('Start metadata task')} disabled={busy || !state.ready || state.error || !confirmed || !songs.length || (mode === 'edit' ? !commonFields.length || !yearValid : !fields.length) || mode === 'release' && !assignments.size}
       onPress={() => { void run(async (operation) => {
         let selected = mode === 'release' ? assignments : undefined;
         if (mode === 'edit') selected = new Map(songs.map((song) => [song.id, { id: `manual:${song.id}`, externalId: song.id, provider: 'manual', confident: true,

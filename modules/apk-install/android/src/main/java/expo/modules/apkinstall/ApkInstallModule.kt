@@ -8,7 +8,13 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import androidx.core.content.pm.PackageInfoCompat
 import java.io.File
+import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicReference
+import java.util.zip.ZipFile
 
 /**
  * Handing a downloaded APK to Android's package installer.
@@ -29,8 +35,62 @@ class ApkInstallModule : Module() {
   private val context: Context
     get() = requireNotNull(appContext.reactContext)
 
+  private data class Verified(val apk: File, val bytes: Long, val modified: Long)
+  private val verified = AtomicReference<Verified?>(null)
+
+  private fun updateFile(fileUri: String): File {
+    val uri = Uri.parse(fileUri)
+    require(uri.scheme == "file" && uri.authority.isNullOrEmpty())
+    val apk = File(requireNotNull(uri.path)).canonicalFile
+    require(apk.parentFile == File(context.cacheDir, "updates").canonicalFile)
+    require(apk.isFile && apk.extension.equals("apk", ignoreCase = true))
+    return apk
+  }
+
+  @Suppress("DEPRECATION")
+  private fun verifyPackage(apk: File, version: String, digest: String, size: Double): Verified {
+    val before = Verified(apk, apk.length(), apk.lastModified())
+    require(size > 0 && before.bytes.toDouble() == size)
+    require(Regex("[0-9a-f]{64}").matches(digest))
+    val hash = MessageDigest.getInstance("SHA-256")
+    apk.inputStream().buffered().use { input ->
+      val buffer = ByteArray(128 * 1024)
+      while (true) {
+        val n = input.read(buffer)
+        if (n < 0) break
+        hash.update(buffer, 0, n)
+      }
+    }
+    require(hash.digest().joinToString("") { "%02x".format(it) } == digest)
+    val pm = context.packageManager
+    val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
+      PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+    val ours = pm.getPackageInfo(context.packageName, flags)
+    val candidate = requireNotNull(pm.getPackageArchiveInfo(apk.path, flags))
+    require(candidate.packageName == context.packageName && candidate.versionName == version)
+    require(PackageInfoCompat.getLongVersionCode(candidate) > PackageInfoCompat.getLongVersionCode(ours))
+    fun signers(info: PackageInfo) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
+      info.signingInfo?.apkContentsSigners.orEmpty().toSet() else info.signatures.orEmpty().toSet()
+    val trusted = signers(ours)
+    require(trusted.isNotEmpty() && signers(candidate) == trusted)
+    ZipFile(apk).use { zip ->
+      require(Build.SUPPORTED_ABIS.any { abi -> zip.getEntry("lib/" + abi + "/libreactnative.so") != null })
+    }
+    require(before.bytes == apk.length() && before.modified == apk.lastModified())
+    return before
+  }
+
   override fun definition() = ModuleDefinition {
     Name("ApkInstall")
+
+    // Hash and parse the archive off the UI thread, never just trust its file name.
+    AsyncFunction("verify") { fileUri: String, version: String, digest: String, bytes: Double ->
+      verified.set(null)
+      runCatching {
+        verified.set(verifyPackage(updateFile(fileUri), version, digest, bytes))
+        true
+      }.getOrDefault(false)
+    }
 
     /**
      * May the app install packages right now? Below Oreo the toggle is
@@ -71,9 +131,9 @@ class ApkInstallModule : Module() {
      */
     Function("install") { fileUri: String ->
       runCatching {
-        val path = requireNotNull(Uri.parse(fileUri).path)
-        val apk = File(path)
-        require(apk.exists()) { "no APK at $path" }
+        val ticket = requireNotNull(verified.getAndSet(null))
+        val apk = updateFile(fileUri)
+        require(ticket == Verified(apk, apk.length(), apk.lastModified()))
         val shared = FileProvider.getUriForFile(
           context,
           "${context.packageName}.apkprovider",

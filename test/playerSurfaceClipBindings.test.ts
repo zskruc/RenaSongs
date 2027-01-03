@@ -169,6 +169,14 @@ describe('player clip binding and explicit input admission', () => {
     }
   });
 
+  it('clips the settled player as a float rectangle and reserves the path for the rounded morph', () => {
+    const view = readFileSync(new URL('../modules/liquid-glass/android/src/main/java/expo/modules/liquidglass/PlayerSurfaceClipView.kt', import.meta.url), 'utf8');
+    assert.match(view, /clipRect\.set\(bounds\.left, bounds\.top, bounds\.right, bounds\.bottom\)/);
+    assert.match(view, /if \(bounds\.radius > 0f\) \{\s*clipPath\.rewind\(\)\s*clipPath\.addRoundRect\(clipRect, bounds\.radius, bounds\.radius,/);
+    assert.match(view, /if \(bounds\.radius > 0f\) canvas\.clipPath\(clipPath\) else canvas\.clipRect\(clipRect\)/);
+    assert.match(view, /if \(visible\) super\.draw\(canvas\)/);
+  });
+
   it('samples only the public display corner on attachment, with an older-device zero fallback', () => {
     const view = readFileSync(new URL('../modules/liquid-glass/android/src/main/java/expo/modules/liquidglass/PlayerSurfaceClipView.kt', import.meta.url), 'utf8');
     assert.match(view, /onClipHostReady\(mapOf\("hostId" to hostToken, "cornerRadius" to attachmentCornerRadiusDp\(\)\)\)/);
@@ -178,6 +186,16 @@ describe('player clip binding and explicit input admission', () => {
     assert.equal([...view.matchAll(/attachmentCornerRadiusDp\(\)/g)].length, 2,
       'the helper is called only when publishing attachment readiness, never on a frame update');
     assert.doesNotMatch(view, /getDeclared|reflect\.|displayCornerRadius/);
+  });
+
+  it('stops RN hit testing at the interactive host while Android still delivers touches to Compose', () => {
+    const source = readFileSync(new URL('../modules/liquid-glass/android/src/main/java/expo/modules/liquidglass/LiquidGlassControls.kt', import.meta.url), 'utf8');
+    const host = source.slice(source.indexOf('abstract class LiquidGlassInteractiveControl'), source.indexOf('class LiquidGlassToggleView'));
+    assert.match(host, /final override val pointerEvents: PointerEvents = PointerEvents\.BOX_ONLY/);
+    assert.match(host, /return composeView\.dispatchTouchEvent\(event\)/);
+    for (const type of ['Toggle', 'Slider']) {
+      assert.ok(source.includes('class LiquidGlass' + type + 'View(context: Context, appContext: AppContext) : LiquidGlassInteractiveControl'));
+    }
   });
 
   it('protects the installed Expo first-View alias and native RN/RNGH touch contract', () => {

@@ -6,6 +6,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { COVER, coverArtUrl, type Playlist } from '@/api/data';
 import { songsLabel } from '@/i18n';
 import { haptic } from '@/lib/haptics';
+import { usePlaylistDisplayCount } from '@/store/libraryMirror';
 import { useMediaMenu } from '@/store/mediaMenu';
 import { useSettings } from '@/store/settings';
 import { fontSize, lineHeight, spacing, themed, useTheme } from '@/theme';
@@ -25,6 +26,7 @@ export const PlaylistCard = memo(function PlaylistCard({ playlist, width = 150, 
   const { accent } = useTheme();
   const lang = useSettings((s) => s.language);
   const openMenu = useMediaMenu((s) => s.open);
+  const count = usePlaylistDisplayCount(playlist);
   const cover = coverArtUrl(playlist.coverArt ?? playlist.id, COVER.card);
 
   return (
@@ -42,10 +44,10 @@ export const PlaylistCard = memo(function PlaylistCard({ playlist, width = 150, 
         <Text style={styles.title} numberOfLines={1}>
           {playlist.name}
         </Text>
-        {playlist.songCount !== undefined ? (
+        {count !== undefined ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
             {downloaded ? <Icon name="arrow-down-circle" size={13} color={accent} /> : null}
-            <Text style={styles.sub} numberOfLines={1}>{songsLabel(playlist.songCount, lang)}</Text>
+            <Text style={styles.sub} numberOfLines={1}>{songsLabel(count, lang)}</Text>
           </View>
         ) : null}
       </Pressable>

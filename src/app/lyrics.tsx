@@ -22,7 +22,7 @@ import { useLyricToolTarget } from '@/store/lyricToolTarget';
 import { SeekBar } from '@/components/SeekBar';
 import { cachedCoverBrightness, useCoverTint } from '@/hooks/useDominantColor';
 import { coverContrastWash } from '@/lib/coverContrast';
-import { useLyrics } from '@/hooks/useLyrics';
+import { usePlaybackLyrics } from '@/hooks/usePlaybackLyrics';
 import { useT } from '@/i18n';
 import { currentSong, usePlayerStore } from '@/store/player';
 import { useSettings } from '@/store/settings';
@@ -44,7 +44,7 @@ export default function LyricsScreen() {
   const toggle = usePlayerStore((s) => s.toggle);
   const previous = usePlayerStore((s) => s.previous);
   const next = usePlayerStore((s) => s.next);
-  const { data, isLoading } = useLyrics(song ?? undefined);
+  const { data, isLoading, origin, mismatch } = usePlaybackLyrics(song ?? undefined, focused && imageLease.active);
   const plainLineStyle = useLyricsLineStyle(true);
   const background = useSettings((s) => s.lyricsBackground);
   const cover = song ? songCoverUrl(song, COVER.card) : undefined;
@@ -77,11 +77,11 @@ export default function LyricsScreen() {
       {isLoading ? (
         <ActivityIndicator style={{ marginTop: spacing.xxl }} color={colors.text} />
       ) : data?.synced ? (
-        <SyncedLyricsView translationProvider={data.translationProvider} lines={data.lines} large fadeColor={fadeColor}
+        <SyncedLyricsView origin={origin} mismatch={mismatch} translationProvider={data.translationProvider} lines={data.lines} large fadeColor={fadeColor}
           active={imageLease.active} shareSong={focused ? song : null} />
       ) : data ? (
         <ScrollView contentContainerStyle={styles.plainContent} showsVerticalScrollIndicator={false}>
-          <PlainLyrics style={plainLineStyle} lyrics={data} selectable={focused} />
+          <PlainLyrics active={focused && imageLease.active} style={plainLineStyle} lyrics={data} selectable={focused} />
         </ScrollView>
       ) : (
         <Text style={[styles.empty, coverMode && styles.coverInk]}>{t('No lyrics available for this song.')}</Text>

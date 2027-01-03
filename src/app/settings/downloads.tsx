@@ -7,12 +7,11 @@
  * working, since freeing space needs no network.
  */
 import { DockScrollView } from '@/components/DockScrollView';
-import { Paths } from 'expo-file-system';
+import { ProfileStorage } from '@/components/storage/ProfileStorage';
 import { useRouter } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
-import { Text, View } from 'react-native';
+import { useRef, useState } from 'react';
 
-import { Dialog } from '@/components/Dialog';
+import { WholeLibraryDownload } from '@/components/WholeLibraryDownload';
 import {
   SelectList,
   SettingRow,
@@ -21,12 +20,10 @@ import {
   settingsStyles,
   SwitchList,
 } from '@/components/SettingsUI';
-import { albumsLabel, playlistsLabel, songsLabel, useT } from '@/i18n';
-import { appStorageParts, appStorageTotal, type StorageParts } from '@/lib/appStorage';
+import { songsLabel, useT } from '@/i18n';
 import { formatBytes } from '@/lib/format';
 import { useAuthStore } from '@/store/auth';
-import { repairOfflineArtwork, useDownloads, type OfflineArtworkMode } from '@/store/downloads';
-import { useLibraryMirror, type MirrorStats } from '@/store/libraryMirror';
+import { repairOfflineArtwork, serverDir, useDownloads, type OfflineArtworkMode } from '@/store/downloads';
 import {
   BITRATE_OPTIONS,
   DOWNLOAD_CONCURRENCY_OPTIONS,
@@ -36,42 +33,7 @@ import {
 } from '@/store/settings';
 import { cacheBytes, useSongCache } from '@/store/songCache';
 import { useToast } from '@/store/toast';
-import { colors, fontSize, radius, spacing, themed, useTheme } from '@/theme';
-
-/** Disk space (total and free), or null if the system doesn't expose it. */
-function diskSpace(): { total: number; free: number } | null {
-  try {
-    const total = Paths.totalDiskSpace;
-    const free = Paths.availableDiskSpace;
-    if (total > 0 && free >= 0) return { total, free };
-  } catch {
-    // a platform that does not support it, say
-  }
-  return null;
-}
-
-/** Color dot + label with size, for the bar legend. */
-function LegendItem({ color, label, value }: { color: string; label: string; value: string }) {
-  return (
-    <View style={styles.legendItem}>
-      <View style={[styles.legendDot, { backgroundColor: color }]} />
-      <Text style={styles.legendText}>
-        {label} · {value}
-      </Text>
-    </View>
-  );
-}
-
-/** Color of the "other" segment (what the rest of the device occupies). */
-const OTHER_COLOR = '#7a7a7a';
-/** The offline copy's share of the bar. Not the accent, which is the music
- *  itself, and not the grey of what belongs to other apps. */
-const OFFLINE_COLOR = '#4a6fa5';
-/** The song cache's share: music too, but none of it kept on purpose. */
-const CACHE_COLOR = '#8a6bb0';
-/** Below this, naming a folder says less than the line costs to read. It is
- *  still counted in the bar; it just isn't worth a line of its own. */
-const LISTED_MIN = 100 * 1024;
+import { useTheme } from '@/theme';
 
 export default function DownloadsSettings() {
   // Repaints on a change of appearance or accent: a stack keeps this screen
@@ -83,9 +45,6 @@ export default function DownloadsSettings() {
   const auth = useAuthStore((s) => s.auth);
   const offline = useAuthStore((s) => s.offline);
   const lang = useSettings((s) => s.language);
-  // From the store, not `colors.accent`: without subscription the space bar
-  // would keep the previous accent while the screen stays mounted.
-  const { accent } = useTheme();
   const downloadBitRate = useSettings((s) => s.downloadBitRate);
   const setDownloadBitRate = useSettings((s) => s.setDownloadBitRate);
   const downloadFormat = useSettings((s) => s.downloadFormat);
@@ -102,26 +61,20 @@ export default function DownloadsSettings() {
   const setHideUnavailableOffline = useSettings((s) => s.setHideUnavailableOffline);
   const songCache = useSettings((s) => s.songCache);
   const setSongCache = useSettings((s) => s.setSongCache);
+  const songCacheBitRate = useSettings((s) => s.songCacheBitRate);
+  const setSongCacheBitRate = useSettings((s) => s.setSongCacheBitRate);
+  const songCacheFormat = useSettings((s) => s.songCacheFormat);
+  const setSongCacheFormat = useSettings((s) => s.setSongCacheFormat);
   const songCacheLimitGb = useSettings((s) => s.songCacheLimitGb);
   const setSongCacheLimitGb = useSettings((s) => s.setSongCacheLimitGb);
   const cacheEntries = useSongCache((s) => s.entries);
   const cacheCount = Object.keys(cacheEntries).length;
   const cacheUsed = cacheBytes(cacheEntries);
   const files = useDownloads((s) => s.files);
-  const usageBytes = useDownloads((s) => s.usageBytes);
-  const clearAll = useDownloads((s) => s.clearAll);
-
-  const [usage, setUsage] = useState<number | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [storageRefresh, setStorageRefresh] = useState(0);
   const [artworkProgress, setArtworkProgress] = useState<{ done: number; total: number } | null>(null);
   const artworkJob = useRef<symbol | null>(null);
   const count = Object.keys(files).length;
-  // The other thing kept for offline use, and the one nobody can see: the copy
-  // of the library. Reported rather than managed — it is what turns "the app
-  // feels slow" into a number someone can put in an issue (#50).
-  const [mirror, setMirror] = useState<MirrorStats | null>(null);
-  // Everything else the app keeps that is neither the music nor the mirror.
-  const [parts, setParts] = useState<StorageParts | null>(null);
   const canCheckArtwork = !!auth && !offline && count > 0 && artworkProgress === null;
 
   async function checkArtwork(mode: OfflineArtworkMode) {
@@ -141,9 +94,7 @@ export default function DownloadsSettings() {
       if (result.wifiNeeded) toast(t('Connect to Wi-Fi to download'));
       else if (result.stopped) toast(t('Artwork check stopped'));
       else toast(t('Artwork updated: {updated} · Unavailable: {failed}', { updated: result.updated, failed: result.failed }));
-      if (result.updated) void usageBytes().then((value) => {
-        if (useAuthStore.getState().auth === auth) setUsage(value);
-      }).catch(() => {});
+      if (result.updated) setStorageRefresh(n => n + 1);
     } catch {
       if (useAuthStore.getState().auth === auth) toast(t('Could not check offline artwork'));
     } finally {
@@ -152,34 +103,6 @@ export default function DownloadsSettings() {
     }
   }
 
-  // Measured on entering the screen and after deleting, not on every change of
-  // `count`: while something downloads that changes with each song, and it used
-  // to restart the whole measurement each time, so with auto-download on it
-  // never finished (#50).
-  useEffect(() => {
-    let active = true;
-    // The mirror first, on purpose. File system calls are served by one native
-    // queue, so asking for it after the downloads meant this line waiting
-    // behind them, and it is the cheap one.
-    void useLibraryMirror
-      .getState()
-      .stats()
-      .then((s) => {
-        if (!active) return;
-        setMirror(s);
-        // After the first numbers are on screen, not before: measuring those
-        // folders is a walk over every file in them, and it holds the JS
-        // thread while it runs (#50).
-        setParts(appStorageParts());
-      });
-    usageBytes().then((n) => {
-      if (active) setUsage(n);
-    });
-    return () => {
-      active = false;
-    };
-  }, [usageBytes]);
-
   return (
     <SettingsPage title={t('Downloads & offline')}>
       <DockScrollView contentContainerStyle={settingsStyles.content}>
@@ -187,6 +110,7 @@ export default function DownloadsSettings() {
           <SettingRow label={t('Download manager')}
             description={t('View song progress and pause, start or cancel your download queue.')}
             icon="download-outline" chevron onPress={() => router.push('/settings/download-manager')} />
+          <WholeLibraryDownload key={auth && !offline ? serverDir(auth) : 'offline'} />
           <SettingRow label={t('Bulk artwork & lyrics')}
             description={t('Cache artwork and lyrics across your entire library.')}
             icon="download-outline" chevron onPress={() => router.push('/settings/media-cache')} />
@@ -295,14 +219,24 @@ export default function DownloadsSettings() {
             ]}
           />
           <SelectList
-            label={t('Cache size')}
-            options={SONG_CACHE_LIMITS_GB.map((gb) => ({ value: gb, label: `${gb} GB` }))}
-            value={songCacheLimitGb}
-            onChange={(gb) => {
-              setSongCacheLimitGb(gb);
-              void useSongCache.getState().trim();
-            }}
+            label={t('Cache quality')}
+            description={t('Applies to new cached songs only. Streaming and offline downloads keep their own quality.')}
+            options={[{ value: -1, label: t('Same as streaming') }, ...BITRATE_OPTIONS.map((opt) => ({
+              value: opt.value, label: opt.value === 0 ? t('Original') : opt.label,
+            }))]}
+            value={songCacheBitRate}
+            onChange={setSongCacheBitRate}
             disabled={!songCache}
+          />
+          <SelectList
+            label={t('Cache codec')}
+            options={TRANSCODE_FORMATS.map((v) => ({
+              value: v, label: v === '' ? t('Server default') : v.toUpperCase(),
+            }))}
+            value={songCacheFormat}
+            onChange={setSongCacheFormat}
+            disabled={!songCache || songCacheBitRate <= 0}
+            disabledLabel={songCacheBitRate < 0 ? t('Same as streaming') : songCacheBitRate === 0 ? t('Not used') : undefined}
           />
           {/* Also with the cache off, while it still holds something: that is
               where it is emptied. */}
@@ -331,144 +265,19 @@ export default function DownloadsSettings() {
           ]}
         />
         </SettingsGroup>
-        <SettingsGroup title={t('Storage used')}>
-        <View style={styles.storageBody}>
-        {(() => {
-          const disk = diskSpace();
-          if (!disk || usage == null) {
-            return <Text style={styles.legendText}>{usage == null ? '…' : `${formatBytes(usage)} · ${songsLabel(count, lang)}`}</Text>;
-          }
-          // What the app keeps to work without a connection, which is not the
-          // music: the copy of the library and the covers saved with it. It has
-          // its own share of the bar because it grows on its own as you browse,
-          // and until it was drawn nobody could see it at all.
-          const offline =
-            (mirror ? mirror.bytes + mirror.coverBytes : 0) +
-            (parts ? appStorageTotal(parts) : 0);
-          const other = Math.max(0, disk.total - disk.free - usage - offline - cacheUsed);
-          // Fractions with a visible minimum: small downloads on a large disk
-          // should appear as a sliver, not disappear.
-          const frac = (n: number) => Math.max(n > 0 ? 0.012 : 0, n / disk.total);
-          return (
-            <>
-              <View style={styles.bar}>
-                <View style={{ flex: frac(other), backgroundColor: OTHER_COLOR }} />
-                <View style={{ flex: frac(usage), backgroundColor: accent }} />
-                <View style={{ flex: frac(cacheUsed), backgroundColor: CACHE_COLOR }} />
-                <View style={{ flex: frac(offline), backgroundColor: OFFLINE_COLOR }} />
-                <View style={{ flex: frac(disk.free), backgroundColor: colors.surfaceHighlight }} />
-              </View>
-              <View style={styles.legend}>
-                <LegendItem color={OTHER_COLOR} label={t('Other')} value={formatBytes(other)} />
-                <LegendItem
-                  color={accent}
-                  label={t('Downloads')}
-                  value={`${formatBytes(usage)} (${songsLabel(count, lang)})`}
-                />
-                {cacheUsed > 0 ? (
-                  <LegendItem
-                    color={CACHE_COLOR}
-                    label={t('Song cache')}
-                    value={formatBytes(cacheUsed)}
-                  />
-                ) : null}
-                <LegendItem
-                  color={OFFLINE_COLOR}
-                  label={t('Offline library')}
-                  value={mirror ? formatBytes(offline) : '…'}
-                />
-                <LegendItem
-                  color={colors.surfaceHighlight}
-                  label={t('Free')}
-                  value={formatBytes(disk.free)}
-                />
-              </View>
-            </>
-          );
-        })()}
-        {/* What that share of the bar is made of, item by item. They grow for
-            different reasons and at different rates, so one number for all of
-            them would say where the space went without saying why. What weighs
-            nothing is left out rather than listed as zero. */}
-        <Text style={styles.mirrorLine}>
-          {t('Library metadata copy')} ·{' '}
-          {mirror
-            ? `${formatBytes(mirror.bytes)} · ${albumsLabel(mirror.albums, lang)} · ${playlistsLabel(mirror.playlists, lang)}`
-            : '…'}
-        </Text>
-        {mirror && mirror.coverBytes > 0 ? (
-          <Text style={styles.mirrorLine}>
-            {t('Cover art')} · {formatBytes(mirror.coverBytes)}
-          </Text>
-        ) : null}
-        {parts
-          ? (
-              [
-                ['lyrics', t('Lyrics')],
-                ['localLibrary', t('Local library index')],
-                ['playlistCovers', t('Playlist covers')],
-                ['legacyRadioCovers', t('Radio station art')],
-                ['outbox', t('Pending changes')],
-              ] as [keyof StorageParts, string][]
-            )
-              .filter(([key]) => parts[key] >= LISTED_MIN)
-              .map(([key, label]) => (
-                <Text key={key} style={styles.mirrorLine}>
-                  {label} · {formatBytes(parts[key])}
-                </Text>
-              ))
-          : null}
-        </View>
-        </SettingsGroup>
-        {count > 0 ? (
-          <SettingRow
-            icon="trash-outline"
-            label={t('Delete all downloads')}
-            destructive
-            onPress={() => setConfirmDelete(true)}
+        <ProfileStorage refreshKey={storageRefresh} removeLabel={t('Delete all downloads')} songLimit={
+          <SelectList
+            label={t('Cache size')} description={t('Song cache')}
+            options={SONG_CACHE_LIMITS_GB.map((gb) => ({ value: gb, label: `${gb} GB` }))}
+            value={songCacheLimitGb}
+            onChange={(gb) => {
+              setSongCacheLimitGb(gb);
+              void useSongCache.getState().trim().catch(() => toast(t('Some cached songs could not be removed. Try again.')));
+            }}
+            disabled={!songCache}
           />
-        ) : null}
+        } />
       </DockScrollView>
-
-      <Dialog
-        visible={confirmDelete}
-        title={t('Delete all downloads?')}
-        message={t('All downloaded music will be removed from this device.')}
-        confirmLabel={t('Delete')}
-        destructive
-        onCancel={() => setConfirmDelete(false)}
-        onConfirm={async () => {
-          setConfirmDelete(false);
-          await clearAll();
-          setUsage(0);
-          toast(t('Downloads deleted'));
-        }}
-      />
     </SettingsPage>
   );
 }
-
-const styles = themed((colors) => ({
-  storageBody: { padding: spacing.lg },
-  bar: {
-    flexDirection: 'row',
-    height: 10,
-    borderRadius: radius.pill,
-    overflow: 'hidden',
-    marginTop: spacing.xs,
-  },
-  legend: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    columnGap: spacing.lg,
-    rowGap: spacing.xs,
-    marginTop: spacing.sm,
-    marginBottom: spacing.md,
-  },
-  legendItem: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  // Same muted voice as the bar legend, with air above it: it belongs to the
-  // storage section, not to the delete row it sits next to.
-  mirrorLine: { color: colors.textSecondary, fontSize: fontSize.xs, marginBottom: spacing.xs },
-  legendDot: { width: 8, height: 8, borderRadius: radius.pill },
-  legendText: { color: colors.textSecondary, fontSize: fontSize.xs },
-}));

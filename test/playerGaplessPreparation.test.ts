@@ -15,16 +15,25 @@ test('download-only podcast episodes advance through the normal resume path', ()
     queue: [{ id: 'downloaded-episode', podcastChannelId: 'show' }, { id: 'next-episode', podcastChannelId: 'another-show' }],
     index: 0,
   };
+  const settings = { crossfadeSec: 0, gaplessEnabled: true };
   let selected = false;
+  let tuning = false;
   const exports: Record<string, any> = {};
-  runInNewContext(production('gaplessReady'), { exports, useSettings: { getState: () => ({ crossfadeSec: 0 }) },
+  runInNewContext(production('gaplessReady'), { exports, useSettings: { getState: () => settings },
     usePlayerStore: { getState: () => state }, useRepeatSection: { getState: () => ({ section: null }) },
     remoteKind: () => null, silenceTailManaged: () => false, chapterStoppedLoad: 0, loadToken: 1,
+    tuningFor: () => tuning ? { rate: 0.75, semitones: 2 } : null,
     nextIndex: () => 1, selectedTrackTransition: () => selected, transitionPreview: null,
     usePlaybackAdaptations: { getState: () => ({ transitions: selected ? new Map([['pair', {}]]) : new Map() }) } });
   assert.equal(exports.run(), false);
   state.queue = [{ id: 'local-music' }, { id: 'next-song' }];
   assert.equal(exports.run(), true);
+  settings.gaplessEnabled = false;
+  assert.equal(exports.run(), false);
+  settings.gaplessEnabled = true;
+  tuning = true;
+  assert.equal(exports.run(), false, 'a native item must not inherit the previous song’s tuning');
+  tuning = false;
   selected = true;
   assert.equal(exports.run(), false);
 });

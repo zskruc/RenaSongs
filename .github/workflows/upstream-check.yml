@@ -1,8 +1,10 @@
 name: Check upstream updates
 
-# Manual comparison only: never merges, pushes, publishes, or opens a PR.
+# Read-only comparison. Never merges, pushes, publishes, or opens a PR.
 on:
   workflow_dispatch: {}
+  schedule:
+    - cron: '17 3 * * 1'
 
 permissions:
   contents: read

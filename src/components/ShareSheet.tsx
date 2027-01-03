@@ -19,6 +19,8 @@ import DateTimePicker, {
 import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Clipboard,
+  Linking,
   Modal,
   Platform,
   Pressable,
@@ -30,6 +32,8 @@ import {
 import { useAccent } from '@/hooks/useAccent';
 import { useBottomSheetAnim } from '@/hooks/useBottomSheetAnim';
 import { useT } from '@/i18n';
+import { metadataOperation } from '@/lib/metadata/repository';
+import { musicPlatformLinks, resolveAppleMusicLink, type PlatformTrack } from '@/lib/musicPlatformLinks';
 import { canShareDownloads, shareItem } from '@/lib/share';
 import { useSettings, BITRATE_OPTIONS, SHARE_EXPIRIES, SHARE_FORMATS, type ShareExpiry } from '@/store/settings';
 import { useSharePicker, type ShareTarget } from '@/store/sharePicker';
@@ -69,6 +73,96 @@ export function GlobalShareSheet() {
 }
 
 function ShareContent({ target, session }: { target: ShareTarget; session: number }) {
+  return target.platformTrack
+    ? <PlatformShareContent track={target.platformTrack} session={session} />
+    : <ServerShareContent target={target} session={session} />;
+}
+
+function PlatformShareContent({ track, session }: { track: PlatformTrack; session: number }) {
+  const t = useT();
+  const language = useSettings((s) => s.language);
+  const accent = useAccent();
+  const toast = useToast((s) => s.show);
+  const request = useRef<AbortController | null>(null);
+  const directAppleLink = useRef<string | null | undefined>(undefined);
+  const closing = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const links = musicPlatformLinks(track, language);
+  const isCurrent = () => useSharePicker.getState().session === session;
+  const closeNow = () => { if (isCurrent()) useSharePicker.getState().close(); };
+  const { dismiss, backdropStyle, sheetStyle, onSheetLayout, motion, onModalShow } = useBottomSheetAnim(
+    true, closeNow, 'card', session,
+  );
+  const close = () => {
+    closing.current = true;
+    request.current?.abort();
+    request.current = null;
+    dismiss(closeNow);
+  };
+  useEffect(() => () => { request.current?.abort(); request.current = null; }, []);
+
+  async function act(link: (typeof links)[number], copy: boolean) {
+    if (!isCurrent() || closing.current || request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    const owns = () => isCurrent() && request.current === controller;
+    try {
+      if (link.name === 'Apple Music' && directAppleLink.current === undefined) {
+        setBusy(true);
+        let deadline: ReturnType<typeof setTimeout> | undefined;
+        const fallback = new Promise<undefined>((resolve) => {
+          deadline = setTimeout(() => { controller.abort(); resolve(undefined); }, 2300);
+        });
+        try {
+          const lookup = resolveAppleMusicLink(track, language, metadataOperation(undefined, controller.signal, owns));
+          directAppleLink.current = await Promise.race([lookup, fallback]) ?? null;
+        } catch { /* The same storefront's search is always available as a fallback. */ }
+        finally { clearTimeout(deadline); }
+      }
+      if (!owns()) return;
+      const url = link.name === 'Apple Music' ? directAppleLink.current ?? link.url : link.url;
+      if (copy) {
+        if (Platform.OS === 'web') await globalThis.navigator.clipboard.writeText(url);
+        else Clipboard.setString(url);
+        if (owns()) toast(t('Link copied'));
+      } else {
+        await Linking.openURL(url);
+      }
+    } catch {
+      if (owns()) toast(copy ? t("Couldn't copy the link") : t("Couldn't open the link"));
+    } finally {
+      if (owns()) {
+        request.current = null;
+        setBusy(false);
+      }
+    }
+  }
+
+  return <Modal onShow={onModalShow} transparent animationType="none" visible onRequestClose={close}>
+    <MenuGlassCardFrame motion={motion} onClose={close} backdropStyle={backdropStyle} cardStyle={sheetStyle} onLayout={onSheetLayout}>
+      <MenuGlassCardHeader title={t('Music platform links')} subtitle={track.title} onClose={close} />
+      <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false}>
+        {links.map((link) => {
+          const label = link.name === 'NetEase Cloud Music' ? t('NetEase Cloud Music') : link.name === 'QQ Music' ? t('QQ Music') : link.name;
+          return <View key={link.name} style={styles.platformRow}>
+            <Pressable disabled={busy} style={styles.platformMain} accessibilityRole="link"
+              accessibilityLabel={t('Open on {platform}', { platform: label })} onPress={() => { void act(link, false); }}>
+              <Text style={styles.rowText}>{label}</Text>
+              <Icon name="open-outline" size={18} color={colors.textSecondary} />
+            </Pressable>
+            <Pressable disabled={busy} style={styles.copy} accessibilityRole="button"
+              accessibilityLabel={t('Copy {platform} link', { platform: label })} onPress={() => { void act(link, true); }}>
+              {busy && link.name === 'Apple Music' ? <ActivityIndicator size="small" color={accent} />
+                : <Icon name="copy-outline" size={18} color={colors.textSecondary} />}
+            </Pressable>
+          </View>;
+        })}
+      </ScrollView>
+    </MenuGlassCardFrame>
+  </Modal>;
+}
+
+function ServerShareContent({ target, session }: { target: ShareTarget; session: number }) {
   const mounted = useRef(true);
   const inFlight = useRef(false);
   useEffect(() => {
@@ -312,6 +406,9 @@ const styles = themed((colors) => ({
     paddingVertical: spacing.md,
   },
   rowText: { color: colors.text, fontSize: fontSize.md, flex: 1 },
+  platformRow: { flexDirection: 'row', alignItems: 'center', borderBottomWidth: 0.5, borderColor: colors.border },
+  platformMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 48 },
+  copy: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   qualityValue: { color: colors.textSecondary, fontSize: fontSize.sm },
   choices: { gap: spacing.sm, paddingBottom: spacing.md },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },

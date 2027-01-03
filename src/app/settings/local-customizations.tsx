@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { ArtistNameSettings } from '@/components/ArtistNameSettings';
 import { DockScrollView } from '@/components/DockScrollView';
 import { SettingRow, SettingsGroup, SettingsPage, settingsStyles } from '@/components/SettingsUI';
 import { useT } from '@/i18n';
@@ -16,6 +17,7 @@ export default function LocalCustomizations() {
   useTheme(); const t = useT(), router = useRouter(), params = useLocalSearchParams<{ artistId?: string; artistName?: string }>();
   const scope = customizationScope(), state = useLocalMetadata(), ready = state.ready && state.scope === scopeKey(scope);
   const [artistId, setArtistId] = useState(params.artistId ?? ''), [canonical, setCanonical] = useState(params.artistName ?? ''), [aliases, setAliases] = useState('');
+  const [showNames, setShowNames] = useState(false);
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [impact, setImpact] = useState<ReturnType<typeof aliasImpactPreview>>();
   const hydrate = state.hydrate, profile = scope.profile, sourceKey = scope.source;
@@ -33,9 +35,13 @@ export default function LocalCustomizations() {
     finally { if (current()) setBusy(false); }
   };
   const pick = (id: string) => { const entry = state.aliases.find((item) => item.artistId === id); if (entry) { setArtistId(id); setCanonical(entry.canonical); setAliases(entry.aliases.join('\n')); } };
-  return <SettingsPage title={t('Local corrections')}><DockScrollView contentContainerStyle={settingsStyles.content}>
+  return <SettingsPage title={t('Local corrections')}><DockScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={settingsStyles.content}>
     <SettingsGroup><SettingRow label={t('Correct current song metadata')} chevron onPress={() => { const song = currentSong(usePlayerStore.getState()); if (song) { useLyricToolTarget.getState().open(song); router.push('/song-metadata'); } }} />
       <SettingRow label={t('Lyric fonts')} chevron onPress={() => router.push('/settings/lyric-fonts')} /></SettingsGroup>
+    <SettingsGroup>
+      <SettingRow label={t('Artist name display')} icon="people-outline" expanded={showNames} onPress={() => setShowNames(value => !value)} />
+      {showNames ? <ArtistNameSettings key={scopeKey(scope)} /> : null}
+    </SettingsGroup>
     <Text style={styles.heading}>{t('Exact artist aliases')}</Text>
     <Text style={styles.note}>{t('Map explicitly entered full names to one display name. This never merges artist IDs, moves music or matches similar names automatically.')}</Text>
     <Text style={styles.label}>{t('Artist ID')}</Text><TextInput value={artistId} onChangeText={setArtistId} style={styles.input} maxLength={1024} editable={!busy} />

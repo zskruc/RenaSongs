@@ -5,7 +5,7 @@ const MEASURE_DELAY_MS = 32;
 const OPENING_DEADLINE_MS = 260;
 const TAIL_MEASURE_RADIUS = 5;
 
-type Cell = { offset: number };
+type Cell = { offset: number; length?: number };
 type Measurements = { generation: number; viewport: number; content: number; rows: Map<number, View> };
 type Opening = {
   generation: number;
@@ -28,14 +28,15 @@ export function wholeQueueRow(cells: readonly Cell[], target: number, viewport: 
 }
 
 /** Position the virtualized queue once per opening, then leave scroll to the user. */
-export function useQueueOpeningPosition<T>(focused: boolean, target: number, rowCount: number, cells: readonly Cell[] | undefined) {
+export function useQueueOpeningPosition<T>(focused: boolean, target: number, rowCount: number,
+  cells: readonly Cell[] | undefined, centerCurrent = false) {
   const hasRows = rowCount > 0;
-  const [open, setOpen] = useState(() => ({ focused, hasRows, generation: 0, index: target }));
-  if (focused !== open.focused || hasRows !== open.hasRows) {
-    const newList = focused && hasRows && (!open.focused || !open.hasRows);
+  const [open, setOpen] = useState(() => ({ focused, hasRows, centerCurrent, generation: 0, index: target }));
+  if (focused !== open.focused || hasRows !== open.hasRows || centerCurrent !== open.centerCurrent) {
+    const newList = focused && hasRows && (!open.focused || !open.hasRows || centerCurrent !== open.centerCurrent);
     setOpen(newList
-      ? { focused, hasRows, generation: open.generation + 1, index: target }
-      : { ...open, focused, hasRows });
+      ? { focused, hasRows, centerCurrent, generation: open.generation + 1, index: target }
+      : { ...open, focused, hasRows, centerCurrent });
   }
 
   const { generation, index } = open;
@@ -97,6 +98,17 @@ export function useQueueOpeningPosition<T>(focused: boolean, target: number, row
       const flatList = list.current, offsets = opening.cells;
       if (!flatList || !offsets?.length) return;
       opening.issued = true;
+      // The uninterrupted queue has no wrapping headings. Position directly
+      // from its prefix offsets and never move again when the cursor advances.
+      const current = offsets[opening.target];
+      if (centerCurrent && current) {
+        const length = current.length ?? (offsets[opening.target + 1]?.offset ?? measured.content) - current.offset;
+        const desired = current.offset - Math.max(0, measured.viewport - length) / 2;
+        const offset = Math.max(0, Math.min(desired, measured.content - measured.viewport));
+        flatList.scrollToOffset({ offset, animated: false });
+        opening.retry = setTimeout(() => finish(opening), MEASURE_DELAY_MS);
+        return;
+      }
       const row = wholeQueueRow(offsets, opening.target, measured.viewport, measured.content);
       const offset = offsets[row].offset;
       flatList.scrollToOffset({ offset, animated: false });
@@ -107,7 +119,7 @@ export function useQueueOpeningPosition<T>(focused: boolean, target: number, row
         } else confirmTail(opening, measured, offset);
       }, MEASURE_DELAY_MS);
     }, MEASURE_DELAY_MS);
-  }, [confirmTail, finish]);
+  }, [centerCurrent, confirmTail, finish]);
 
   useLayoutEffect(() => {
     if (!focused || !positioning) return;

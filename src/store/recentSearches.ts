@@ -34,7 +34,10 @@ export interface RecentItem {
  * whichever mode you last used is the one that opens.
  */
 function itemKey(i: RecentItem): string {
-  return `${i.kind}:${i.title.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')}`;
+  // Keep different artists even when their releases share a title.
+  const normalize = (s: string) => s.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const artist = i.kind === 'artist' ? '' : normalize(i.artist ?? '').replace(/\s*[;,，；、]\s*/g, ',');
+  return JSON.stringify([i.kind, normalize(i.title), artist]);
 }
 
 // SecureStore only accepts keys with [A-Za-z0-9._-]; sanitize serverUrl/username
@@ -66,6 +69,7 @@ interface RecentSearchesState {
   owner: string | null;
   add: (item: RecentItem) => void;
   remove: (item: RecentItem) => void;
+  forgetHref: (href: string) => void;
   clear: () => void;
   hydrate: () => Promise<void>;
 }
@@ -120,6 +124,15 @@ export const useRecentSearches = create<RecentSearchesState>((set, get) => ({
     const { owner, items } = get();
     if (!owner || !ownsRecentSearches(owner)) return;
     const next = items.filter((entry) => itemKey(entry) !== itemKey(item));
+    set({ items: next });
+    persist(owner, next);
+  },
+
+  forgetHref: (href) => {
+    const { owner, items } = get();
+    if (!owner || !ownsRecentSearches(owner)) return;
+    const next = items.filter(item => item.href !== href);
+    if (next.length === items.length) return;
     set({ items: next });
     persist(owner, next);
   },

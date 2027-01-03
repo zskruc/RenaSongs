@@ -1,3 +1,4 @@
+import { libraryPages } from './helpers/libraryPages';
 import * as playlistMembership from '../src/lib/playlistMembership';
 import { completeDownloadedPlaylists } from '../src/lib/downloadedPlaylists';
 import assert from 'node:assert/strict';
@@ -86,7 +87,8 @@ function harness() {
   const exported: Record<string, any> = {};
   runInNewContext(executable, { exports: exported, __DEV__: false,
     setTimeout: (callback: () => void) => { timers.push(callback); return timers.length; },
-    require(name: string) { const customization = defaultCustomizationBoundary(name); if (customization) return customization; assert.ok(Object.hasOwn(dependencies, name), name); return dependencies[name]; } });
+    require(name: string) { if (name === './libraryPages') return libraryPages(dependencies);
+      const customization = defaultCustomizationBoundary(name); if (customization) return customization; assert.ok(Object.hasOwn(dependencies, name), name); return dependencies[name]; } });
   return { api: exported, state, calls, writes, published, files, covers, coverRequests,
     save: (value: any) => { saved = value; }, saveLyrics: (value: any) => { savedLyrics = value; },
     cacheReader: (work: typeof cacheRead) => { cacheRead = work; },

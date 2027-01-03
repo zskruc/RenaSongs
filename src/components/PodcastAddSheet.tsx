@@ -99,6 +99,7 @@ export function PodcastAddSheet({ visible, subscribed, onCancel, onSubscribed }:
             {...listPerf}
             style={styles.scroll}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
             showsVerticalScrollIndicator={false}
             data={debounced.trim().length > 1 && !isError ? (data ?? []) : []}
             keyExtractor={(item) => item.feedUrl}

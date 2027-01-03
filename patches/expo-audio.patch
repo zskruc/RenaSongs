@@ -359,7 +359,7 @@ index 992239b..218efbf 100644
        Function("setActiveForLockScreen") { ref: AudioPlayer, active: Boolean, metadata: Metadata?, options: AudioLockScreenOptions? ->
          runOnMain {
            ref.setActiveForLockScreen(active, metadata, options)
-@@ -519,12 +627,38 @@ class AudioModule : Module() {
+@@ -519,12 +627,42 @@ class AudioModule : Module() {
          }
        }
  
@@ -387,6 +387,10 @@ index 992239b..218efbf 100644
 +        runOnMain { player.setSpokenPauseSkipping(enabled) }
 +      }
 +
++      Function("setPlaybackTuning") { player: AudioPlayer, rate: Float, pitch: Float ->
++        appContext.mainQueue.launch { player.setPlaybackTuning(rate, pitch) }
++      }
++
 +      Function("setMusicSpectrumEnabled") { player: AudioPlayer, enabled: Boolean ->
 +        runOnMain { player.setMusicSpectrumEnabled(enabled) }
 +      }
@@ -398,7 +402,7 @@ index 992239b..218efbf 100644
        Function("setAudioSamplingEnabled") { player: AudioPlayer, enabled: Boolean ->
          runOnMain {
            player.setSamplingEnabled(enabled)
-@@ -685,10 +819,20 @@ class AudioModule : Module() {
+@@ -685,10 +823,20 @@ class AudioModule : Module() {
            }
            playlist.loadInitialPlaylist()
            playlist.onPlaybackStateChange = { isPlaying ->
@@ -420,7 +424,7 @@ index 992239b..218efbf 100644
            playlists[playlist.id] = playlist
            playlist
          }
-@@ -754,7 +898,7 @@ class AudioModule : Module() {
+@@ -754,7 +902,7 @@ class AudioModule : Module() {
  
        Property("volume") { playlist ->
          runOnMain {
@@ -429,7 +433,7 @@ index 992239b..218efbf 100644
          }
        }.set { playlist, volume: Float? ->
          playlist.setVolume(volume)
-@@ -802,6 +946,7 @@ class AudioModule : Module() {
+@@ -802,6 +950,7 @@ class AudioModule : Module() {
  
        Function("pause") { playlist: AudioPlaylist ->
          runOnMain {
@@ -437,7 +441,7 @@ index 992239b..218efbf 100644
            playlist.ref.pause()
          }
        }
-@@ -860,13 +1005,34 @@ class AudioModule : Module() {
+@@ -860,13 +1009,34 @@ class AudioModule : Module() {
  
    private fun createMediaItem(source: AudioSource?): MediaSource? = source?.uri?.let { uriString ->
      val uri = uriString.toUri()
@@ -473,7 +477,7 @@ index 992239b..218efbf 100644
  
      val preloadedBytes = AudioPreloadManager.get(uriString)
      val factory: DataSource.Factory = if (preloadedBytes != null) {
-@@ -914,10 +1080,32 @@ class AudioModule : Module() {
+@@ -914,10 +1084,32 @@ class AudioModule : Module() {
      }
    }
  
@@ -507,7 +511,7 @@ index 992239b..218efbf 100644
    }
  
    private fun retrieveStreamType(uri: Uri): Int = Util.inferContentType(uri)
-@@ -931,7 +1119,7 @@ class AudioModule : Module() {
+@@ -931,7 +1123,7 @@ class AudioModule : Module() {
        CONTENT_TYPE_SS -> SsMediaSource.Factory(factory)
        CONTENT_TYPE_DASH -> DashMediaSource.Factory(factory)
        CONTENT_TYPE_HLS -> HlsMediaSource.Factory(factory)
@@ -1014,7 +1018,7 @@ index c76a9fd..f9543bb 100644
      if (enabled) {
        createVisualizer()
      } else {
-@@ -180,8 +584,21 @@ class AudioPlayer(
+@@ -180,8 +584,29 @@ class AudioPlayer(
      }
    }
  
@@ -1031,13 +1035,21 @@ index c76a9fd..f9543bb 100644
 +
 +  fun getMusicSpectrum() = musicSpectrum.read()
 +
++  fun setPlaybackTuning(rate: Float, pitch: Float) {
++    if (!rate.isFinite() || !pitch.isFinite()) return
++    val parameters = PlaybackParameters(rate.coerceIn(0.1f, 3.0f), pitch.coerceIn(0.5f, 2.0f))
++    if (ref.playbackParameters != parameters) {
++      ref.playbackParameters = parameters
++    }
++  }
++
    override fun setPlaybackRate(rate: Float) {
 -    val playbackRate = rate.coerceIn(0.1f, 2.0f)
 +    val playbackRate = rate.coerceIn(0.1f, 3.0f)
      val pitch = if (preservesPitch) 1f else playbackRate
      ref.playbackParameters = PlaybackParameters(playbackRate, pitch)
    }
-@@ -192,7 +609,7 @@ class AudioPlayer(
+@@ -192,7 +617,7 @@ class AudioPlayer(
    }
  
    override fun currentStatus(): Map<String, Any?> {
@@ -1046,7 +1058,7 @@ index c76a9fd..f9543bb 100644
      val isLooping = ref.repeatMode == Player.REPEAT_MODE_ONE
      val isLoaded = ref.playbackState == Player.STATE_READY
      val isBuffering = ref.playbackState == Player.STATE_BUFFERING
-@@ -215,13 +632,16 @@ class AudioPlayer(
+@@ -215,13 +640,16 @@ class AudioPlayer(
        "isBuffering" to isBuffering,
        "isLive" to isLive,
        "currentOffsetFromLive" to currentOffsetFromLive,
@@ -1064,7 +1076,7 @@ index c76a9fd..f9543bb 100644
    }
  
    private fun sendAudioSampleUpdate(sample: List<Float>) {
-@@ -277,6 +697,11 @@ class AudioPlayer(
+@@ -277,6 +705,11 @@ class AudioPlayer(
    }
  
    override fun releasePlayer() {
@@ -2087,7 +2099,6 @@ new file mode 100644
 +  }
 +}
 diff --git a/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt b/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
-index 196a5d57f887c2667a88543bd2f6a80044a044f2..766840b917ed813d00bd535d10f8bd378f9f9ccb 100644
 --- a/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
 +++ b/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
 @@ -23,10 +23,12 @@
@@ -2133,7 +2144,17 @@ index 196a5d57f887c2667a88543bd2f6a80044a044f2..766840b917ed813d00bd535d10f8bd37
        }
      }
  
-@@ -192,6 +203,18 @@
+@@ -154,5 +165,9 @@
+   private fun buildContentIntent(): PendingIntent? {
+     val appIntent = packageManager.getLaunchIntentForPackage(packageName) ?: return null
++    // Pending intents must still open the player after a launcher icon switch.
++    appIntent.resolveActivityInfo(packageManager, 0)?.let { info ->
++      info.targetActivity?.let { appIntent.setClassName(info.packageName, it) }
++    }
+     return PendingIntent.getActivity(
+       this,
+       0,
+@@ -192,6 +207,18 @@
        val compactViewIndices = mutableListOf<Int>()
        var currentIndex = 0
  
@@ -2152,7 +2173,7 @@ index 196a5d57f887c2667a88543bd2f6a80044a044f2..766840b917ed813d00bd535d10f8bd37
        if (currentOptions?.showSeekBackward == true) {
          builder.addAction(
            NotificationCompat.Action(
-@@ -227,6 +250,33 @@
+@@ -227,6 +254,33 @@
            )
          )
          compactViewIndices.add(currentIndex)
@@ -2186,7 +2207,7 @@ index 196a5d57f887c2667a88543bd2f6a80044a044f2..766840b917ed813d00bd535d10f8bd37
        }
  
        style.setShowActionsInCompactView(*compactViewIndices.toIntArray())
-@@ -240,19 +290,41 @@
+@@ -240,19 +294,41 @@
      val session = mediaSession ?: return
      val mediaButtons = mutableListOf<CommandButton>()
  
@@ -2231,7 +2252,7 @@ index 196a5d57f887c2667a88543bd2f6a80044a044f2..766840b917ed813d00bd535d10f8bd37
      mediaButtons.add(
        CommandButton.Builder(if (isPlaying) CommandButton.ICON_PAUSE else CommandButton.ICON_PLAY)
          .setDisplayName(if (isPlaying) "Pause" else "Play")
-@@ -263,19 +335,62 @@
+@@ -263,19 +339,62 @@
      )
  
      // Add seek forward button if enabled
@@ -2296,7 +2317,7 @@ index 196a5d57f887c2667a88543bd2f6a80044a044f2..766840b917ed813d00bd535d10f8bd37
    }
  
    private fun postOrStartForegroundNotification(startInForeground: Boolean) {
-@@ -321,17 +436,30 @@
+@@ -321,17 +440,30 @@
    }
  
    private fun resolveSessionPlayer(player: AudioPlayer, options: AudioLockScreenOptions?): Player {
@@ -2336,7 +2357,7 @@ index 196a5d57f887c2667a88543bd2f6a80044a044f2..766840b917ed813d00bd535d10f8bd37
      }
    }
  
-@@ -358,7 +486,7 @@
+@@ -358,20 +490,31 @@
          currentArtwork = bitmap
          postOrStartForegroundNotification(startInForeground = false)
        }
@@ -2345,7 +2366,14 @@ index 196a5d57f887c2667a88543bd2f6a80044a044f2..766840b917ed813d00bd535d10f8bd37
      player?.isActiveForLockScreen = true
  
      if (player != null) {
-@@ -371,7 +499,14 @@
+       mediaSession?.release()
++      mediaSession = null
+       sessionMetadataPlayer = null
+ 
+       appContext?.mainQueue?.launch {
++        if (currentPlayer !== player) return@launch
+         val context = appContext?.reactContext ?: return@launch
+         val sessionPlayer = MetadataInjectingPlayer(resolveSessionPlayer(player, options)).apply {
            updateMetadata(metadata)
          }
          val session = MediaSession.Builder(context, sessionPlayer)
@@ -2353,6 +2381,8 @@ index 196a5d57f887c2667a88543bd2f6a80044a044f2..766840b917ed813d00bd535d10f8bd37
 +          .setBitmapLoader(PreloadingBitmapLoader(context))
 +          .setCallback(
 +            AudioMediaSessionCallback(
++              headsetEnabled = { getSharedPreferences("RenaControls", 0).getBoolean("multitap", false) },
++              activeSession = { mediaSession === it && currentPlayer === player },
 +              onSkipPrevious = { currentPlayer?.emitRemotePrevious() },
 +              onSkipNext = { currentPlayer?.emitRemoteNext() },
 +              onToggleFavorite = { currentPlayer?.emitRemoteFavorite() }
@@ -2361,7 +2391,7 @@ index 196a5d57f887c2667a88543bd2f6a80044a044f2..766840b917ed813d00bd535d10f8bd37
            .build()
  
          // Replace the basic media session with a session connected to our playback service.
-@@ -407,7 +542,10 @@
+@@ -407,7 +550,10 @@
          currentArtwork = bitmap
          postOrStartForegroundNotification(startInForeground = false)
        }
@@ -2373,7 +2403,16 @@ index 196a5d57f887c2667a88543bd2f6a80044a044f2..766840b917ed813d00bd535d10f8bd37
    }
  
    private fun clearSessionInternal() {
-@@ -452,7 +590,14 @@
+@@ -445,14 +591,25 @@
+       currentOptions = options
+ 
+       mediaSession?.release()
++      mediaSession = null
+       sessionMetadataPlayer = null
+       appContext?.mainQueue?.launch {
++        if (currentPlayer !== player) return@launch
+         val context = appContext?.reactContext ?: return@launch
+         val sessionPlayer = MetadataInjectingPlayer(resolveSessionPlayer(player, options)).apply {
            updateMetadata(metadata)
          }
          val session = MediaSession.Builder(context, sessionPlayer)
@@ -2381,6 +2420,8 @@ index 196a5d57f887c2667a88543bd2f6a80044a044f2..766840b917ed813d00bd535d10f8bd37
 +          .setBitmapLoader(PreloadingBitmapLoader(context))
 +          .setCallback(
 +            AudioMediaSessionCallback(
++              headsetEnabled = { getSharedPreferences("RenaControls", 0).getBoolean("multitap", false) },
++              activeSession = { mediaSession === it && currentPlayer === player },
 +              onSkipPrevious = { currentPlayer?.emitRemotePrevious() },
 +              onSkipNext = { currentPlayer?.emitRemoteNext() },
 +              onToggleFavorite = { currentPlayer?.emitRemoteFavorite() }
@@ -2389,7 +2430,7 @@ index 196a5d57f887c2667a88543bd2f6a80044a044f2..766840b917ed813d00bd535d10f8bd37
            .build()
  
          player.mediaSession.release()
-@@ -472,7 +617,7 @@
+@@ -472,7 +629,7 @@
            currentArtwork = bitmap
            postOrStartForegroundNotification(startInForeground = false)
          }
@@ -2398,7 +2439,7 @@ index 196a5d57f887c2667a88543bd2f6a80044a044f2..766840b917ed813d00bd535d10f8bd37
      } else {
        setActivePlayerInternal(player, metadata, options)
      }
-@@ -482,21 +627,37 @@
+@@ -482,21 +639,37 @@
      clearSessionInternal()
    }
  
@@ -2442,7 +2483,7 @@ index 196a5d57f887c2667a88543bd2f6a80044a044f2..766840b917ed813d00bd535d10f8bd37
              callback(null)
            }
          }
-@@ -558,6 +719,9 @@
+@@ -558,6 +731,9 @@
  
      const val ACTION_SEEK_FORWARD = "expo.modules.audio.action.SEEK_FORWARD"
      const val ACTION_SEEK_BACKWARD = "expo.modules.audio.action.SEEK_BACKWARD"
@@ -2455,13 +2496,17 @@ index 196a5d57f887c2667a88543bd2f6a80044a044f2..766840b917ed813d00bd535d10f8bd37
 diff --git a/android/src/main/java/expo/modules/audio/service/AudioMediaSessionCallback.kt b/android/src/main/java/expo/modules/audio/service/AudioMediaSessionCallback.kt
 --- a/android/src/main/java/expo/modules/audio/service/AudioMediaSessionCallback.kt
 +++ b/android/src/main/java/expo/modules/audio/service/AudioMediaSessionCallback.kt
-@@ -1,40 +1,52 @@
+@@ -1,46 +1,144 @@
  package expo.modules.audio.service
  
 +import android.content.Intent
 +import android.os.Build
  import android.os.Bundle
 +import android.view.KeyEvent
++import android.os.Handler
++import android.os.Looper
++import android.view.ViewConfiguration
++import androidx.media3.common.util.Util
  import androidx.media3.common.Player
  import androidx.media3.session.MediaSession
  import androidx.media3.session.SessionCommand
@@ -2474,6 +2519,8 @@ diff --git a/android/src/main/java/expo/modules/audio/service/AudioMediaSessionC
  @OptIn(UnstableApi::class)
 -class AudioMediaSessionCallback : MediaSession.Callback {
 +class AudioMediaSessionCallback(
++  private val headsetEnabled: () -> Boolean = { false },
++  private val activeSession: (MediaSession) -> Boolean = { false },
 +  private val onSkipPrevious: () -> Unit = {},
 +  private val onSkipNext: () -> Unit = {},
 +  /** The heart in the notification, the lock screen and the car. */
@@ -2523,10 +2570,11 @@ diff --git a/android/src/main/java/expo/modules/audio/service/AudioMediaSessionC
              .build()
          )
          .build()
-@@ -43,6 +55,54 @@
+     } catch (e: Exception) {
+       return MediaSession.ConnectionResult.reject()
      }
-   }
- 
++  }
++
 +  /** The real queue lives in JS; the single native item must not navigate itself. */
 +  override fun onPlayerCommandRequest(
 +    session: MediaSession,
@@ -2539,6 +2587,28 @@ diff --git a/android/src/main/java/expo/modules/audio/service/AudioMediaSessionC
 +      else -> return super.onPlayerCommandRequest(session, controller, playerCommand)
 +    }
 +    return SessionError.ERROR_NOT_SUPPORTED
++  }
++
++  // The actual queue belongs to JS. Media3 cannot skip it on its own.
++  private val tapHandler = Handler(Looper.getMainLooper())
++  private var taps = 0
++
++  private fun onHeadsetTap(session: MediaSession) {
++    taps++
++    tapHandler.removeCallbacksAndMessages(null)
++    val finish = Runnable {
++      val count = taps
++      taps = 0
++      if (activeSession(session) && headsetEnabled()) {
++        when {
++          count >= 3 -> onSkipPrevious()
++          count == 2 -> onSkipNext()
++          else -> Util.handlePlayPauseButtonAction(session.player)
++        }
++      }
++    }
++    if (taps >= 3) finish.run()
++    else tapHandler.postDelayed(finish, ViewConfiguration.getDoubleTapTimeout().toLong())
 +  }
 +
 +  /**
@@ -2561,7 +2631,17 @@ diff --git a/android/src/main/java/expo/modules/audio/service/AudioMediaSessionC
 +      intent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT)
 +    }
 +    if (keyEvent != null && keyEvent.action == KeyEvent.ACTION_DOWN) {
++      if (taps > 0 && keyEvent.keyCode != KeyEvent.KEYCODE_HEADSETHOOK && keyEvent.keyCode != KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
++        taps = 0
++        tapHandler.removeCallbacksAndMessages(null)
++      }
 +      when (keyEvent.keyCode) {
++        KeyEvent.KEYCODE_HEADSETHOOK, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
++          if (headsetEnabled()) {
++            if (keyEvent.repeatCount == 0) onHeadsetTap(session)
++            return true
++          }
++        }
 +        KeyEvent.KEYCODE_MEDIA_NEXT -> {
 +          onSkipNext()
 +          return true
@@ -2573,12 +2653,10 @@ diff --git a/android/src/main/java/expo/modules/audio/service/AudioMediaSessionC
 +      }
 +    }
 +    return super.onMediaButtonEvent(session, controllerInfo, intent)
-+  }
-+
+   }
+ 
    override fun onCustomCommand(
-     session: MediaSession,
-     controller: MediaSession.ControllerInfo,
-@@ -56,6 +116,9 @@
+@@ -56,6 +154,9 @@
        AudioControlsService.ACTION_SEEK_BACKWARD -> {
          session.player.seekTo(session.player.currentPosition - AudioControlsService.SEEK_INTERVAL_MS)
        }

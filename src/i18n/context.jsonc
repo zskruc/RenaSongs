@@ -209,7 +209,7 @@
     "Couldn't sign in; check the account": "Error when the server answered and refused the credentials",
     "{name} is not available yet 🚧": "A server type shown but not supported yet. `{name}` is its name, and the sign is part of the message",
     "Remove profile?": "Dialog title: take a saved account off this phone",
-    "Its downloads and its offline copy of the library will be deleted from this device.": "The line under that title",
+    "Remove {name} and its downloads, podcasts, offline library and local edits from this device? Server files stay intact.": "Names the profile and types of device data removed when confirming profile removal",
     "The music on your device is not touched.": "The rest of that warning: only the account's own downloads go",
     "We need permission to read your device music.": "Android has not granted access to the phone's files yet",
     "All the music on your device.": "The line under `Scan the whole phone`",
@@ -548,7 +548,9 @@
     "Haptic feedback": "The small vibration when something is tapped",
     "Open the app on": "Which tab the app opens on, and comes back to after a while away",
     "Start on your playlists": "A switch: with it on, Your library with no chip pressed shows the Favorites entry and the playlists, the way it used to, instead of albums, artists and playlists mixed together",
-    "Home buttons": "The icons at the top right of Home (search, history, settings), which of them show and in what order",
+    "Home buttons": "Controls which icons appear in the Home header and in what order",
+    "Server status": "The cloud icon in the Home header shows whether the music server is reachable",
+    "When the Settings icon is hidden, tap the Home title to open Settings.": "The title in the top left of Home can also be a custom name or greeting",
 
     // ── Settings › Network ───────────────────────────────────────────────────
     "Server addresses": "Section header: a profile can have several addresses for the same account, one at home and one from outside",

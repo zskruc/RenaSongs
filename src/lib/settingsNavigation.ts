@@ -9,27 +9,47 @@ export type SettingsDestination = {
 };
 export type SettingsNavigationGroup = { title: string; description?: string; rows: readonly SettingsDestination[] };
 
+// Follow Primuse's iOS directory order. Keep existing routes and deeper
+// links intact so bookmarks, settings search and the offline profile agree.
 export const SETTINGS_HOME_GROUPS: readonly SettingsNavigationGroup[] = [
-  { title: 'Quick access', rows: [
+  { title: 'Library', rows: [
+    { route: '/settings/music-tools', title: 'Library & metadata', icon: 'library-outline' },
+    { route: '/metadata', title: 'Metadata & scraping', icon: 'color-wand-outline' },
+    { route: '/settings/local-customizations', title: 'Local edits and artist aliases', icon: 'people-outline' },
+    { route: '/settings/duplicates', title: 'Duplicate songs', icon: 'copy-outline' },
+    { route: '/settings/recently-deleted', title: 'Recently deleted', icon: 'trash-outline' },
+    { route: '/settings/storage', title: 'Downloads & storage', icon: 'file-tray-outline' },
     { route: '/settings/download-manager', title: 'Download manager', icon: 'download-outline', serverOnly: true },
   ] },
-  { title: 'Listening', rows: [
-    { route: '/settings/playback', title: 'Playback & sound', icon: 'musical-notes-outline' },
-    { route: '/settings/player', title: 'Player & lyrics', icon: 'play-circle-outline' },
+  { title: 'Playback', rows: [
+    { route: '/settings/playback', title: 'Playback & sound', icon: 'play-circle-outline' },
+    { route: '/settings/equalizer', title: 'Equalizer', icon: 'options-outline' },
+    { route: '/settings/lyrics', title: 'Lyrics', icon: 'chatbox-ellipses-outline' },
     { route: '/settings/longform', title: 'Podcasts & long audio', icon: 'mic-outline' },
+    { route: '/settings/car', title: 'Android Auto', icon: 'car-outline' },
   ] },
-  { title: 'Interface & library', rows: [
-    { route: '/settings/personalization', title: 'Appearance & layout', icon: 'color-palette-outline' },
-    { route: '/settings/music-tools', title: 'Library & metadata', icon: 'library-outline' },
+  { title: 'Appearance', rows: [
+    { route: '/settings/home-editor', title: 'Home', icon: 'home-outline' },
+    { route: '/settings/home-layout', title: 'Home & browsing', icon: 'compass-outline' },
+    { route: '/settings/page-layouts', title: 'Page layouts', icon: 'albums-outline' },
+    { route: '/settings/player', title: 'Player', icon: 'tv-outline' },
+    { route: '/settings/personalization', title: 'Appearance & layout', icon: 'contrast-outline' },
   ] },
-  { title: 'This device', rows: [
-    { route: '/settings/storage', title: 'Downloads & storage', icon: 'file-tray-outline' },
+  { title: 'Sync & backup', rows: [
+    { route: '/settings/data-tools', title: 'Backup & transfer', icon: 'cloud-outline' },
+    { route: '/settings/wifi-transfer', title: 'Wi-Fi music transfer', icon: 'wifi-outline' },
+    { route: '/settings/pending-marks', title: 'Pending favorites and ratings', icon: 'sync-outline' },
+  ] },
+  { title: 'Services & integrations', rows: [
+    { route: '/settings/scrobbling', title: 'Scrobbling', icon: 'musical-notes-outline' },
+    { route: '/settings/comments', title: 'Comment services', icon: 'chatbubbles-outline' },
   ] },
 ];
 
-export const SETTINGS_MAINTENANCE_GROUP: SettingsNavigationGroup = { title: 'Maintenance', rows: [
-  { route: '/settings/data-tools', title: 'Backup & transfer', icon: 'archive-outline' },
-  { route: '/settings/about', title: 'About & diagnostics', icon: 'information-circle-outline' },
+export const SETTINGS_MAINTENANCE_GROUP: SettingsNavigationGroup = { title: 'About', rows: [
+  { route: '/settings/about', title: 'Version & updates', icon: 'information-circle-outline' },
+  { route: '/settings/whats-new', title: "What's new", icon: 'sparkles-outline' },
+  { route: '/settings/diagnostics', title: 'Diagnostics', icon: 'pulse-outline' },
 ] };
 
 export const SETTINGS_CATEGORY_PAGES = {
@@ -41,8 +61,8 @@ export const SETTINGS_CATEGORY_PAGES = {
         { route: '/settings/music-search', title: 'Music search index', description: 'Pinyin search and local search indexing', icon: 'search-outline' },
       ] },
       { title: 'Metadata & lyrics', description: 'Metadata edits and scraping results are saved in this app.', rows: [
-        { route: '/metadata', title: 'Metadata centre', description: 'Scrape music, review matches and manage sources', icon: 'document-text-outline' },
-        { route: '/settings/local-customizations', title: 'Local edits and artist aliases', icon: 'create-outline' },
+        { route: '/metadata', title: 'Metadata & scraping', description: 'Scrape music, review matches and manage sources', icon: 'color-wand-outline' },
+        { route: '/settings/local-customizations', title: 'Local edits and artist aliases', icon: 'people-outline' },
         { route: '/cue-import', title: 'CUE virtual tracks', icon: 'disc-outline' },
       ] },
       { title: 'Organize & explore', rows: [

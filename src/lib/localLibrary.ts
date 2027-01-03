@@ -36,8 +36,10 @@ import { isFlac, isMp4, readFlacTags, readMp4Tags, type ByteReader } from './con
 import { base64ToUint8, parseID3, type ID3Tags } from './id3';
 import * as Db from './localDb';
 import { getItem, setItem } from './storage';
+import { hashKey } from './hashKey';
 import { createCoverIndex } from './coverIndex';
 import { songNeedsReread } from './songReread';
+import { distinctLocalFiles, type FileStamp, type ScanSong } from './localScanPlan';
 import { decodeUri } from './localPaths';
 import { sharedAlbumEdition } from './albumEdition';
 
@@ -47,6 +49,7 @@ const AUDIO_EXT = /\.(mp3|flac|m4a|aac|ogg|opus|wav|wma|alac|aif|aiff)$/i;
 
 export interface LocalAlbum {
   id: string;
+  sideStamp?: string;
   name: string;
   version?: string;
   artist?: string;
@@ -67,6 +70,7 @@ export interface LocalAlbum {
 
 export interface LocalArtist {
   id: string;
+  sideStamp?: string;
   name: string;
   /** `file://` URI of the cover, inherited from one of their albums. */
   coverUri?: string;
@@ -383,15 +387,7 @@ export function normKey(s: string): string {
   return s.toLowerCase().trim().replace(/\s+/g, ' ');
 }
 
-/** A short stable hash (FNV-1a → base36), safe to use as an id in a path. */
-export function hashKey(s: string): string {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return (h >>> 0).toString(36);
-}
+export { hashKey };
 
 /** A readable folder name out of its SAF URI, without the [year] prefix. */
 export function folderNameFromUri(dirUri: string): string {
@@ -564,6 +560,9 @@ interface ScanArt {
   /** A manual rescan: an image beside the music is copied again, since one
    *  replaced under the same name looks unchanged. */
   fresh?: boolean;
+  sideStamps?: Map<string, string>;
+  albumStamps?: Map<string, string>;
+  artistStamps?: Map<string, string>;
   albums?: Map<string, string>;
   artists?: Map<string, string>;
   current?: () => boolean;
@@ -620,25 +619,27 @@ async function buildCatalog(songs: Song[], art: ScanArt = {}): Promise<LocalCata
     if (a.coverUri) return;
     const beside = art.albums?.get(a.id);
     const known = art.known?.get(a.id);
-    a.coverUri = (beside && (art.fresh || !known) ? await importImage(beside, current) : undefined) ?? known;
+    const stamp = beside && art.sideStamps?.get(beside);
+    const last = art.albumStamps?.get(a.id);
+    const update = beside && (art.fresh || !known || stamp !== last);
+    const imported = update ? await importImage(beside, current) : undefined;
+    a.coverUri = imported ?? known;
+    if (imported || last) a.sideStamp = imported ? stamp : last;
   });
   const artists = groupByArtist(albums);
   // Their own picture, where the folder has one, over an album's cover (#337).
   await mapPool(artists, SCAN_CONCURRENCY, async (a) => {
     const beside = art.artists?.get(a.id);
-    const file = beside ? (await importImage(beside, current)) ?? art.knownArtists?.get(a.id) : undefined;
+    if (!beside) return;
+    const stamp = art.sideStamps?.get(beside), last = art.artistStamps?.get(a.id), known = art.knownArtists?.get(a.id);
+    const imported = art.fresh || !known || stamp !== last ? await importImage(beside, current) : undefined;
+    const file = imported ?? known;
     if (!file) return;
     a.coverUri = file;
+    a.sideStamp = imported ? stamp : last;
     a.ownImage = true;
   });
   checkScan(current);
-  // Registering the covers is what makes `localCoverUrl(albumId)` and
-  // `localCoverUrl(artistId)` work across the app right after a scan.
-  for (const a of albums) registerCover(a.id, a.coverUri);
-  for (const a of artists) {
-    if (a.ownImage) replaceCover(a.id, a.coverUri);
-    else registerCover(a.id, a.coverUri);
-  }
   // The cover already lives on disk, one per album and no more. Holding it on
   // every song would be hundreds of MB in RAM across a few thousand tracks;
   // playback and the UI resolve it through `coverArt`/`albumId` and coverIndex.
@@ -660,7 +661,9 @@ function applyTags(base: Record<string, unknown>, fallbackTitle: string, tags: I
   if (tags?.albumVersion) base.albumVersion = tags.albumVersion;
   if (tags) base.albumEditionScanned = true;
   base.track = tags?.track;
-  if (tags?.coverBase64) {
+  if (tags?.discNumber) base.discNumber = tags.discNumber;
+  if (tags?.genre) base.genre = tags.genre;
+  if (tags?.coverBase64 && tags.cutFrame !== 'APIC') {
     base.coverBase64 = tags.coverBase64;
     base.coverMime = tags.coverMime;
   } else if (tags?.cutFrame === 'APIC') {
@@ -743,7 +746,10 @@ async function listDevice(found?: (n: number) => void): Promise<DeviceFile[]> {
     after = page.endCursor;
     hasNext = page.hasNextPage;
   }
-  if (hasNext) noteCapped();
+  if (hasNext) {
+    noteCapped();
+    throw new Error('Could not read every music folder');
+  }
   return files;
 }
 
@@ -752,12 +758,57 @@ async function listDevice(found?: (n: number) => void): Promise<DeviceFile[]> {
  * songs whose files are still there, and the covers already written out.
  */
 interface Previous {
+  srcName: string;
   artists?: Map<string, string>;
-  songs: Map<string, Song>;
+  songs: Map<string, ScanSong>;
+  upgrades: ReadonlySet<string>;
   covers: Map<string, string>;
   /** A manual rescan: files are opened again for their date, and retagged
    *  ones are read again even though the file list looks unchanged. */
   force?: boolean;
+  albumStamps?: Map<string, string>;
+  artistStamps?: Map<string, string>;
+}
+
+/** Checkpoint expensive tag reads in small batches, separately from the visible
+ * catalog. Always walk the source first. A missing timestamp is not proof that
+ * a file stayed the same across a process restart. */
+async function scanTags<T extends DeviceFile | FolderFile>(
+  src: Db.Source, files: T[], previous: Previous | undefined,
+  current: () => boolean, bump: () => void, read: (raw: T) => Promise<ScanSong>,
+): Promise<ScanSong[]> {
+  const batchSize = 128;
+  if (files.length < batchSize) return mapPool(files, SCAN_CONCURRENCY, read);
+  const songs: ScanSong[] = [];
+  for (let i = 0; i < files.length; i += batchSize) {
+    checkScan(current);
+    const batch = files.slice(i, i + batchSize);
+    const stamps = new Map<string, string>();
+    for (const raw of batch) {
+      const mtime = 'mtime' in raw ? raw.mtime : raw.listedModifiedMs;
+      const size = 'mtime' in raw ? undefined : raw.listedSize;
+      if (!mtime) continue;
+      const existing = previous?.songs.get(raw.id);
+      if (existing && existing.localUri === raw.uri && !previous?.upgrades.has(raw.id)
+        && !songNeedsReread(existing, mtime, size)) continue;
+      stamps.set(raw.id, JSON.stringify([TAG_READER, raw.uri, mtime, size, raw.filename]));
+    }
+    const resumed = await Db.resumeTags(src, stamps);
+    checkScan(current);
+    const parsed = await mapPool(batch, SCAN_CONCURRENCY, async raw => {
+      const saved = resumed.get(raw.id);
+      if (saved && saved.localUri === raw.uri) { bump(); return saved; }
+      return read(raw);
+    });
+    checkScan(current);
+    const updates = parsed.flatMap(song => {
+      const stamp = stamps.get(song.id);
+      return stamp && song.albumEditionScanned && !resumed.has(song.id) ? [{ stamp, song }] : [];
+    });
+    await Db.checkpointTags(src, updates, current);
+    songs.push(...parsed);
+  }
+  return songs;
 }
 
 async function fillKnownAlbumEdition(known: Song, uri: string, listedSize?: number): Promise<Song> {
@@ -784,11 +835,12 @@ async function scanDevice(listed?: DeviceFile[], previous?: Previous, current = 
     const rawSongs = listed ?? (await listDevice((n) => useScanProgress.getState().tick(n)));
     useScanProgress.getState().start(rawSongs.length);
     const bump = progressBumper(rawSongs.length);
-    const songs = await mapPool(rawSongs, SCAN_CONCURRENCY, async (raw) => {
+    const songs = await scanTags(localSource('device'), rawSongs, previous, current, bump, async (raw) => {
       checkScan(current);
       const known = previous?.songs.get(raw.id);
-      if (known && known.addedAt === raw.mtime) {
-        const song = previous?.force ? await fillKnownAlbumEdition(known, raw.uri) : { ...known };
+      const upgrade = previous?.upgrades.has(raw.id);
+      if (known && !upgrade && known.localUri === raw.uri && (known.addedAt ?? 0) === raw.mtime) {
+        const song = previous?.force && !known.albumEditionScanned ? await fillKnownAlbumEdition(known, raw.uri) : known;
         bump();
         return song;
       }
@@ -797,6 +849,10 @@ async function scanDevice(listed?: DeviceFile[], previous?: Previous, current = 
         tags = await readTags(raw.uri, TEXT_TAG_BYTES);
       } catch {
         // If the ID3 read fails, the filename will have to do.
+      }
+      if (upgrade && known && known.localUri === raw.uri && !tags) {
+        bump();
+        return { ...known };
       }
       const base: any = { id: raw.id, localUri: raw.uri, duration: raw.duration };
       applyTags(base, titleFromFilename(raw.filename), tags);
@@ -817,8 +873,9 @@ async function scanDevice(listed?: DeviceFile[], previous?: Previous, current = 
   }
 
   checkScan(current);
+  await saveCatalogToDisk('device', undefined, catalog, current, previous);
+  checkScan(current);
   catalogCache.set(cacheKey('device'), catalog);
-  await saveCatalogToDisk('device', undefined, catalog);
   return catalog;
 }
 
@@ -896,10 +953,11 @@ export async function loadFolderSongs(uris: string[], current = scanOwner()): Pr
   } finally {
     useScanProgress.getState().done();
   }
-  catalogCache.set(key, catalog);
   // Awaited, unlike before: what reads the catalog now is the database, and a
   // write still in flight is a library that is briefly not there.
-  await saveCatalogToDisk('folder', setKey, catalog);
+  await saveCatalogToDisk('folder', setKey, catalog, current);
+  checkScan(current);
+  catalogCache.set(key, catalog);
   return catalog.songs;
 }
 
@@ -913,42 +971,32 @@ export async function loadFolderSongs(uris: string[], current = scanOwner()): Pr
  * `coverUri` its own folder already resolved, which is also what saves reading
  * every cover on disk a second time.
  */
-function mergeCatalogs(perFolder: LocalCatalog[]): LocalCatalog {
-  // By id, which is the file's own URI: choosing a folder inside another one is
-  // a reasonable thing to do by accident and would otherwise show every song in
-  // it twice.
-  const seen = new Set<string>();
-  const songs = perFolder
-    .flatMap((c) => c.songs)
-    .filter((song) => {
-      if (seen.has(song.id)) return false;
-      seen.add(song.id);
-      return true;
-    });
+function mergeCatalogs(perFolder: LocalCatalog[], prior?: ReadonlyMap<string, FileStamp>): LocalCatalog {
+  const songs = distinctLocalFiles(perFolder.flatMap((c) => c.songs), prior);
   songs.sort((a, b) => a.title.localeCompare(b.title));
-  const covers = new Map<string, string>();
+  const covers = new Map<string, LocalAlbum>();
   for (const c of perFolder) {
-    for (const album of c.albums) if (album.coverUri) covers.set(album.id, album.coverUri);
+    for (const album of c.albums) if (album.coverUri) covers.set(album.id, album);
   }
   const albums = groupByAlbum(songs);
-  for (const album of albums) album.coverUri = album.coverUri ?? covers.get(album.id);
+  for (const album of albums) {
+    const known = covers.get(album.id);
+    album.coverUri = known?.coverUri;
+    album.sideStamp = known?.sideStamp;
+  }
   const artists = groupByArtist(albums);
   // Their own pictures are not worked out again either: the folder that had
   // an `artist.jpg` already copied it.
-  const pictures = new Map<string, string>();
+  const pictures = new Map<string, LocalArtist>();
   for (const c of perFolder) {
-    for (const a of c.artists) if (a.ownImage && a.coverUri) pictures.set(a.id, a.coverUri);
+    for (const a of c.artists) if (a.ownImage && a.coverUri) pictures.set(a.id, a);
   }
   for (const a of artists) {
     const own = pictures.get(a.id);
     if (!own) continue;
-    a.coverUri = own;
+    a.coverUri = own.coverUri;
+    a.sideStamp = own.sideStamp;
     a.ownImage = true;
-  }
-  for (const a of albums) registerCover(a.id, a.coverUri);
-  for (const a of artists) {
-    if (a.ownImage) replaceCover(a.id, a.coverUri);
-    else registerCover(a.id, a.coverUri);
   }
   return { songs, albums, artists };
 }
@@ -981,6 +1029,7 @@ interface FolderFile {
 
 interface FolderListing {
   complete: boolean;
+  sideStamps: Map<string, string>;
   files: FolderFile[];
   /** The cover image lying in a folder, by that folder's URI. */
   covers: Map<string, string>;
@@ -1004,7 +1053,7 @@ function leafName(uri: string): string {
  * No file is opened, so this is also what a check for new music costs.
  */
 async function listFolder(treeUri: string, current: () => boolean, found?: (n: number) => void): Promise<FolderListing> {
-  const listing: FolderListing = { complete: true, files: [], covers: new Map(), playlists: [] };
+  const listing: FolderListing = { complete: true, files: [], covers: new Map(), playlists: [], sideStamps: new Map() };
 
   async function walk(dirUri: string, dirName: string, depth: number, artistImage?: string, above?: string): Promise<void> {
     checkScan(current);
@@ -1036,6 +1085,9 @@ async function listFolder(treeUri: string, current: () => boolean, found?: (n: n
       if (listing.files.length >= MAX_SCAN_SONGS) { listing.complete = false; break; }
       const entry = entries[i];
       const name = names[i];
+      if (!entry.directory && (COVER_FILE.test(name) || ARTIST_FILE.test(name) || PLAYLIST_FILE.test(name))) {
+        listing.sideStamps.set(entry.uri, hashKey(JSON.stringify([entry.uri, entry.modifiedMs, entry.size])));
+      }
       if (entry.directory === true) {
         await walk(entry.uri, name, depth + 1, artist, cover);
       } else if (AUDIO_EXT.test(name)) {
@@ -1096,17 +1148,17 @@ async function scanFolder(
 
     useScanProgress.getState().start(rawSongs.length);
     const bump = progressBumper(rawSongs.length);
-    const songs = await timed('local scan · folder tags', () => mapPool(rawSongs, SCAN_CONCURRENCY, async (raw) => {
+    const songs = await timed('local scan · folder tags', () => scanTags(localSource('folder', treeUri), rawSongs, previous, current, bump, async (raw) => {
       checkScan(current);
       let known = previous?.songs.get(raw.id);
       let mtime = raw.listedModifiedMs;
       if (known && (previous?.force || mtime !== undefined)) {
         mtime ??= await readMtime(raw.uri);
-        if (songNeedsReread(known, mtime)) known = undefined;
+        if (songNeedsReread(known, mtime, raw.listedSize)) known = undefined;
       }
-      let song: Song;
-      if (known) {
-        song = previous?.force ? await fillKnownAlbumEdition(known, raw.uri, raw.listedSize) : { ...known };
+      let song: ScanSong;
+      if (known && !previous?.upgrades.has(raw.id)) {
+        song = previous?.force && !known.albumEditionScanned ? await fillKnownAlbumEdition(known, raw.uri, raw.listedSize) : known;
       } else {
         let tags = null;
         try {
@@ -1125,14 +1177,21 @@ async function scanFolder(
         // instead, a single being the usual case. The root is this folder's own,
         // so a file loose in one of them is not filed under another.
         if (raw.dirUri !== treeUri) assignFolderAlbum(base, raw.dirUri, !!tags?.album);
-        song = base as Song;
+        // The one-time reader upgrade must not discard known metadata when
+        // Android temporarily refuses to open an otherwise unchanged file.
+        song = known && !tags ? { ...known } : base as Song;
       }
       checkScan(current);
-      const artistKey = normKey(song.artist || UNKNOWN_ARTIST);
-      if (raw.artistImage && !artistImages.has(artistKey)) artistImages.set(artistKey, raw.artistImage);
+      if (raw.listedSize && raw.listedSize !== song.localFileBytes) song = { ...song, localFileBytes: raw.listedSize };
       bump();
       return song;
     }));
+    for (let i = 0; i < songs.length; i++) {
+      const picture = rawSongs[i].artistImage;
+      if (!picture) continue;
+      const artistKey = normKey(songs[i].artist || UNKNOWN_ARTIST);
+      if (!artistImages.has(artistKey)) artistImages.set(artistKey, picture);
+    }
     songs.sort((a, b) => a.title.localeCompare(b.title));
     // A folder's image is the cover of the album that folder is (see
     // `assignFolderAlbum`); the chosen root is not an album.
@@ -1147,6 +1206,7 @@ async function scanFolder(
     catalog = await timed('local scan · folder artwork', () => buildCatalog(songs, {
       known: previous?.covers, knownArtists: previous?.artists,
       fresh: previous?.force, current, namespace: treeUri,
+      sideStamps: listing.sideStamps, albumStamps: previous?.albumStamps, artistStamps: previous?.artistStamps,
       albums: albumImages,
       artists: artistImages,
     }));
@@ -1155,7 +1215,7 @@ async function scanFolder(
   }
 
   checkScan(current);
-  await timed('local scan · folder DB write', () => saveCatalogToDisk('folder', treeUri, catalog));
+  await timed('local scan · folder DB write', () => saveCatalogToDisk('folder', treeUri, catalog, current, previous));
   checkScan(current);
   catalogCache.set(key, catalog);
   return catalog;
@@ -1168,9 +1228,7 @@ const CHECKED_KEY = 'resonus.localCheckedAt';
 
 /** The images and playlists lying beside the music, as one string to compare. */
 function sideFilesOf(listings: FolderListing[]): string {
-  const uris = listings.flatMap((l) => [...l.covers.values(), ...l.playlists]);
-  for (const l of listings) for (const f of l.files) if (f.artistImage) uris.push(f.artistImage);
-  return hashKey([...new Set(uris)].sort().join('|'));
+  return hashKey(listings.flatMap(l => [...l.sideStamps.values()]).sort().join('|'));
 }
 
 /** When this source was last looked at, by a scan or by a check (ms). */
@@ -1201,39 +1259,53 @@ export async function refreshSource(sourceMode: string, uris: string[], force = 
   const setKey = sourceMode === 'folder' ? folderSetKey(uris) : undefined;
   const name = dbName(sourceMode, setKey);
   const src = localSource(sourceMode, setKey);
-  const stamps = await Db.songStamps(src);
+  const stamps = await Db.songStamps(src, sourceMode !== 'folder');
 
   let changed: boolean;
+  let refreshSideArt = false;
   let listings: FolderListing[] = [];
   let device: DeviceFile[] = [];
   if (sourceMode === 'folder') {
     for (const uri of uris) {
       listings.push(await timed('local scan · folder listing', () => listFolder(uri, current)));
     }
-    const ids = new Set(listings.flatMap((l) => l.files.map((f) => f.id)));
+    const selected = distinctLocalFiles(listings.flatMap(l => l.files), stamps);
     // Only a complete walk can delete missing songs. Permission/provider
     // failures must retain the previous catalog, including nested folders.
     if (listings.some((l) => !l.complete)) throw new Error('Could not read every music folder');
     playlistFiles.set(name, listings.flatMap((l) => l.playlists));
     const sideFiles = sideFilesOf(listings);
     const before = await getItem(`${SIDE_FILES_KEY}.${name}`).catch(() => null);
-    changed =
-      ids.size !== stamps.size ||
-      sideFiles !== (before ?? hashKey('')) ||
-      listings.some(({ files }) => files.some(({ id, listedModifiedMs }) =>
-        !stamps.has(id) || songNeedsReread({ addedAt: stamps.get(id) }, listedModifiedMs ?? 0),
-      ));
+    refreshSideArt = sideFiles !== (before ?? hashKey(''));
+    changed = selected.length !== stamps.size || refreshSideArt || selected.some(({ id, listedModifiedMs, listedSize }) => {
+      const old = stamps.get(id);
+      return !old || (!!listedSize && !old.localFileBytes) || songNeedsReread(old, listedModifiedMs ?? 0, listedSize);
+    });
   } else {
     device = await listDevice();
     changed =
-      device.length !== stamps.size || device.some((f) => stamps.get(f.id) !== f.mtime);
+      device.length !== stamps.size || device.some(f => {
+        const old = stamps.get(f.id);
+        return old?.addedAt !== f.mtime || old.localUri !== f.uri;
+      });
   }
   checkScan(current);
-  await setItem(`${CHECKED_KEY}.${name}`, String(Date.now())).catch(() => {});
-  if (!changed && !force) return false;
+  const upgradeKey = `${TAG_UPGRADE_KEY}.${name}`;
+  const upgrade = (await getItem(upgradeKey)) !== '1';
+  const again = upgrade ? await Db.songsForTagUpgrade(src) : new Set<string>();
+  checkScan(current);
+  if (!changed && !force && !again.size) {
+    await setItem(`${CHECKED_KEY}.${name}`, String(Date.now())).catch(() => {});
+    if (upgrade) await setItem(upgradeKey, '1');
+    return false;
+  }
 
   const old = await Db.loadCatalog<LocalAlbum, LocalArtist>(CATALOG_DIR, name);
   const previous: Previous = {
+    srcName: name,
+    albumStamps: new Map((old?.albums ?? []).flatMap(a => a.sideStamp ? [[a.id, a.sideStamp] as const] : [])),
+    artistStamps: new Map((old?.artists ?? []).flatMap(a => a.sideStamp ? [[a.id, a.sideStamp] as const] : [])),
+    upgrades: again,
     songs: new Map((old?.songs ?? []).map((s) => [s.id, s])),
     covers: new Map(
       (old?.albums ?? []).flatMap((a) => (a.coverUri ? [[a.id, a.coverUri] as [string, string]] : [])),
@@ -1252,8 +1324,8 @@ export async function refreshSource(sourceMode: string, uris: string[], force = 
       }
       if (uris.length > 1) {
         checkScan(current);
-        const merged = mergeCatalogs(perFolder);
-        await timed('local scan · folder DB write', () => saveCatalogToDisk('folder', setKey, merged));
+        const merged = mergeCatalogs(perFolder, stamps);
+        await timed('local scan · folder DB write', () => saveCatalogToDisk('folder', setKey, merged, current, previous));
       }
     } finally {
       useScanProgress.getState().done();
@@ -1330,10 +1402,20 @@ async function loadCoverIndex(src: Db.Source, current = scanOwner()): Promise<vo
     Db.coverRows<LocalArtist>(src, 'artists'),
   ]);
   checkScan(current);
-  for (const a of albums) registerCover(a.id, a.coverUri);
-  for (const a of artists) {
-    if (a.ownImage) replaceCover(a.id, a.coverUri);
-    else registerCover(a.id, a.coverUri);
+  publishLocalCovers(albums, artists);
+}
+
+/** Publish only after a successful transaction. A local scan can replace its
+ * own earlier picture but not a downloaded or manually assigned one. */
+function publishLocalCovers(albums: LocalAlbum[], artists: LocalArtist[]) {
+  for (const group of [albums, artists]) {
+    for (const item of group) {
+      const before = localCoverUrl(item.id);
+      if (before?.startsWith(COVERS_DIR)) {
+        if (item.coverUri) replaceCover(item.id, item.coverUri);
+        else forgetCover(item.id);
+      } else registerCover(item.id, item.coverUri);
+    }
   }
 }
 
@@ -1464,14 +1546,21 @@ function dbName(sourceMode: string, uri?: string): string {
  */
 const TAG_READER = '2';
 const TAG_READER_KEY = 'resonus.localTagReader';
+const TAG_UPGRADE_KEY = 'resonus.localTags.v22Discs';
 const NON_ID3 = /\.(m4a|mp4|alac|flac)$/i;
 
-async function saveCatalogToDisk(sourceMode: string, uri: string | undefined, catalog: LocalCatalog): Promise<void> {
+async function saveCatalogToDisk(sourceMode: string, uri: string | undefined, catalog: LocalCatalog,
+  current = scanOwner(), previous?: Previous): Promise<void> {
+  checkScan(current);
   await FileSystem.makeDirectoryAsync(CATALOG_DIR, { intermediates: true });
   // The database commits all three tables atomically. Propagate failures so a
   // manual rescan never claims success when the previous catalog was retained.
-  await Db.saveCatalog(CATALOG_DIR, dbName(sourceMode, uri), catalog);
+  const name = dbName(sourceMode, uri);
+  await Db.saveCatalog(CATALOG_DIR, name, catalog, current, previous?.srcName === name ? previous.songs : undefined);
+  checkScan(current);
+  if (!previous || previous.srcName === name) publishLocalCovers(catalog.albums, catalog.artists);
   await setItem(`${TAG_READER_KEY}.${dbName(sourceMode, uri)}`, TAG_READER);
+  await setItem(`${TAG_UPGRADE_KEY}.${dbName(sourceMode, uri)}`, '1');
   await setItem(`${CHECKED_KEY}.${dbName(sourceMode, uri)}`, String(Date.now()));
 }
 

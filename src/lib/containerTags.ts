@@ -103,6 +103,12 @@ export function parseIlst(ilst: Uint8Array, withCover: boolean): ID3Tags {
           // Two reserved bytes, then the track and the total, 16 bits each.
           if (value.length >= 4) tags.track = ((value[2] << 8) | value[3]) || undefined;
           break;
+        case 'disk':
+          if (value.length >= 4) tags.discNumber = ((value[2] << 8) | value[3]) || undefined;
+          break;
+        case '©gen':
+          tags.genre = text();
+          break;
         case '©lyr':
           tags.lyrics = text();
           break;
@@ -186,6 +192,13 @@ export function parseVorbisComment(block: Uint8Array, tags: ID3Tags = {}): ID3Ta
         break;
       case 'TRACKNUMBER':
         tags.track ??= parseInt(value, 10) || undefined;
+        break;
+      case 'DISCNUMBER':
+      case 'DISC':
+        tags.discNumber ??= parseInt(value, 10) || undefined;
+        break;
+      case 'GENRE':
+        tags.genre ??= value;
         break;
       case 'DATE':
       case 'YEAR':

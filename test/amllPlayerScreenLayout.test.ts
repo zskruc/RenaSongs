@@ -3,10 +3,14 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
+import { isLiveRadio } from '../src/lib/backgroundPlayback';
+import { songContentKind } from '../src/lib/contentKind';
+import { DEFAULT_PLAYER_LAYOUT, PLAYER_LAYOUT_PRESETS, playerLayoutFor } from '../src/lib/playerControlLayout';
 import * as layoutRules from '../src/lib/amllPlayerLayout';
 import { songAlbumHref } from '../src/lib/albumHref';
 import { artistTargets, type ArtistTarget } from '../src/lib/artistNav';
 import type { Song } from '../src/api/subsonic';
+import { defaultCustomizationBoundary } from './helpers/defaultCustomizationBoundary';
 import { nativeMeasureBoundary } from './helpers/nativeMeasureBoundary';
 
 type Element = { type: unknown; props: Record<string, any> };
@@ -44,7 +48,7 @@ function harness() {
   const song: Song = { id: 'song', title: 'Title', artist: 'Artist', duration: 277 };
   const player = { song: song as Song | null, isPlaying: false, isBuffering: false, durationSec: 277, shuffle: false, repeat: 'off',
     toggle() {}, next() {}, previous() {}, toggleShuffle() {}, cycleRepeat() {} };
-  const settings = { showAudioQuality: false, showSystemVolume: false, fitCoverArt: false, marqueeTitles: false, fullScreenArtwork: false };
+  const settings = { playerLayout: DEFAULT_PLAYER_LAYOUT, showAudioQuality: false, showSystemVolume: false, fitCoverArt: false, marqueeTitles: false, fullScreenArtwork: false };
   const dimensions = { width: 384, height: 832, fontScale: 1 };
   const safeArea = { top: 24, bottom: 16, left: 0, right: 0 };
   const values: Mutable[] = [];
@@ -91,12 +95,17 @@ function harness() {
       transitionProps = props; return transition;
     } },
     '@/hooks/useDominantColor': { useCoverTint: () => ({ known: false }) },
-    '@/hooks/useLyrics': { useLyrics: () => ({}) },
+    '@/hooks/usePlaybackLyrics': { usePlaybackLyrics: () => ({}) },
     '@/hooks/useMenuPresentationActive': { useMenuPresentationActive: () => menuActive },
+    '@/components/PlayerCarousel': { PlayerCarousel: 'PlayerCarousel' },
+    '@/components/AmllPlayerShortcut': { AmllPlayerShortcut: 'Shortcut' },
     '@/components/PlainLyrics': { PlainLyrics: 'PlainLyrics' },
     '@/components/SkipPeek': { useSkipPeek: () => ({ show() {}, hide() {}, content: null }) },
     '@/i18n': { useT: () => (text: string) => text },
     '@/lib/amllPlayerLayout': layoutRules,
+    '@/lib/playerControlLayout': { playerLayoutFor },
+    '@/lib/currentContentKind': { getSongContentKind: songContentKind },
+    '@/lib/backgroundPlayback': { isLiveRadio },
     '@/lib/amllLyricPlayback': { seekAndPlayAmllLyricLine() {} },
     '@/lib/artistNav': { artistTargets },
     '@/lib/format': { formatGroupedDeviceLabel: () => '' },
@@ -116,7 +125,7 @@ function harness() {
     '@/store/upnp': { useUpnp: (select: (state: object) => unknown) => select({ connected: false, devices: [] }) },
     '../../modules/liquid-glass': { PlayerSurfaceClipView: 'SurfaceClip', isNativePlayerSurfaceClipAvailable: true },
   };
-  for (const name of ['AmllPlayerBackground', 'AmllSlider', 'AudioQualityBadge', 'Cover', 'FullScreenPlayerArtwork', 'MarqueeText', 'OutputSheet',
+  for (const name of ['AmllPlayerBackground', 'AmllSlider', 'AudioQualityBadge', 'Cover', 'FullScreenPlayerArtwork', 'PlayerVinyl', 'MarqueeText', 'OutputSheet',
     'PlayerAudioQualitySheet', 'PlayerAudioSpectrum', 'PlayerSystemVolume', 'SeekBar', 'SpeedSheet']) {
     dependencies[`@/components/${name}`] = { [name]: name };
   }
@@ -164,6 +173,8 @@ test('the actual screen uses full-window portrait anchors and retains one fixed 
   const image = find(tree, 'Cover')[0];
   assert.equal(find(tree, 'Cover').length, 1);
   assert.equal(image.props.size, 336);
+  assert.equal(image.props.square, true, 'the moving artwork frame owns the image corners');
+  assert.equal(image.props.style.borderRadius, undefined);
   assert.equal(find(tree, 'Controls')[0].props.width, 384);
   const frame = find(tree, 'AnimatedView').find((node) => node.props.ref && node.props.collapsable === false)!;
   assert.equal(frame.props.style.left, 24);
@@ -349,8 +360,10 @@ test('removed mode controls remain available through the existing More menu in c
       assert.equal(prop in controls.props, false, `${prop} is not retained on hidden transport controls`);
     }
     const menus = find(tree, 'More');
-    menus[lyrics ? 0 : menus.length - 1].props.onPress();
+    const ack = () => {};
+    menus[lyrics ? 0 : menus.length - 1].props.onPress(ack);
     const options = h.menuCalls.at(-1)![2];
+    assert.equal(options.onNativeOpen, ack);
     assert.equal(options.playbackModes, true);
     assert.equal(options.presentation, 'card');
   }
@@ -484,4 +497,84 @@ test('metadata callbacks reject old song, covered, closing, preparing and unmoun
   assertBlocked(currentA);
   assert.equal(h.closeCalls(), 0);
 });
-import { defaultCustomizationBoundary } from './helpers/defaultCustomizationBoundary';
+
+test('custom cover and lyrics exchange touch ownership and keep the compact bar below the lyrics', () => {
+  const h = harness();
+  h.player.song!.album = 'Album';
+  h.settings.showSystemVolume = true;
+  h.settings.playerLayout = {
+    ...DEFAULT_PLAYER_LAYOUT, cover: PLAYER_LAYOUT_PRESETS.primuse, showAlbum: true, volumeBelow: true,
+    lyrics: { ...PLAYER_LAYOUT_PRESETS.extended, header: 'sleep' }, showLyricBar: true,
+  };
+  let tree = h.render();
+  assert.ok(find(tree, 'Text').some(label => label.props.children === 'Artist · Album'));
+  const cover = find(tree, 'Controls')[0];
+  assert.equal(cover.props.buttonLayout, h.settings.playerLayout.cover);
+  assert.equal(cover.props.volumeBelow, true);
+  assert.equal(cover.props.renderShortcut('shuffle', 'edge').props.active, true);
+  cover.props.onLyrics();
+  tree = h.render();
+  const [compact, hidden] = find(tree, 'Controls');
+  assert.equal(compact.props.active, true);
+  assert.equal(compact.props.buttonLayout, h.settings.playerLayout.lyrics);
+  assert.equal(compact.props.volume, undefined);
+  assert.equal(hidden.props.active, false);
+  assert.equal(hidden.props.progress.props.active, false);
+  const shortcut = find(tree, 'Shortcut').find(button => button.props.location === 'header')!;
+  assert.equal(shortcut.props.active, true);
+  shortcut.props.onSleep();
+  assert.ok(h.menuCalls.at(-1)![2].sleep);
+  compact.props.onLyrics();
+  tree = h.render();
+  const [hiddenLyrics, visible] = find(tree, 'Controls');
+  assert.equal(hiddenLyrics.props.active, false);
+  assert.equal(visible.props.active, true);
+  assert.equal(visible.props.volume.type, 'PlayerSystemVolume');
+});
+
+test('media layouts switch with the current track, including radio and landscape lyrics', () => {
+  const h = harness();
+  const podcast = { ...DEFAULT_PLAYER_LAYOUT, cover: PLAYER_LAYOUT_PRESETS.minimal, lyrics: PLAYER_LAYOUT_PRESETS.extended };
+  const radio = { ...DEFAULT_PLAYER_LAYOUT, cover: PLAYER_LAYOUT_PRESETS.primuse };
+  h.settings.playerLayout = { ...DEFAULT_PLAYER_LAYOUT, overrides: { podcast, radio } };
+  h.player.song = { id: 'pod', title: 'Podcast', podcastChannelId: 'show', url: 'https://audio.test/file', vod: true };
+  h.dimensions.width = 880; h.dimensions.height = 416;
+  assert.equal(find(h.render(), 'BottomActions')[0].props.buttonLayout, podcast.cover);
+  find(h.render(), 'Controls')[0].props.onLyrics();
+  assert.equal(find(h.render(), 'BottomActions')[0].props.buttonLayout, podcast.lyrics);
+  h.player.song = { id: 'stream', title: 'Station', url: 'https://audio.test/live' };
+  assert.equal(find(h.render(), 'BottomActions')[0].props.buttonLayout, radio.cover);
+  h.player.song = { id: 'music', title: 'Music' };
+  assert.equal(find(h.render(), 'BottomActions')[0].props.buttonLayout, DEFAULT_PLAYER_LAYOUT.cover);
+});
+
+test('artist display rules only change visible credit text, retaining the original artist picker IDs and names', () => {
+  const h = harness();
+  const artists = [{ id: 'first', name: 'North / West' }, { id: 'second', name: 'Guest' }];
+  h.player.song = { id: 'collaboration', title: 'Title', artist: 'North / West; Guest', artists };
+  Object.assign(h.settings, { artistNameDisplay: { enabled: true, separators: [';', '/'], protectedNames: [], joiner: ' · ' } });
+  const link = metadataLinks(h.render()).find(node => node.props.accessibilityLabel === 'North / West · Guest');
+  assert.ok(link);
+  assert.equal(find(link, 'Text')[0].props.children, 'North / West · Guest');
+  link.props.onPress();
+  assert.deepEqual(h.artistPickers, [artists]);
+  assert.equal(h.player.song.artist, 'North / West; Guest');
+});
+
+test('the optional carousel stays off by default and yields to lyrics, background and spoken audio', () => {
+  const h = harness();
+  assert.equal(find(h.render(), 'PlayerCarousel').length, 0);
+  Object.assign(h.settings, { playerCarousel: { enabled: true } });
+  const current = () => find(h.render(), 'PlayerCarousel')[0];
+  assert.equal(current().props.active, true);
+  current().props.onLyrics();
+  assert.equal(current().props.active, false);
+  current().props.onLyrics();
+  assert.equal(current().props.active, true);
+  h.focused(false);
+  assert.equal(current().props.active, false);
+  h.focused(true);
+  h.player.song!.mediaKind = 'podcast';
+  assert.equal(current(), undefined);
+  h.unmount();
+});

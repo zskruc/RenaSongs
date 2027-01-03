@@ -70,7 +70,7 @@ export function FoldersBrowser() {
               // A local folder is a directory like any other, music loose
               // in it included; a server's root is its index of artists.
               params: local
-                ? { id: item.id, name: item.name }
+                ? { id: item.id || 'root', name: item.name, ...(item.id ? {} : { root: 'local' }) }
                 : { id: item.id, name: item.name, root: '1' },
             })
           }

@@ -37,6 +37,9 @@ function harness() {
       GlassBackdrop: () => { throw new Error('Settings rows must not sample their background separately'); },
       GlassSurface: () => { throw new Error('Settings panels must not allocate another glass renderer'); } },
     './SettingAnchor': { SettingAnchor: passthrough, SettingsAnchorProvider: passthrough },
+    'expo-router': { useRoute: () => ({ name: 'settings/index' }) },
+    '@/lib/glassSwitchSize': { GLASS_SWITCH_SIZE },
+    './SettingsInfoButton': { SettingsInfoButton: 'InfoButton' },
     './BackChevron': { BackChevron: 'Back' },
     './MenuGlassCard': { MenuMorphSurface: 'GlassMenu', menuGlassScrimColor: () => '#00000044' },
     './MenuMorphItem': { MenuMorphItem: 'Pressable' },
@@ -50,7 +53,7 @@ function harness() {
     './SettingsScrollPaddingContext': { SettingsScrollPaddingContext: React.createContext(0) },
     '@/hooks/useAccent': { useAccent: () => useTheme().accent },
     '@/hooks/useScreenBottomPadding': { useScreenBottomPadding: () => 160 }, '@/hooks/useScreenSize': { CONTENT_MAX_WIDTH: 720 },
-    '@/theme': { colors: palette, useTheme, useThemeMode: () => { useTheme(); return version ? 'light' : 'dark'; },
+    '@/theme': { colors: palette, themeMode: () => version ? 'light' : 'dark', useTheme, useThemeMode: () => { useTheme(); return version ? 'light' : 'dark'; },
       spacing: { xs: 4, sm: 8, md: 12, lg: 16, xl: 24 }, radius: { sm: 6, lg: 16, pill: 999 },
       fontSize: { xs: 12, sm: 14, md: 16, lg: 20, xl: 24 }, tracking: { heading: -0.1, title: -0.3 }, SCREEN_BOTTOM_PADDING: 160,
       themed: (factory: (colors: typeof palette) => any) => new Proxy({}, { get: (_, key) => factory(palette)[key] }) },
@@ -126,7 +129,7 @@ test('the settings screen uses one compact panel with right-aligned values and r
     const views = root.root.findAllByType('View' as any);
     const panels = views.filter((view) => flatten(view.props.style).backgroundColor === palette.surface);
     assert.equal(panels.length, 1);
-    assert.equal(flatten(panels[0].props.style).borderRadius, 12);
+    assert.equal(flatten(panels[0].props.style).borderRadius, 22);
     assert.equal(views.filter((view) => flatten(view.props.style).height === 0.5).length, 1);
     const rows = root.root.findAllByType('Pressable' as any);
     for (const row of rows) {
@@ -141,11 +144,11 @@ test('the settings screen uses one compact panel with right-aligned values and r
     const description = flatten(text('Choose how music is streamed.')?.props.style);
     const value = flatten(text('Original')?.props.style);
     assert.equal(title.color, palette.text);
-    assert.equal(title.fontWeight, '600');
+    assert.equal(title.fontWeight, '400');
     assert.ok(title.fontSize > description.fontSize);
     assert.equal(description.color, palette.textSecondary);
     assert.equal(text('Choose how music is streamed.')?.props.numberOfLines, undefined);
-    assert.equal(value.fontSize, description.fontSize);
+    assert.ok(title.fontSize > value.fontSize && value.fontSize > description.fontSize);
     assert.equal(value.textAlign, 'right');
     assert.equal(root.root.findByType('GlassSwitch' as any).props.value, true);
   } finally { await act(async () => root?.unmount()); }
@@ -231,7 +234,7 @@ test('closing a fine-tune pad stops the hold timer immediately and commits once 
     const up = root.root.findAllByType('GlassButton' as any).find((node) => typeof node.props.onPressIn === 'function')!;
     await act(async () => up.props.onPressIn());
     assert.equal(h.timers.size, 1);
-    assert.deepEqual(changes, []);
+    assert.equal(changes.length, 0);
     await act(async () => root.root.findByType('Modal' as any).props.onRequestClose());
     assert.deepEqual(changes, [4]);
     assert.equal(h.timers.size, 0);
@@ -240,6 +243,16 @@ test('closing a fine-tune pad stops the hold timer immediately and commits once 
     assert.deepEqual(changes, [4]);
     await act(async () => h.finish());
     assert.equal(root.root.findAllByType('GlassMenu' as any).length, 0);
+    // A slider change while the pad is closed must start the next draft
+    // from the saved value and leave the old repeat handler inactive.
+    await act(async () => root.update(React.createElement(h.UI.SliderRow, { label: 'Gain', value: 7, max: 10,
+      step: 1, fineTune: { step: 1, doneLabel: 'Done' }, formatValue: (value: number) => String(value), onChange: (value: number) => changes.push(value) })));
+    await act(async () => root.root.findByType('Pressable' as any).props.onPress());
+    const nextUp = root.root.findAllByType('GlassButton' as any).find((node) => typeof node.props.onPressIn === 'function')!;
+    await act(async () => nextUp.props.onPressIn());
+    await act(async () => nextUp.props.onPressOut());
+    assert.deepEqual(changes, [4, 8]);
+    assert.equal(h.timers.size, 0);
   } finally { await act(async () => root?.unmount()); }
 });
 
@@ -293,5 +306,60 @@ test('changed options and disabled state cannot be selected through retained pre
     const scrim = root.root.findByType('AnimatedView' as any);
     assert.equal(scrim.props.nativeID, 'resonus-menu-scrim');
     assert.equal(flatten(scrim.props.style).backgroundColor, '#00000044');
+  } finally { await act(async () => root?.unmount()); }
+});
+
+test('settings navigation uses one tint, aligns inset rules and renders help outside the switch target', async () => {
+  const h = harness(), { UI } = h;
+  let root!: ReactTestRenderer;
+  const toggles: boolean[] = [];
+  try {
+    await act(async () => {
+      root = create(React.createElement(UI.SettingsPage, { title: 'Settings' },
+        React.createElement(UI.SettingsGroup, { title: 'Playback', description: 'Applies to this device' },
+          React.createElement(UI.SettingRow, { icon: 'options-outline', label: 'Equalizer', chevron: true }),
+          React.createElement(UI.SettingRow, { icon: 'tv-outline', label: 'Player' }),
+          React.createElement(UI.SwitchList, { options: [{ label: 'Spectrum', value: false, help: 'Shows frequency bars.',
+            onChange: (next: boolean) => toggles.push(next) }] }))));
+    });
+    const icons = root.root.findAllByType('Icon' as any).filter((node) => node.props.name.endsWith('-outline'));
+    assert.equal(icons.length, 2);
+    for (const icon of icons) {
+      assert.equal(icon.props.color, h.palette.accent);
+      assert.equal(flatten(icon.parent!.props.style).width, 24);
+    }
+    const rules = root.root.findAllByType('View' as any).map((node) => flatten(node.props.style)).filter((style) => style.height === 0.5);
+    assert.deepEqual(rules.map((rule) => rule.marginStart), [52, 16]);
+    const action = root.root.findByType('Pressable' as any);
+    assert.equal(action.findAllByType('InfoButton' as any).length, 0);
+    assert.equal(root.root.findByType('InfoButton' as any).props.message, 'Shows frequency bars.');
+    assert.equal(action.props.accessibilityHint, 'Shows frequency bars.');
+    assert.equal(root.root.findAllByType('Text' as any).at(-1)?.props.children, 'Applies to this device');
+    await act(async () => action.props.onPress());
+    assert.deepEqual(toggles, [true]);
+  } finally { await act(async () => root?.unmount()); }
+});
+
+test('virtual settings rows retain the rounded ends but use a rectangular middle', async () => {
+  const { UI, palette } = harness();
+  let root!: ReactTestRenderer;
+  try {
+    await act(async () => {
+      root = create(React.createElement(UI.SettingsPage, { title: 'Rows' },
+        ...[[true, false], [false, false], [false, true], [true, true]].map(([first, last], key) =>
+          React.createElement(UI.SettingsListItem, { first, last, key }, 'Row'))));
+    });
+    const cells = root.root.findAllByType(UI.SettingsListItem)
+      .map(cell => flatten(cell.findAllByType('View' as any)[0].props.style));
+    assert.equal(cells.length, 4);
+    assert.ok(cells.every(c => c.backgroundColor === palette.surface && c.overflow === 'hidden'));
+    assert.equal(cells[0].borderRadius, 22);
+    assert.equal(cells[0].borderBottomRightRadius, 0);
+    assert.equal(Object.keys(cells[1]).some(key => key.endsWith('Radius')), false);
+    assert.equal(cells[2].borderTopLeftRadius, 0);
+    assert.equal(cells[2].borderRadius, 22);
+    assert.equal(cells[3].borderRadius, 22);
+    assert.equal(cells[3].borderTopRightRadius, undefined);
+    assert.equal(cells[3].borderBottomRightRadius, undefined);
   } finally { await act(async () => root?.unmount()); }
 });

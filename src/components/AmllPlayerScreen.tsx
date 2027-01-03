@@ -19,10 +19,16 @@ import { GestureDetector } from 'react-native-gesture-handler';
 
 import { CACHED_COVER, COVER, songCoverUrl } from '@/api/data';
 import { AmllPlayerBackground } from '@/components/AmllPlayerBackground';
+import { AmllPlayerShortcut } from '@/components/AmllPlayerShortcut';
+import { playerLayoutFor, type PlayerAction } from '@/lib/playerControlLayout';
+import { isLiveRadio } from '@/lib/backgroundPlayback';
+import { getSongContentKind } from '@/lib/currentContentKind';
 import { AmllSlider } from '@/components/AmllSlider';
 import { AudioQualityBadge } from '@/components/AudioQualityBadge';
 import { Cover } from '@/components/Cover';
 import { FullScreenPlayerArtwork } from '@/components/FullScreenPlayerArtwork';
+import { PlayerCarousel } from '@/components/PlayerCarousel';
+import { PlayerVinyl } from '@/components/PlayerVinyl';
 import { AmllPlayerControls, AmllPlayerBottomActions, AmllPlayerFavoriteButton, AmllPlayerMoreButton } from '@/components/AmllPlayerControls';
 import { SyncedLyricsView } from '@/components/LyricsCard';
 import { MarqueeText } from '@/components/MarqueeText';
@@ -34,7 +40,7 @@ import { SeekBar } from '@/components/SeekBar';
 import { SpeedSheet } from '@/components/SpeedSheet';
 import { useAmllPlayerTransition } from '@/hooks/useAmllPlayerTransition';
 import { useCoverTint } from '@/hooks/useDominantColor';
-import { useLyrics } from '@/hooks/useLyrics';
+import { usePlaybackLyrics } from '@/hooks/usePlaybackLyrics';
 import { useMenuPresentationActive } from '@/hooks/useMenuPresentationActive';
 import { useDisplaySong } from '@/hooks/useLocalMetadata';
 import { PlainLyrics } from '@/components/PlainLyrics';
@@ -51,6 +57,7 @@ import { useJukebox } from '@/store/jukebox';
 import { useArtistPicker } from '@/store/artistPicker';
 import { currentSong, useLiveInfo, usePlayerStore } from '@/store/player';
 import { useSettings } from '@/store/settings';
+import { artistNameLabel } from '@/lib/artistNameDisplay';
 import { useSongMenu } from '@/store/songMenu';
 import { useToast } from '@/store/toast';
 import { useUpnp } from '@/store/upnp';
@@ -69,6 +76,7 @@ export function AmllPlayerScreen() {
   const t = useT();
   const song = usePlayerStore(currentSong);
   const displayed = useDisplaySong(song);
+  const artistNameDisplay = useSettings(s => s.artistNameDisplay);
   const live = useLiveInfo(song);
   const playing = usePlayerStore((state) => state.isPlaying);
   const buffering = usePlayerStore((state) => state.isBuffering);
@@ -77,11 +85,19 @@ export function AmllPlayerScreen() {
   const next = usePlayerStore((state) => state.next);
   const previous = usePlayerStore((state) => state.previous);
   const openMenu = useSongMenu((state) => state.open);
+  const layouts = useSettings((state) => state.playerLayout);
+  const carousel = useSettings(state => state.playerCarousel);
+  const liveStream = isLiveRadio(song);
+  const kind = liveStream ? 'radio' : getSongContentKind(displayed);
+  const config = playerLayoutFor(layouts, kind);
   const showQuality = useSettings((state) => state.showAudioQuality);
   const showVolume = useSettings((state) => state.showSystemVolume);
   const fitCover = useSettings((state) => state.fitCoverArt);
   const fullScreenArtwork = useSettings((state) => state.fullScreenArtwork);
+  const artworkStyle = useSettings((state) => state.playerArtworkStyle);
+  const showVinyl = !!song && (artworkStyle === 'vinyl' || artworkStyle === 'coloredVinyl');
   const marquee = useSettings((state) => state.marqueeTitles);
+  const lyricsSpacing = useSettings((state) => state.lyricsSpacing);
   const upnpConnected = useUpnp((state) => state.connected);
   const upnpDevice = useUpnp((state) => state.connected
     ? state.devices.find((device) => device.id === state.deviceId) ?? null : null);
@@ -112,13 +128,18 @@ export function AmllPlayerScreen() {
     viewportHeight: window.height, topInset: insets.top,
     height: Math.max(1, window.height - insets.top - insets.bottom - AMLL_TOP_PADDING),
     fontScale: window.fontScale, showVolume, showQuality,
-  }), [window.width, window.height, window.fontScale, insets.left, insets.right, insets.top, insets.bottom, showVolume, showQuality]);
+    volumeBelow: config.volumeBelow, hasBar: config.cover.bar.length > 0,
+    lyricBar: config.showLyricBar, lyricHasBar: (config.lyrics ?? config.cover).bar.length > 0,
+  }), [window.width, window.height, window.fontScale, insets.left, insets.right, insets.top, insets.bottom, showVolume, showQuality, config]);
   const headerArea = useMemo(() => amllPlayerHeaderArea(layout, showLyrics, insets.top, insets.left),
     [layout, showLyrics, insets.top, insets.left]);
   const columnOffset = useSharedValue(0);
   const lyricProgress = useSharedValue(0);
   const playbackCoverScale = useSharedValue(playing ? 1 : .85);
   const horizontal = layout.horizontal;
+  const lyricButtons = config.lyrics ?? config.cover;
+  const mainButtons = horizontal && showLyrics ? lyricButtons : config.cover;
+  const lyricControls = !horizontal && config.showLyricBar;
   const readArtwork = useCallback(() => {
     'worklet';
     if (!artworkFrameRef()) return null;
@@ -155,10 +176,11 @@ export function AmllPlayerScreen() {
   const controlPalette = useMemo(() => cover && !cover.startsWith(CACHED_COVER) && coverTint.known
     ? buildPlayerPalette(coverTint.color, true) : null, [cover, coverTint.color, coverTint.known]);
   const trackTint = controlPalette?.accent ?? INK;
-  const lyrics = useLyrics(song ?? undefined);
+  const lyrics = usePlaybackLyrics(song ?? undefined, active && showLyrics);
   const title = live?.title || displayed?.title || t('Now playing');
-  const artist = live?.artist || displayed?.artist || t('Unknown artist');
-  const liveStream = !!song?.url && !song.vod;
+  const artist = live?.artist || artistNameLabel(displayed?.artist, artistNameDisplay, song ?? undefined) || t('Unknown artist');
+  const subtitle = config.showAlbum && !liveStream && displayed?.album
+    ? [artist, displayed.album].join(' · ') : artist;
   const artists = useMemo(() => song && !liveStream ? artistTargets(song) : [], [song, liveStream]);
   const openArtistPicker = useArtistPicker((state) => state.open);
   const metadataBinding = useMemo(() => ({ song, interactive }), [song, interactive]);
@@ -177,7 +199,9 @@ export function AmllPlayerScreen() {
     pushOnce(songAlbumHref(song.albumId, song.id));
   }, [metadataBinding, interactive, liveStream, song]);
   const controlsActive = interactive && (!showLyrics || horizontal);
-  const skipPeek = useSkipPeek(controlsActive, song?.id);
+  const lyricControlsActive = interactive && showLyrics && lyricControls;
+  const skipPeek = useSkipPeek(!menuActive && (controlsActive || lyricControlsActive), song,
+    horizontal ? 'horizontal' : showLyrics ? 'lyrics' : 'player');
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => setForeground(state === 'active'));
@@ -220,7 +244,8 @@ export function AmllPlayerScreen() {
     left: horizontal ? interpolate(lyricProgress.value, [0, 1], [layout.centeredColumnLeft, 0]) : 0,
   }));
   const compactMetaStyle = useAnimatedStyle(() => ({ opacity: lyricProgress.value }));
-  const squareArtStyle = useAnimatedStyle(() => ({ opacity: artFillsScreen ? lyricProgress.value : 1 }));
+  const squareArtStyle = useAnimatedStyle(() => ({ opacity: artFillsScreen || showVinyl ? lyricProgress.value : 1 }));
+  const vinylArtStyle = useAnimatedStyle(() => ({ opacity: 1 - lyricProgress.value }));
   const bigMetaStyle = useAnimatedStyle(() => ({ opacity: horizontal ? 1 : 1 - lyricProgress.value }));
   const lyricsStyle = useAnimatedStyle(() => ({
     opacity: lyricProgress.value,
@@ -230,12 +255,12 @@ export function AmllPlayerScreen() {
     top: layout.controlsTop,
     opacity: horizontal ? 1 : 1 - lyricProgress.value,
   }));
-  const canSpeed = (!song?.url || song?.vod) && !upnpConnected && !jukebox;
-  const showMenu = useCallback(() => {
+  const canSpeed = !liveStream && !upnpConnected && !jukebox;
+  const showMenu = useCallback((onNativeOpen?: () => void) => {
     if (!song || !interactive) return;
     openMenu(song, undefined, {
       lyrics: () => { setLyricsMounted(true); setShowLyrics(true); },
-      playbackModes: true, playerMenu: true, presentation: 'card', showLyrics: !song.url, queue: true,
+      onNativeOpen, playbackModes: true, playerMenu: true, presentation: 'card', showLyrics: !song.url, queue: true,
       devices: () => setOutputOpen(true), speed: canSpeed ? () => openSpeed.current() : undefined,
     });
   }, [song, interactive, openMenu, canSpeed]);
@@ -268,6 +293,18 @@ export function AmllPlayerScreen() {
     });
   }, [song?.id, interactive]);
 
+  const shortcut = (action: PlayerAction | null, location: 'bar' | 'header' | 'edge', enabled: boolean) => {
+    if (!action || !song) return null;
+    if (action === 'favorite') return song.url ? null : (
+      <AmllPlayerFavoriteButton id={song.id} starred={!!song.starred} flat={location !== 'header'}
+        active={enabled} playlistSong={song} />
+    );
+    return <AmllPlayerShortcut key={action} action={action} location={location} song={song} active={enabled}
+      showLyrics={showLyrics} canSpeed={canSpeed} remote={upnpConnected || jukebox}
+      onLyrics={switchLyrics} onOutput={() => setOutputOpen(true)} onSpeed={() => openSpeed.current()}
+      onSleep={() => openMenu(song, undefined, { playerMenu: true, presentation: 'card', sleep: true })} />;
+  };
+
   const metadata = (compact: boolean) => (
     <View style={[styles.metadataRow, !compact && !horizontal && { marginRight: -8, gap: 0 }]}>
       <View style={styles.metadataText}>
@@ -282,12 +319,13 @@ export function AmllPlayerScreen() {
         {artists.length ? (
           <Pressable accessibilityRole="link" accessibilityLabel={artist} disabled={!interactive}
             onPress={goArtist} style={styles.metadataLink}>
-            <Text numberOfLines={1} style={compact ? styles.compactArtist : styles.artist}>{artist}</Text>
+            <Text numberOfLines={1} style={compact ? styles.compactArtist : styles.artist}>{subtitle}</Text>
           </Pressable>
-        ) : <Text numberOfLines={1} style={compact ? styles.compactArtist : styles.artist}>{artist}</Text>}
+        ) : <Text numberOfLines={1} style={compact ? styles.compactArtist : styles.artist}>{subtitle}</Text>}
       </View>
-      {!compact && song && !song.url ? <AmllPlayerFavoriteButton id={song.id} starred={!!song.starred}
-        active={interactive} playlistSong={song} /> : null}
+      {compact
+        ? (config.lyrics || config.showLyricBar) && shortcut(lyricButtons.header, 'header', interactive && showLyrics)
+        : shortcut(mainButtons.header, 'header', controlsActive)}
       <AmllPlayerMoreButton label={t('More options')} onPress={showMenu} active={interactive}
         viewportWidth={window.width} viewportHeight={window.height} />
     </View>
@@ -297,13 +335,14 @@ export function AmllPlayerScreen() {
   // Visibility pauses their clocks; removing the mask here exposes a blank patch.
   const lyricContent = lyricsMounted ? (
     lyrics.data?.lines.length ? (lyrics.data.synced ? (
-      <SyncedLyricsView key={song?.id} translationProvider={lyrics.data.translationProvider} lines={lyrics.data.lines} large
+      <SyncedLyricsView key={song?.id} origin={lyrics.origin} mismatch={lyrics.mismatch} translationProvider={lyrics.data.translationProvider} lines={lyrics.data.lines} large
         nested={!horizontal && layout.scrollable} appearance="amll" active={interactive && showLyrics} onLinePress={playFromLyric} focusAnchor={horizontal ? 0.42 : 0.1}
         shareSong={focused && foreground && showLyrics ? song : null} />
     ) : (
       <ScrollView key={song?.id} nestedScrollEnabled showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.plainLyricsContent}>
-        <PlainLyrics style={styles.plainLyrics} lyrics={lyrics.data} selectable={interactive && focused && foreground && showLyrics} />
+        <PlainLyrics amll active={interactive && focused && foreground && showLyrics} style={[styles.plainLyrics, { lineHeight: 46 + lyricsSpacing }]}
+          lyrics={lyrics.data} selectable={interactive && focused && foreground && showLyrics} />
       </ScrollView>
     )) : (
       <View style={styles.lyricsEmpty}>
@@ -312,6 +351,53 @@ export function AmllPlayerScreen() {
       </View>
     )
   ) : null;
+
+  // When enabled, the portrait lyrics controls cross-fade with the cover set.
+  // Only the visible set owns touch, accessibility, skip previews and the seek clock.
+  const controls = (compact: boolean) => {
+    const enabled = compact ? lyricControlsActive : controlsActive;
+    return (
+      <AmllPlayerControls width={layout.leftWidth} viewportWidth={window.width} viewportHeight={layout.referenceHeight}
+        compactLyrics={compact} volumeBelow={config.volumeBelow} buttonLayout={compact ? lyricButtons : mainButtons}
+        renderShortcut={(action, location) => shortcut(action, location, enabled)}
+        horizontal={horizontal} fontScale={window.fontScale} playing={playing} buffering={buffering}
+        onPrevious={previous} onToggle={toggle} onNext={next} onLongPressPlay={stop}
+        bindSkip={skipPeek.bind} spokenButton={skipPeek.spokenButton} skipPreview={enabled ? skipPeek.content : null}
+        showLyrics={showLyrics} onLyrics={switchLyrics} onOutput={() => setOutputOpen(true)}
+        onQueue={() => pushOnce('/queue')} outputLabel={remoteName ? `${t('Devices')}: ${remoteName}` : t('Devices')}
+        active={enabled}
+        progress={<SeekBar holdSeek={enabled ? skipPeek.hold : undefined} duration={durationSec || song?.duration || 0} active={enabled} tint={trackTint}
+          textTint={SECONDARY} mutedTrackTint={TRACK} sliderComponent={AmllSlider}
+          centerAccessory={showQuality && song
+            ? <AudioQualityBadge song={song} compact dark onPress={() => openQuality.current()} color={SECONDARY} /> : undefined}
+          style={{ height: layout.seekHeight }} />}
+        volume={showVolume && !compact ? <PlayerSystemVolume tint={INK} trackTint={trackTint} active={enabled}
+          mutedTrackTint={TRACK} sliderComponent={AmllSlider} showLabel={false}
+          style={{ height: layout.volumeHeight }} /> : undefined} />
+    );
+  };
+
+  const artworkButton = (
+    <Pressable accessibilityRole="button" accessibilityLabel={showLyrics ? t('Show cover') : t('Lyrics')}
+      accessibilityActions={[{ name: 'dismiss', label: t('Close') }]}
+      onAccessibilityAction={(event) => {
+        if (event.nativeEvent.actionName === 'dismiss') closeAccessiblePlayer();
+      }}
+      onAccessibilityEscape={closeAccessiblePlayer}
+      onPress={switchLyrics} onLongPress={() => showMenu()} style={styles.coverPressable}>
+      <Animated.View style={[StyleSheet.absoluteFill, squareArtStyle]}>
+        <Cover uri={cover} size={layout.largeCover.size} transition={0}
+          contentFit={fitCover ? 'contain' : 'cover'} autoplay={decorativeActive && playing && !artFillsScreen && !showVinyl}
+          preferStatic={artFillsScreen || showVinyl}
+          square style={{ width: '100%', height: '100%' }} />
+      </Animated.View>
+      {showVinyl ? <Animated.View style={[StyleSheet.absoluteFill, vinylArtStyle]} pointerEvents="none">
+        <PlayerVinyl uri={cover} size={layout.largeCover.size} colored={artworkStyle === 'coloredVinyl'}
+          tint={coverTint.known ? coverTint.color : '#695682'} playing={playing} visible={decorativeActive && !showLyrics} />
+      </Animated.View> : null}
+      <PlayerAudioSpectrum active={decorativeActive && !showLyrics && !showVinyl} />
+    </Pressable>
+  );
 
   const playerContent = (
       <GestureDetector gesture={transition.handleGesture}>
@@ -337,21 +423,16 @@ export function AmllPlayerScreen() {
                   style={{ position: 'absolute', left: layout.coverFrame.x, top: layout.coverFrame.y,
                     width: layout.coverFrame.size, height: layout.coverFrame.size }} />
                 <Animated.View style={[styles.cover, coverStyle, transition.artworkStyle, (!artFillsScreen || showLyrics) && styles.coverFrame]}>
-                  <Pressable accessibilityRole="button" accessibilityLabel={showLyrics ? t('Show cover') : t('Lyrics')}
-                    accessibilityActions={[{ name: 'dismiss', label: t('Close') }]}
-                    onAccessibilityAction={(event) => {
-                      if (event.nativeEvent.actionName === 'dismiss') closeAccessiblePlayer();
-                    }}
-                    onAccessibilityEscape={closeAccessiblePlayer}
-                    onPress={switchLyrics} onLongPress={showMenu} style={styles.coverPressable}>
-                    <Animated.View style={[StyleSheet.absoluteFill, squareArtStyle]}>
-                      <Cover uri={cover} size={layout.largeCover.size} transition={0}
-                        contentFit={fitCover ? 'contain' : 'cover'} autoplay={decorativeActive && playing && !artFillsScreen}
-                        preferStatic={artFillsScreen}
-                        style={{ width: '100%', height: '100%', borderRadius: 0 }} />
-                    </Animated.View>
-                    <PlayerAudioSpectrum active={decorativeActive && !showLyrics} />
-                  </Pressable>
+                  {carousel?.enabled && song && kind === 'music' ? (
+                    <PlayerCarousel config={carousel} size={layout.largeCover.size} song={song}
+                      active={interactive && !showLyrics && !horizontal && !menuActive}
+                      artist={artist} title={title} album={displayed?.album}
+                      onLyrics={switchLyrics} onArtist={artists.length ? goArtist : undefined}
+                      onAlbum={song.albumId ? goAlbum : undefined} onOutput={() => setOutputOpen(true)}
+                      onSpeed={canSpeed ? () => openSpeed.current() : undefined}>
+                      {artworkButton}
+                    </PlayerCarousel>
+                  ) : artworkButton}
                 </Animated.View>
                 {!horizontal ? (
                   <>
@@ -367,6 +448,13 @@ export function AmllPlayerScreen() {
                         top: layout.lyricsTop, height: layout.lyricsHeight }, lyricsStyle]}>
                       {lyricContent}
                     </Animated.View>
+                    {lyricControls && lyricsMounted && (
+                      <Animated.View pointerEvents={showLyrics ? 'auto' : 'none'}
+                        accessibilityElementsHidden={!showLyrics} importantForAccessibility={showLyrics ? 'auto' : 'no-hide-descendants'}
+                        style={[styles.controls, { top: layout.lyricControlsTop }, compactMetaStyle, transition.controlsMotionStyle]}>
+                        {controls(true)}
+                      </Animated.View>
+                    )}
                   </>
                 ) : null}
                 <Animated.View pointerEvents={horizontal || !showLyrics ? 'auto' : 'none'}
@@ -380,27 +468,14 @@ export function AmllPlayerScreen() {
                   accessibilityElementsHidden={!horizontal && showLyrics}
                   importantForAccessibility={horizontal || !showLyrics ? 'auto' : 'no-hide-descendants'}
                   style={[styles.controls, controlsStyle, transition.controlsMotionStyle]}>
-                  <AmllPlayerControls width={layout.leftWidth} viewportWidth={window.width} viewportHeight={layout.referenceHeight}
-                    horizontal={horizontal} fontScale={window.fontScale} playing={playing} buffering={buffering}
-                    onPrevious={previous} onToggle={toggle} onNext={next} onLongPressPlay={stop}
-                    onLongPressSkip={skipPeek.show} onReleaseSkip={skipPeek.hide} skipPreview={skipPeek.content}
-                    showLyrics={showLyrics} onLyrics={switchLyrics} onOutput={() => setOutputOpen(true)}
-                    onQueue={() => pushOnce('/queue')} outputLabel={remoteName ? `${t('Devices')}: ${remoteName}` : t('Devices')}
-                    active={controlsActive}
-                    progress={<SeekBar duration={durationSec || song?.duration || 0} active={controlsActive} tint={trackTint}
-                      textTint={SECONDARY} mutedTrackTint={TRACK} sliderComponent={AmllSlider}
-                      centerAccessory={showQuality && song
-                        ? <AudioQualityBadge song={song} compact dark onPress={() => openQuality.current()} color={SECONDARY} /> : undefined}
-                      style={{ height: layout.seekHeight }} />}
-                    volume={showVolume ? <PlayerSystemVolume tint={INK} trackTint={trackTint} active={controlsActive}
-                      mutedTrackTint={TRACK} sliderComponent={AmllSlider} showLabel={false}
-                      style={{ height: layout.volumeHeight }} /> : undefined} />
+                  {controls(false)}
                 </Animated.View>
               </View>
             </Animated.ScrollView>
           </Animated.View>
         </View>
         {horizontal ? <AmllPlayerBottomActions horizontal width={layout.innerWidth} viewportWidth={window.width}
+          buttonLayout={mainButtons} renderShortcut={(action, location) => shortcut(action, location, interactive)}
           viewportHeight={layout.referenceHeight} showLyrics={showLyrics}
           onLyrics={switchLyrics} onOutput={() => setOutputOpen(true)} onQueue={() => pushOnce('/queue')}
           outputLabel={remoteName ? `${t('Devices')}: ${remoteName}` : t('Devices')} active={interactive} /> : null}

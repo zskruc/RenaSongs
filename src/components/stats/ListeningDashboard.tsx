@@ -105,8 +105,8 @@ function Calendar({ data, range, at, language }: { data: ListeningReport; range:
     <View style={styles.calendarGrid}>{cells.map((cell) => { const tone = cell[calendarMetric] > 0 ? listeningHeatmapTone(theme.accent, theme.surface, cell[calendarMetric] / peak) : undefined; return <Pressable key={cell.key} disabled={!cell.enabled} accessibilityRole="button" accessibilityState={{ selected: day?.key === cell.key, disabled: !cell.enabled }}
       accessibilityLabel={cell.enabled ? t('{date}: {time}, {n} plays', { date: cell.key, time: duration(cell.seconds), n: cell.plays }) : cell.key}
       onPress={() => setChosenDay(cell.key)} style={styles.daySlot}>
-      {cell.insideMonth ? <View style={[styles.calendarDay, day?.key === cell.key && { borderColor: theme.text, borderWidth: 1.5 }]}>
-        {cell[calendarMetric] > 0 ? <View style={[styles.dayFill, { backgroundColor: tone?.backgroundColor }]} /> : null}
+      {cell.insideMonth ? <View style={[styles.calendarDay, tone && { backgroundColor: tone.backgroundColor },
+        day?.key === cell.key && { borderColor: theme.text, borderWidth: 1.5 }]}>
         <Text style={[styles.dayNumber, tone && { color: tone.color }, !cell.enabled && { color: theme.textMuted, opacity: 0.4 }]}>{cell.date}</Text>
       </View> : null}
     </Pressable>; })}</View>
@@ -115,6 +115,50 @@ function Calendar({ data, range, at, language }: { data: ListeningReport; range:
       {day ? <Text style={styles.detailValue}>{(day.seconds > 0 || day.plays > 0) ? `${duration(day.seconds)} · ${t('{n} plays', { n: day.plays })}` : t('No listening recorded')}</Text> : <View style={styles.legend}><Text style={styles.legendText}>{t('Less')}</Text>{[0.18, 0.4, 0.65, 0.9].map((opacity) => <View key={opacity} style={[styles.legendDot, { backgroundColor: theme.accent, opacity }]} />)}<Text style={styles.legendText}>{t('More')}</Text></View>}
     </View>
   </View>;
+}
+
+function ListeningDetailCharts({ details, language }: { details: ListeningReport['details']; language: string }) {
+  const t = useT(), theme = useTheme();
+  if (!details?.hourly.length) return <Text style={styles.hint}>{t('No hourly or genre details for this period.')} {t('These charts use listening recorded after this feature was added.')}</Text>;
+
+  const hours = new Map(details.hourly.map(({ hour, seconds }) => [hour, seconds]));
+  const busiest = details.hourly.reduce((peak, item) => item.seconds > peak.seconds ? item : peak);
+  const timeFormatter = new Intl.DateTimeFormat(language, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' });
+  const clock = (hour: number) => timeFormatter.format(Date.UTC(2026, 0, 1, hour));
+  const percentages = new Intl.NumberFormat(language, { style: 'percent', maximumFractionDigits: 1 });
+  return <>
+    <View style={styles.card}>
+      <Text accessibilityRole="header" style={styles.sectionTitle}>{t('Listening by hour')}</Text>
+      <Text style={styles.hint}>{t('Busiest hour: {hour}', { hour: clock(busiest.hour) })}</Text>
+      <View style={styles.hoursChart}>
+        {Array.from({ length: 24 }, (_, hour) => {
+          const seconds = hours.get(hour) ?? 0;
+          const duration = listeningDurationParts(seconds, language);
+          return <View key={hour} style={styles.chartColumn} accessible={seconds > 0}
+            accessibilityLabel={seconds > 0 ? `${clock(hour)} · ${duration.value} ${t(duration.unit)}` : undefined}>
+            <View style={[styles.chartBar, { height: seconds ? Math.max(3, 54 * seconds / busiest.seconds) : 2,
+              backgroundColor: theme.accent, opacity: hour === busiest.hour ? 1 : seconds ? 0.62 : 0.15 }]} />
+          </View>;
+        })}
+      </View>
+      <View style={styles.axis}>{[0, 6, 12, 18, 23].map((hour) =>
+        <Text key={hour} style={styles.axisText}>{clock(hour)}</Text>)}</View>
+    </View>
+    {details.genres.length > 0 && details.taggedSeconds > 0 ? <View style={styles.card}>
+      <Text accessibilityRole="header" style={styles.sectionTitle}>{t('Listening by genre')}</Text>
+      <Text style={styles.hint}>{t('Based on tracks with a genre tag.')}</Text>
+      {details.genres.map(({ genre, seconds }) => {
+        const ratio = seconds / details.taggedSeconds, percent = percentages.format(ratio);
+        return <View key={genre} style={styles.genre} accessible accessibilityLabel={`${genre}: ${percent}`}>
+          <View style={styles.genreLabel}><Text style={styles.genreName}>{genre}</Text><Text style={styles.hint}>{percent}</Text></View>
+          <View style={styles.genreTrack}>
+            <View style={[styles.genreFill, { width: `${ratio * 100}%`, backgroundColor: theme.accent }]} />
+          </View>
+        </View>;
+      })}
+    </View> : null}
+    <Text style={styles.hint}>{t('These charts use listening recorded after this feature was added.')}</Text>
+  </>;
 }
 
 export function ListeningDashboardHeader({ report, period, year, at, range, language, kind, pending, refreshing, error, controls, rankingControls, podium, onRefresh }: {
@@ -151,6 +195,7 @@ export function ListeningDashboardHeader({ report, period, year, at, range, lang
           <View style={styles.insight}><Text style={styles.hint}>{t('Average per active day')}</Text><Text style={styles.insightValue}>{(() => { const p = listeningDurationParts(insights?.dailyAverageSeconds ?? 0, language); return `${p.value} ${t(p.unit)}`; })()}</Text></View>
           <View style={styles.insight}><Text style={styles.hint}>{t('Longest listening streak')}</Text><Text style={styles.insightValue}>{t('{n} days', { n: insights?.longestStreak ?? 0 })}</Text></View>
         </View>
+        <ListeningDetailCharts details={report.details} language={language} />
       </> : <View style={[styles.card, styles.empty]}><Icon name="headset-outline" size={34} color={theme.accent} /><Text style={styles.emptyTitle}>{t('Your next listen starts the story')}</Text><Text style={styles.emptyDescription}>{t('No listening recorded in this period. Try another range or play something to start your report.')}</Text></View>}
     </>}
     {report && (report.seconds > 0 || report.plays > 0) ? <View style={styles.rankingHeader}>
@@ -174,8 +219,8 @@ const styles = themed((c) => ({
   segment: { flex: 1, minWidth: 0, minHeight: 38, borderRadius: 10, paddingHorizontal: 5, paddingVertical: 8, alignItems: 'center', justifyContent: 'center' },
   segmentText: { color: c.textSecondary, fontSize: 13, lineHeight: 18, textAlign: 'center' },
   metrics: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  metric: { width: '48%', flexGrow: 1, borderRadius: 18, padding: 15, minHeight: 108, backgroundColor: c.surface, overflow: 'hidden', gap: 14 },
-  metricTint: { position: 'absolute', top: 0, right: 0, left: 0, bottom: 0, opacity: 0.055 },
+  metric: { width: '48%', flexGrow: 1, borderRadius: 18, padding: 15, minHeight: 108, backgroundColor: c.surface, gap: 14 },
+  metricTint: { position: 'absolute', top: 0, right: 0, left: 0, bottom: 0, borderRadius: 18, opacity: 0.055 },
   metricLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   metricLabel: { color: c.textSecondary, fontSize: 13, lineHeight: 19, flex: 1 },
   metricValueRow: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', gap: 5 },
@@ -183,6 +228,12 @@ const styles = themed((c) => ({
   metricUnit: { color: c.textSecondary, fontSize: 12, lineHeight: 19 },
   pendingValue: { color: c.textMuted },
   card: { backgroundColor: c.surface, borderRadius: 20, padding: 16, gap: 14 },
+  hoursChart: { flexDirection: 'row', alignItems: 'flex-end', height: 54, gap: 3 },
+  genre: { gap: 6 },
+  genreLabel: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  genreName: { flex: 1, color: c.text, fontSize: fontSize.sm },
+  genreTrack: { height: 4, borderRadius: 2, backgroundColor: c.surfaceHighlight },
+  genreFill: { height: '100%', borderRadius: 2 },
   sectionTitle: { color: c.text, fontSize: fontSize.md, lineHeight: 23, fontWeight: '600' },
   hint: { color: c.textSecondary, fontSize: 12, lineHeight: 19 },
   chartReadout: { gap: 4, minHeight: 52 },
@@ -201,8 +252,7 @@ const styles = themed((c) => ({
   calendarGrid: { flexDirection: 'row', flexWrap: 'wrap' },
   daySlot: { width: '14.2857%', minHeight: 42, alignItems: 'center', justifyContent: 'center' },
   weekday: { color: c.textSecondary, fontSize: 11, lineHeight: 18 },
-  calendarDay: { width: 33, height: 33, borderRadius: 9, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  dayFill: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
+  calendarDay: { width: 33, height: 33, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
   dayNumber: { color: c.text, fontSize: 12, lineHeight: 18, fontWeight: '500' },
   calendarDetail: { minHeight: 54, justifyContent: 'center', gap: 6, paddingTop: 10, borderTopWidth: 0.5, borderTopColor: c.border },
   detailValue: { color: c.text, fontSize: 13, lineHeight: 20, fontWeight: '500' },

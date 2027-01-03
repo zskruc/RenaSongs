@@ -69,8 +69,13 @@ class PlayerSurfaceClipView(context: Context, appContext: AppContext) : ExpoView
     }
     if (changes and PlayerSurfaceClipBounds.CLIP != 0) {
       clipRect.set(bounds.left, bounds.top, bounds.right, bounds.bottom)
-      clipPath.rewind()
-      clipPath.addRoundRect(clipRect, bounds.radius, bounds.radius, Path.Direction.CW)
+      // Both player hosts settle to a square-cornered viewport. Only the
+      // moving surface needs a path, with subpixel edges that an integer
+      // Outline.setRoundRect would snap as the drag changes direction.
+      if (bounds.radius > 0f) {
+        clipPath.rewind()
+        clipPath.addRoundRect(clipRect, bounds.radius, bounds.radius, Path.Direction.CW)
+      }
       invalidate()
     }
   }
@@ -125,8 +130,8 @@ class PlayerSurfaceClipView(context: Context, appContext: AppContext) : ExpoView
     try {
       // Keep a hardware Canvas: TextureView's integrated texture layer obeys
       // this ancestor clip; do not request a software layer or a bitmap copy.
-      canvas.clipPath(clipPath)
-      super.draw(canvas)
+      val visible = if (bounds.radius > 0f) canvas.clipPath(clipPath) else canvas.clipRect(clipRect)
+      if (visible) super.draw(canvas)
     } finally {
       canvas.restoreToCount(save)
     }

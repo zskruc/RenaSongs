@@ -6,6 +6,7 @@ import * as React from 'react';
 import * as JSXRuntime from 'react/jsx-runtime';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import ts from 'typescript';
+import * as models from '../src/lib/metadata/models';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
@@ -96,7 +97,10 @@ function harness(params: Record<string, string> = {}, task = false, localize = t
     '@/theme': { useTheme: () => palette, themed: (make: any) => make(palette), fontSize: { sm: 12, md: 16, lg: 20, xs: 10 }, spacing: { sm: 4, md: 8, lg: 12 } },
     '@/hooks/useLiquidDock': { useLiquidDockScrollHandler: () => dockHandler }, '@/hooks/useScreenBottomPadding': { useScreenBottomPadding: () => 160 },
     '@/i18n': { useT: () => localize }, '@/store/auth': { useAuthStore: useAuth }, '@/store/metadataBulk': { useMetadataBulk: useStore },
-    '@/lib/metadata/repository': { metadataOperation }, '@/lib/metadata/models': { isMetadataCancelled: (error: unknown) => (error as Error)?.name === 'MetadataCancelled' },
+    '@/lib/metadata/repository': { metadataOperation }, '@/lib/metadata/models': models,
+    '@/store/metadataScraping': { openMetadataTarget: (value: unknown) => targets.push(plain(value)), useMetadataScraping: Object.assign(
+      (select: (state: unknown) => unknown) => select({ settings: models.DEFAULT_METADATA_SETTINGS, ready: true }),
+      { getState: () => ({ hydrate: async () => {} }) }) },
     '@/lib/metadata/catalog': {
       readMetadataCatalogPage: (...args: any[]) => { pages.push(args); return catalogReader(...args as Parameters<typeof catalogReader>); },
       listMetadataContainers: async (...args: any[]) => { containers.push(args); return { items: [{ id: 'container', name: 'Chosen container' }], nextOffset: undefined }; },
@@ -106,7 +110,6 @@ function harness(params: Record<string, string> = {}, task = false, localize = t
       loadBulkJob: async (id: string) => state.jobs.find((job: any) => job.id === id),
       readBulkJobItems: (...args: any[]) => { taskReads.push(args); return taskReader(...args as Parameters<typeof taskReader>); },
     },
-    '@/store/metadataScraping': { openMetadataTarget: (value: unknown) => targets.push(plain(value)) },
   };
   const UI = load('../src/components/metadata/MetadataUI.tsx', dependencies, timerBoundary);
   dependencies['@/components/metadata/MetadataUI'] = UI;
@@ -166,7 +169,7 @@ test('missing-fields range sends chosen fields to preview and task creation and 
   try {
     await act(async () => { root = create(React.createElement(h.Screen)); });
     await act(async () => { root.root.findByType('Switches' as any).props.options[0].onChange(true); });
-    await act(async () => { changeRange(root, 'missing'); button(root, 'Choose metadata fields').props.onPress(); });
+    await act(async () => { changeRange(root, 'missing'); root.root.findByProps({ label: 'Choose metadata fields' }).props.onPress(); });
     await act(async () => { root.root.findByType(h.UI.MetadataFields).props.onChange(['cover', 'lyrics']); });
     assert.deepEqual(plain(h.pages.at(-1)[0]), { kind: 'missing' }); assert.deepEqual(plain(h.pages.at(-1)[3].fields), ['cover', 'lyrics']);
     await act(async () => { button(root, 'Start scraping').props.onPress(); });

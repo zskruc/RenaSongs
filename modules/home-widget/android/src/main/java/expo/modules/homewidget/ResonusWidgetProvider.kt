@@ -91,6 +91,9 @@ open class ResonusWidgetProvider : AppWidgetProvider() {
     fun openApp(context: Context): PendingIntent {
       val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
         ?: Intent()
+      launch.resolveActivityInfo(context.packageManager, 0)?.let { info ->
+        info.targetActivity?.let { launch.setClassName(info.packageName, it) }
+      }
       launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
       return PendingIntent.getActivity(
         context,

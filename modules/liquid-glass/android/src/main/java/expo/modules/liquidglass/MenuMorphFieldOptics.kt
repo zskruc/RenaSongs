@@ -19,7 +19,9 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import com.kyant.backdrop.BackdropEffectScope
 import com.kyant.backdrop.RuntimeShaderCache
 import com.kyant.backdrop.effects.effect
+import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.highlight.HighlightStyle
+import expo.modules.liquidglass.menumotion.GlassPortalBlur
 import expo.modules.liquidglass.menumotion.GlassFieldTexture
 import expo.modules.liquidglass.menumotion.GlassGaussianField
 import expo.modules.liquidglass.menumotion.GlassMorphFrame
@@ -31,7 +33,8 @@ import kotlin.math.max
  * supplies its immutable epoch scale and committed physical material origin. */
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 internal class MenuMorphFieldOptics {
-  private val texture = GlassFieldTexture()
+  // Borrow the portal's field for this frame. Only the portal releases it.
+  private var frameTexture: GlassFieldTexture? = null
   private val incoming = RectF()
   private val source = RectF()
   private var fieldOriginX = 0f
@@ -44,6 +47,8 @@ internal class MenuMorphFieldOptics {
   private var ready = false
   private var lastField: GlassGaussianField? = null
   private var pressShader: RuntimeShader? = null
+  private val strokeShader by lazy { runCatching { RuntimeShader(MenuFieldStrokeShader) }.getOrNull() }
+  private val strokePaint = Paint().apply { blendMode = BlendMode.PLUS }
   private val pressPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { blendMode = BlendMode.PLUS }
   private var updates = 0L
   private var lensApplications = 0L
@@ -54,7 +59,7 @@ internal class MenuMorphFieldOptics {
   /** All rectangles and the shared field become target-local physical pixels,
    * matching GlassMorphOutline/GlassForegroundPortal. No Snapshot mutation. */
   fun update(frame: GlassMorphFrame, fieldOriginX: Float, fieldOriginY: Float,
-    hasSource: Boolean, field: GlassGaussianField?) {
+    hasSource: Boolean, field: GlassGaussianField?, texture: GlassFieldTexture) {
     this.fieldOriginX = fieldOriginX
     this.fieldOriginY = fieldOriginY
     incoming.set(frame.bounds)
@@ -66,11 +71,8 @@ internal class MenuMorphFieldOptics {
     sourceRadius = frame.sourceRadius
     smoothing = frame.smoothing
     this.hasSource = hasSource
-    // Generations belong to one field instance. A newly attached session may
-    // start at generation1 again; do not reuse another field's texture upload.
-    if (field !== lastField) texture.update(null)
+    frameTexture = texture
     lastField = field
-    texture.update(field)
     ready = true
     updates++
   }
@@ -107,6 +109,31 @@ internal class MenuMorphFieldOptics {
       else -> base // Plain has no angular shader; preserve custom styles too.
     }
 
+  // Backdrop clips the material to its union once. Repeating the clip on a
+  // separate highlight layer with BlurMaskFilter costs two path uploads per
+  // frame. Support only the built-in white additive recipes here.
+  fun supportsStroke(style: HighlightStyle): Boolean = ready && lastField != null &&
+    (style is HighlightStyle.Default || style is HighlightStyle.Plain) &&
+    style.color.red == 1f && style.color.green == 1f && style.color.blue == 1f &&
+    style.blendMode == androidx.compose.ui.graphics.BlendMode.Plus && strokeShader != null
+
+  fun drawStroke(canvas: Canvas, width: Float, height: Float, rasterScale: Float,
+    origin: Offset, density: Float, highlight: Highlight) {
+    val shader = strokeShader ?: return
+    if (width <= 0f || height <= 0f || highlight.width.value <= 0f || highlight.alpha <= 0f) return
+    val angular = highlight.style as? HighlightStyle.Default
+    val angle = (angular?.angle ?: 0f) * PI / 180.0
+    val radius = kotlin.math.ceil(minOf(highlight.width.value * density, minOf(width, height) * .5f))
+    bind(shader, MenuMorphFieldCoordinates(rasterScale, origin.x, origin.y, fieldOriginX, fieldOriginY))
+    shader.setFloatUniform("stroke", radius, GlassPortalBlur.sigma(highlight.blurRadius.value * density))
+    shader.setFloatUniform("normal", kotlin.math.cos(angle).toFloat(), kotlin.math.sin(angle).toFloat())
+    shader.setFloatUniform("falloff", angular?.falloff ?: 0f)
+    shader.setFloatUniform("strength", highlight.style.color.alpha * highlight.alpha)
+    strokePaint.shader = shader
+    canvas.drawRect(0f, 0f, width, height, strokePaint)
+    highlightApplications++
+  }
+
   /** Original menu (80dp/.03/.018/.12) and source (38dp/.07/.055/.3)
    * transient light presets. Positions and density are physical, not raster. */
   fun drawPressLight(canvas: Canvas, width: Float, height: Float, rasterScale: Float,
@@ -139,7 +166,7 @@ internal class MenuMorphFieldOptics {
     shader.setFloatUniform("secondaryHalfSize", secondary.width() / 2f, secondary.height() / 2f)
     shader.setFloatUniform("secondaryRadii", sourceRadius, sourceRadius)
     shader.setFloatUniform("smoothing", smoothing)
-    texture.bind(shader)
+    frameTexture?.bind(shader)
     if (lastField != null) sharedFieldBindings++
   }
 
@@ -172,9 +199,10 @@ internal class MenuMorphFieldOptics {
   fun release() {
     ready = false
     lastField = null
+    strokePaint.shader = null
     pressPaint.shader = null
     pressShader = null
-    texture.release() // Never recycle a bitmap still referenced by HWUI.
+    frameTexture = null
   }
 
   /** Draw-path setup counters, not GPU-visible frames. Retained after release

@@ -17,7 +17,7 @@ import { tg } from '@/i18n';
 import { markAbsentCovers, omitsAbsentCovers } from '@/lib/absentCovers';
 import { byFolderName } from '@/lib/librarySort';
 import { pairBilingualLyrics } from '@/lib/lyricPairing';
-import { inTimeOrder, wordsFromCues } from '@/lib/lyricWords';
+import { inTimeOrder, matchesReading, wordsFromCues } from '@/lib/lyricWords';
 import { canonicalId, idWouldChange } from '@/lib/navidromeIds';
 import { netTally, timed } from '@/lib/perfLog';
 import { createSlots } from '@/lib/slots';
@@ -495,7 +495,7 @@ const LYRICS_REQUEST_TIMEOUT_MS = 30000;
  * sidecar may also require a slow media-file read on the server; they share the
  * same two-request budget rather than queueing three cold reads on the NAS.
  */
-const AGENT_ENDPOINTS = new Set(['getSimilarSongs2.view', 'getTopSongs.view', 'getArtistInfo2.view', 'getLyricsBySongId.view']);
+const AGENT_ENDPOINTS = new Set(['getSonicSimilarTracks.view', 'findSonicPath.view', 'getSimilarSongs2.view', 'getTopSongs.view', 'getArtistInfo2.view', 'getLyricsBySongId.view']);
 const agentSlots = createSlots(2);
 
 /** Makes a request and unwraps the Subsonic response. */
@@ -1555,6 +1555,8 @@ export interface LyricLine {
   /** Companion translation, supplied by a source or explicitly generated on-device. */
   translation?: string;
   romanization?: string;
+  /** Source-timed pronunciation, independent of the lead syllables. */
+  romanizationWords?: LyricWord[];
   /**
    * Word by word, when the lyrics were timed that finely (#165). Put back
    * together they are `value`, spaces included.
@@ -1563,6 +1565,8 @@ export interface LyricLine {
 }
 
 export interface SongLyrics {
+  /** Runtime provenance only. The disk cache, backups and exports keep their existing format. */
+  origin?: 'ttml' | 'lrc' | 'embedded' | 'server' | 'lrclib' | 'selected' | 'podcast' | 'edited' | 'cached';
   /** Locally generated companion translations retain attribution after save/backup. */
   translationProvider?: 'google-mlkit';
   synced: boolean;
@@ -1626,9 +1630,9 @@ export async function getLyricsBySongId(
       const time = Math.round(Math.max(0, entry.start - (track.offset ?? 0)));
       if (!byTime.has(time)) byTime.set(time, { value: entry.value, index });
     });
-    return (at: number | undefined, index: number): string | undefined => {
+    return (at: number | undefined, index: number) => {
       if (!track?.line) return undefined;
-      if (!synced && !track.synced && track.line.length === pick.line!.length) return track.line[index]?.value?.trim() || undefined;
+      if (!synced && !track.synced && track.line.length === pick.line!.length) return { value: track.line[index]?.value, index };
       if (!synced || !track.synced || at === undefined) return undefined;
       let first: { value?: string; index: number } | undefined;
       const clock = Math.round(at);
@@ -1636,11 +1640,16 @@ export async function getLyricsBySongId(
         const entry = byTime.get(clock + delta);
         if (entry && (!first || entry.index < first.index)) first = entry;
       }
-      return first?.value?.trim() || undefined;
+      return first;
     };
   };
   const translationAt = companion(translationTrack);
   const romanizationAt = companion(pronunciationTrack);
+  const readings = new Map<number, CueLine>();
+  if (pronunciationTrack?.synced) pronunciationTrack.cueLine?.forEach((line, i) => {
+    const index = line.index ?? i;
+    if (!readings.has(index)) readings.set(index, line);
+  });
   // The first cue line of each index: the spec puts the main voice ahead of
   // the backing ones that share its line.
   const cues = new Map<number, CueLine>();
@@ -1655,8 +1664,13 @@ export async function getLyricsBySongId(
   let hasUnparsedWordCues = false;
   const lines: LyricLine[] = pick.line.map((ln, i) => {
     const start = synced && ln.start !== undefined ? Math.max(0, ln.start - offset) : undefined;
-    const translation = translationAt(start, i);
-    const romanization = romanizationAt(start, i);
+    const translation = translationAt(start, i)?.value?.trim();
+    const pronunciation = romanizationAt(start, i);
+    const romanization = pronunciation?.value?.trim();
+    const reading = pronunciation && readings.get(pronunciation.index);
+    const readingText = reading?.value ?? pronunciation?.value;
+    const readingWords = reading?.cue?.length && reading.cue.length <= 2000 && readingText && readingText.length <= 16000
+      ? wordsFromCues(readingText, reading.cue, pronunciationTrack?.offset) : undefined;
     const { value: text, cue } = cues.get(i) ?? {};
     const words = text && cue?.length ? wordsFromCues(text, cue, offset) : undefined;
     if (cue?.length && !words) hasUnparsedWordCues = true;
@@ -1666,6 +1680,7 @@ export async function getLyricsBySongId(
       value: words && text ? text : (ln.value ?? ''),
       ...(translation ? { translation } : {}),
       ...(romanization ? { romanization } : {}),
+      ...(readingWords && matchesReading(romanization, readingWords) ? { romanizationWords: readingWords } : {}),
       ...(synced && ln.start !== undefined ? { start: ln.start } : {}),
       ...(words ? { words } : {}),
     };
@@ -1993,6 +2008,17 @@ export async function getOpenSubsonicExtensions(auth: SubsonicAuth): Promise<str
     {},
   );
   return (res.openSubsonicExtensions ?? []).map((e) => e.name);
+}
+
+/** OpenSubsonic sonicSimilarity v1. The server owns the analysis and
+ * its provider credentials. No address or key for the provider is needed. */
+export async function getSonicMatches(auth: SubsonicAuth, id: string, endSongId?: string): Promise<unknown> {
+  const data = await request<{ sonicMatch?: unknown }>(
+    auth,
+    endSongId ? 'findSonicPath.view' : 'getSonicSimilarTracks.view',
+    endSongId ? { startSongId: id, endSongId, count: 15 } : { id, count: 25 },
+  );
+  return data.sonicMatch;
 }
 
 // ── Jukebox ──────────────────────────────────────────────────────────────────

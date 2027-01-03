@@ -54,15 +54,15 @@ export async function exportLongAudio() {
   if (profile !== longAudioScope() || !state.hydrated || state.profile !== profile) throw new Error('Long-audio data unavailable');
   return parseLongAudioEntries(JSON.stringify(state.entries));
 }
-export async function importLongAudio(value: unknown, current: () => boolean) {
+export async function importLongAudio(value: unknown, current: () => boolean, replace = false) {
   const entries = parseLongAudioEntries(JSON.stringify(value));
-  const profile = longAudioScope(); await repository.load(profile);
-  for (const [id, entry] of Object.entries(entries)) {
-    if (!current() || profile !== longAudioScope()) throw new Error('Library changed');
-    const old = repository.getSnapshot().entries[id];
-    // Existing newer bookmarks win on conflict, instead of silently replacing them.
-    if (!old || old.updatedAt < entry.updatedAt) {
-      if (!(await repository.change(profile, id, () => entry))) throw new Error('Could not restore bookmarks');
-    }
+  const profile = longAudioScope();
+  await repository.load(profile);
+  if (!current() || profile !== longAudioScope()) throw new Error('Library changed');
+  const merged = replace ? entries : { ...repository.getSnapshot().entries };
+  if (!replace) for (const [id, entry] of Object.entries(entries)) {
+    if (!Object.hasOwn(merged, id) || merged[id].updatedAt < entry.updatedAt)
+      Object.defineProperty(merged, id, { value: entry, enumerable: true, configurable: true, writable: true });
   }
+  if (!(await repository.replace(profile, merged))) throw new Error('Could not restore bookmarks');
 }

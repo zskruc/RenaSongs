@@ -1,7 +1,7 @@
 import type { Song } from '@/api/subsonic';
 import { lyricRecordingKey } from '@/lib/lyricDocuments';
 import type { BulkMetadataScope } from './catalog';
-import { metadataCheck,isMetadataCancelled,type ScrapeField,type ScrapeCandidate,type ScrapeOperation } from './models';
+import { metadataCheck,isMetadataCancelled,fieldPlan,neededFields,type ScrapeField,type ScrapeCandidate,type ScrapeOperation } from './models';
 import { loadBulkJob,nextBulkJobItem,readBulkSelectionPage,unqueuedBulkSelections,filterBulkSelectedSongs,appendBulkCatalogPage,checkpointBulkItem,updateBulkJob,type BulkMetadataJob,type BulkMetadataItem } from './bulkJobDb';
 export { loadBulkJob,readBulkJobItems } from './bulkJobDb';
 export type { BulkMetadataJob,BulkMetadataItem,BulkMetadataCounts } from './bulkJobDb';
@@ -9,6 +9,7 @@ export interface BulkMetadataDependencies {
  selectedDirect?:boolean;
  readPage(scope:BulkMetadataScope,cursor:string|undefined,op:ScrapeOperation,options:{fields:readonly ScrapeField[]}):Promise<{songs:Song[];nextCursor?:string;scanned:number;done:boolean;unavailable?:{id:string;issue:string}[]}>;
  resolveSong(id:string,op:ScrapeOperation):Promise<Song|undefined>;
+ refreshEmbedded?(song:Song,fields:readonly ScrapeField[],op:ScrapeOperation):Promise<{status:'done'|'skipped';issue?:string}>;
  missingFields(song:Song,fields:readonly ScrapeField[],op:ScrapeOperation):Promise<ScrapeField[]>;
  find(song:Song,fields:readonly ScrapeField[],op:ScrapeOperation):Promise<{candidate?:ScrapeCandidate;review?:ScrapeCandidate}>;
  apply(item:BulkMetadataItem,song:Song,candidate:ScrapeCandidate,fields:readonly ScrapeField[],op:ScrapeOperation):Promise<void>;
@@ -44,9 +45,14 @@ export async function runBulkMetadataJob(id:string,op:ScrapeOperation,deps:BulkM
    const song=await deps.resolveSong(item.song.id,op);metadataCheck(op);
    if(!song||lyricRecordingKey(song)!==lyricRecordingKey(item.song)){
     item={...item,status:'review',issue:'Metadata recording changed. Review again.'};
+   }else if(job.method==='embedded'){
+    if(!deps.refreshEmbedded)throw new Error('Embedded metadata reader is unavailable');
+    item={...item,...await deps.refreshEmbedded(song,job.fields,op)};
+    metadataCheck(op);
    }else{
-    const preserveExisting=!job.overwrite||job.scope.kind==='missing';
-    let fields=preserveExisting?await deps.missingFields(song,job.fields,op):job.fields;metadataCheck(op);
+    const plan=fieldPlan(job.fields,job.settings.rules,job.overwrite,job.scope.kind==='missing');
+    const needed=(track:Song, requested:ScrapeField[])=>neededFields(requested,plan.overwrite,keep=>deps.missingFields(track,keep,op));
+    let fields=await needed(song,plan.selected);metadataCheck(op);
     if(!fields.length)item={...item,status:'skipped',issue:undefined};
     else{
      let candidate=item.candidate;
@@ -61,7 +67,7 @@ export async function runBulkMetadataJob(id:string,op:ScrapeOperation,deps:BulkM
        const latest=await deps.resolveSong(item.song.id,op);metadataCheck(op);
        if(!latest||lyricRecordingKey(latest)!==lyricRecordingKey(item.song))item={...item,status:'review',issue:'Metadata recording changed. Review again.'};
        else{
-        fields=preserveExisting?await deps.missingFields(latest,fields,op):fields;metadataCheck(op);
+        fields=await needed(latest,fields);metadataCheck(op);
         if(!fields.length)item={...item,status:'skipped'};
         else{await deps.apply(item,latest,candidate,fields,op);metadataCheck(op);item={...item,status:'done'};}
        }

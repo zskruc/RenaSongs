@@ -180,7 +180,7 @@ export function PodcastsBrowser({ embedded, actionRef, searchOpen, downloaded, f
       : all;
   }, [data, query, collections.data, collection, favorites, downloaded, favoriteChannels.data, downloadedChannels.data]);
 
-  const showSearch = (data?.length ?? 0) > SEARCH_FROM;
+  const showSearch = (data?.length ?? 0) > SEARCH_FROM || query !== '';
   const boxOpen = useSearchBox(embedded, searchOpen, () => setQuery(''));
 
   // Embedded, Explore's header button opens the sheet.
@@ -255,6 +255,7 @@ export function PodcastsBrowser({ embedded, actionRef, searchOpen, downloaded, f
 
       {mode === 'shows' ? <MediaCollectionFilter kind="podcast" value={collection} onChange={setCollection} /> : null}
       {mode !== 'shows' ? <Animated.FlatList ref={episodeList} {...listPerf} onScroll={dockScroll} scrollEventThrottle={16} data={libraryRows}
+        keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
         keyExtractor={(item) => item.episode.id} contentContainerStyle={{ paddingHorizontal: listPad, paddingBottom: bottomPad, gap: 12 }}
         onEndReached={() => { if (query.trim() === settledQuery && library.hasNextPage && !library.isFetchingNextPage) void library.fetchNextPage(); }} onEndReachedThreshold={.5}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { void refresh(); }} tintColor={colors.accent} />}
@@ -283,6 +284,7 @@ export function PodcastsBrowser({ embedded, actionRef, searchOpen, downloaded, f
       scrollEventThrottle={16}
           {...listPerf}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           data={channels}
           keyExtractor={(item) => item.id}
           contentContainerStyle={[

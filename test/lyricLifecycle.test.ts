@@ -42,4 +42,11 @@ describe('retained lyric view lifetime', () => {
     assert.deepEqual(lyricClockPlan(-5, true, 0),
       { startMs: 0, targetMs: 1200, durationMs: 1200 });
   });
+
+  it('finishes at the last sweep at the playback rate and idles during silence', () => {
+    assert.deepEqual(lyricClockPlan(10, true, 2, true, 10_400),
+      { startMs: 10_000, targetMs: 10_400, durationMs: 200 });
+    assert.deepEqual(lyricClockPlan(12, true, 2, true, 10_400),
+      { startMs: 10_400, targetMs: 10_400, durationMs: 0 });
+  });
 });

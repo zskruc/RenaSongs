@@ -11,10 +11,12 @@ import { customizationScope, captureCustomizationOwner, writeLocalCustomization 
 import { lyricRecordingKey } from '@/lib/lyricDocuments';
 import type { SongLyrics } from '@/api/subsonic';
 import { useAuthStore } from '@/store/auth';
+import { useSettings } from '@/store/settings';
 import { TranslationAttribution } from '@/components/TranslationAttribution';
 export default function LyricTranslate() {
   useTheme(); const t=useT(), {song}=useLyricToolSong(), lyrics=useLyrics(song??undefined);
-  const [from,setFrom]=useState('en'),[to,setTo]=useState('zh'),[models,setModels]=useState<string[]>([]),[busy,setBusy]=useState(''),[error,setError]=useState(''),[preview,setPreview]=useState<{lyrics:SongLyrics;signature:string}>();
+  const defaultFrom=useSettings(s=>s.lyricTranslationFrom), defaultTo=useSettings(s=>s.lyricTranslationTo);
+  const [from,setFrom]=useState(defaultFrom),[to,setTo]=useState(defaultTo),[models,setModels]=useState<string[]>([]),[busy,setBusy]=useState(''),[error,setError]=useState(''),[preview,setPreview]=useState<{lyrics:SongLyrics;signature:string}>();
   const alive=useRef(true), request=useRef(''), revision=useRef(0), scope=customizationScope();
   const document=lyrics.unshiftedLyrics, signature=JSON.stringify([scope,song?.id,document,from,to]),latest=useRef(signature);useLayoutEffect(()=>{latest.current=signature;},[signature]);
   const result=preview?.signature===signature?preview.lyrics:undefined;

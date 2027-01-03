@@ -19,7 +19,8 @@ const DISMISS_VELOCITY = 800;
 const FALLBACK_SPRING = { damping: 22, stiffness: 260, mass: 1, reduceMotion: motion.reduceMotion.essential };
 interface State { sessionId: number; open: boolean; ready: boolean; sourceRect: MenuOriginRect | null }
 
-export function useBottomSheetAnim(open: boolean, onClose?: () => void, presentation: 'sheet' | 'card' = 'sheet', sessionKey?: unknown) {
+export function useBottomSheetAnim(open: boolean, onClose?: () => void, presentation: 'sheet' | 'card' = 'sheet',
+  sessionKey?: unknown, onNativeOpen?: () => void) {
   const isCard = presentation === 'card';
   const native = isCard && isMenuMorphAvailable;
   const [session] = useState(() => new MenuMorphSession());
@@ -42,6 +43,8 @@ export function useBottomSheetAnim(open: boolean, onClose?: () => void, presenta
   }, [session, progress, dismissing, native]);
 
   useLayoutEffect(() => {
+    // An initially hidden sheet owns no presentation or animation to reset.
+    if (!open && stateRef.current.sessionId === 0) return;
     cancelAnimation(progress);
     dismissing.value = false;
     if (open) {
@@ -89,22 +92,29 @@ export function useBottomSheetAnim(open: boolean, onClose?: () => void, presenta
   const onMotionStart = useCallback((event: MenuMorphEvent) => {
     const { sessionId: id, open: expanded } = event.nativeEvent;
     if (id !== session.id || expanded !== stateRef.current.open) return;
+    if (native && expanded && session.phase === 'opening') onNativeOpen?.();
     recordMenuFramePhase(id, expanded ? 'open native motion started' : 'close native motion started');
     progress.value = withTiming(expanded ? 1 : 0, { ...(expanded ? SHEET_IN : SHEET_OUT), duration: expanded ? 220 : 180 });
-  }, [session, progress]);
+  }, [session, progress, native, onNativeOpen]);
   const onMotionComplete = useCallback((event: MenuMorphEvent) => {
     complete(event.nativeEvent.sessionId, event.nativeEvent.open);
   }, [complete]);
   const backdropStyle = useAnimatedStyle(() => ({ opacity: progress.value }));
-  const sheetStyle = useAnimatedStyle(() => native ? {} : isCard ? {
-    opacity: progress.value,
+  // Reanimated subscribes to *captured* shared values, even if a branch
+  // returns {}. Native motion only needs the scrim clock. Keep it out of the
+  // fallback mapper so no extra worklet wakes for every scrim frame.
+  const fallbackProgress = native ? null : progress;
+  const fallbackHeight = isCard ? null : sheetH;
+  const fallbackStyle = useAnimatedStyle(() => !fallbackProgress ? {} : !fallbackHeight ? {
+    opacity: fallbackProgress.value,
     transformOrigin: 'right top',
-    transform: [{ translateY: (1 - progress.value) * -14 }, { scale: 0.72 + progress.value * 0.28 }],
-  } : { transform: [{ translateY: (1 - progress.value) * sheetH.value }] }, [native, isCard]);
+    transform: [{ translateY: (1 - fallbackProgress.value) * -14 }, { scale: 0.72 + fallbackProgress.value * 0.28 }],
+  } : { transform: [{ translateY: (1 - fallbackProgress.value) * fallbackHeight.value }] }, [fallbackProgress, fallbackHeight]);
+  const sheetStyle = native ? undefined : fallbackStyle;
   const onSheetLayout = useCallback((event: LayoutChangeEvent) => {
-    sheetH.value = event.nativeEvent.layout.height;
+    if (!isCard) sheetH.value = event.nativeEvent.layout.height;
     ready();
-  }, [sheetH, ready]);
+  }, [isCard, sheetH, ready]);
 
   const makePan = () => Gesture.Pan()
     .enabled(!isCard)

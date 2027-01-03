@@ -25,6 +25,7 @@ export { RELEASES_PAGE } from './project';
 const native = requireOptionalNativeModule<{
   canInstall: () => boolean;
   openInstallSettings: () => boolean;
+  verify: (fileUri: string, version: string, digest: string, bytes: number) => Promise<boolean>;
   install: (fileUri: string) => boolean;
 }>('ApkInstall');
 
@@ -39,7 +40,9 @@ const native = requireOptionalNativeModule<{
 const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
 // A check of the original project's releases must not delay the first check
 // of this fork after updating an existing Glass installation.
-const LAST_CHECK_KEY = `update_last_check:${GITHUB_REPOSITORY}`;
+// Valid Android SecureStore characters only. Channel clocks are independent.
+const LAST_CHECK_KEY = 'update_last_check.' + GITHUB_REPOSITORY.replace('/', '.');
+export type UpdateChannel = 'stable' | 'preview';
 
 export interface Release {
   /** Without the leading `v`, to compare with the app's own version. */
@@ -48,6 +51,7 @@ export interface Release {
   apkUrl?: string;
   /** Bytes, for warning before spending them on mobile data. */
   size?: number;
+  sha256?: string;
   /** The release page, for when installing is not on the table. */
   pageUrl: string;
   /** Its notes by section, for the prompt's summary; undefined if unreadable. */
@@ -85,15 +89,7 @@ export function compareVersions(a: string, b: string): number {
   return comparePre(left.pre, right.pre);
 }
 
-/**
- * Two prerelease tags, `beta.3` against `beta.10`.
- *
- * Segment by segment, and a segment made of digits compares as a number, or
- * `beta.10` would sort below `beta.9` the way any two strings do. Nothing
- * reaches this today: `/releases/latest` never hands back a prerelease, so one
- * side of every comparison is a plain version. It is here for the day someone
- * adds a beta channel and does not think to look.
- */
+// Compare numeric preview segments as numbers, including preview.10 vs preview.9.
 function comparePre(a: string, b: string): -1 | 0 | 1 {
   const left = a.split('.');
   const right = b.split('.');
@@ -110,18 +106,6 @@ function comparePre(a: string, b: string): -1 | 0 | 1 {
   return 0;
 }
 
-/**
- * The newest published release.
- *
- * `/releases/latest` leaves pre-releases out by itself, so the betas this
- * project publishes never reach anybody who did not go looking for them.
- *
- * Throws when GitHub could not be reached or refused (it rate-limits by IP,
- * and a phone behind a busy NAT can meet that). Not the same as finding
- * nothing, which is what `null` is for: telling someone they are on the latest
- * version when in fact nobody managed to ask is the one answer here that is
- * worse than no answer.
- */
 function ownReleaseUrl(value: unknown, kind: 'page' | 'apk'): string | undefined {
   if (typeof value !== 'string') return;
   try {
@@ -134,7 +118,39 @@ function ownReleaseUrl(value: unknown, kind: 'page' | 'apk'): string | undefined
   } catch { /* Never offer another project's download or release page. */ }
 }
 
-async function fetchOwnRelease(endpoint: string, signal?: AbortSignal): Promise<Release | null> {
+type ReleaseAsset = { name?: string; browser_download_url?: string; size?: number; digest?: string };
+
+function releaseInfo(raw: unknown, channel: UpdateChannel): Release | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const body = raw as { tag_name?: string; html_url?: string; body?: string; draft?: boolean;
+    prerelease?: boolean; assets?: ReleaseAsset[] };
+  const tag = body.tag_name;
+  if (body.draft || typeof tag !== 'string' || !/^v?\d+(?:\.\d+){1,3}(?:-[0-9A-Za-z.-]+)?$/.test(tag)) return null;
+  const version = tag.replace(/^v/, '');
+  const preview = version.includes('-');
+  if (channel === 'stable' && (preview || body.prerelease)) return null;
+  if (preview && !/-(preview|beta|rc)\.\d+$/i.test(tag)) return null;
+  const page = ownReleaseUrl(body.html_url, 'page');
+  const pageUrl = page?.endsWith('/tag/' + tag) ? page : RELEASES_PAGE;
+  const assets = (Array.isArray(body.assets) ? body.assets : []).filter(asset => {
+    const name = asset?.name;
+    if (typeof name !== 'string' || !/^[\w.-]+\.apk$/.test(name) ||
+        /(?:^|[-_.])(jam|debug|experimental|x86(?:_64)?|armeabi)(?:[-_.]|$)/i.test(name)) return false;
+    return ownReleaseUrl(asset.browser_download_url, 'apk')?.endsWith('/download/' + tag + '/' + name);
+  });
+  const primary = assets.filter(a => /(?:arm64-v8a|universal)\.apk$/i.test(a.name!));
+  const apk = primary.length === 1 ? primary[0] : assets.length === 1 ? assets[0] : undefined;
+  const text = typeof body.body === 'string' ? body.body.slice(0, 200_000) : undefined;
+  const highlights = releaseHighlights(text);
+  const digest = /^sha256:([a-f0-9]{64})$/i.exec(apk?.digest ?? '')?.[1];
+  return { version, apkUrl: ownReleaseUrl(apk?.browser_download_url, 'apk'),
+    size: typeof apk?.size === 'number' && Number.isSafeInteger(apk.size) && apk.size > 0 ? apk.size : undefined,
+    ...(digest ? { sha256: digest.toLowerCase() } : {}),
+    pageUrl, notes: parseReleaseNotes(text),
+    ...(text ? { body: text } : {}), ...(highlights.length ? { highlights } : {}) };
+}
+
+async function fetchOwnRelease(endpoint: string, signal?: AbortSignal, channel: UpdateChannel = 'stable', list = false): Promise<Release | null> {
   const controller = new AbortController();
   const abort = () => controller.abort();
   if (signal?.aborted) controller.abort(); else signal?.addEventListener('abort', abort, { once: true });
@@ -148,29 +164,32 @@ async function fetchOwnRelease(endpoint: string, signal?: AbortSignal): Promise<
       const res = await fetch(endpoint, { headers: { Accept: 'application/vnd.github+json' }, signal: controller.signal });
       if (res.status === 404) return null;
       if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
-      const body = await res.json() as { tag_name?: string; html_url?: string; body?: string;
-        assets?: { name?: string; browser_download_url?: string; size?: number }[] };
+      const body: unknown = await res.json();
       if (controller.signal.aborted) throw new Error('Release request stopped');
-      if (typeof body.tag_name !== 'string' || !/^v?\d+(?:\.\d+){1,3}(?:-[0-9A-Za-z.-]+)?$/.test(body.tag_name)) return null;
-      const apk = body.assets?.find((asset) => asset.name?.endsWith('.apk') && ownReleaseUrl(asset.browser_download_url, 'apk'));
-      const text = typeof body.body === 'string' ? body.body.slice(0, 200_000) : undefined;
-      const highlights = releaseHighlights(text);
-      return { version: body.tag_name.replace(/^v/, ''), apkUrl: ownReleaseUrl(apk?.browser_download_url, 'apk'),
-        size: typeof apk?.size === 'number' && Number.isFinite(apk.size) && apk.size >= 0 ? apk.size : undefined,
-        pageUrl: ownReleaseUrl(body.html_url, 'page') ?? RELEASES_PAGE, notes: parseReleaseNotes(text),
-        ...(text ? { body: text } : {}), ...(highlights.length ? { highlights } : {}) };
+      if (!list) return releaseInfo(body, channel);
+      if (!Array.isArray(body)) throw new Error('Invalid release list');
+      let best: Release | null = null;
+      for (const raw of body) {
+        const release = releaseInfo(raw, channel);
+        if (!release?.apkUrl || !release.size || !release.sha256) continue;
+        if (!best || compareVersions(release.version, best.version) > 0) best = release;
+      }
+      return best;
     })(), stopped]);
   } finally {
     clearTimeout(timer); controller.signal.removeEventListener('abort', stop); signal?.removeEventListener('abort', abort);
   }
 }
 
-async function fetchLatest(): Promise<Release | null> { return fetchOwnRelease(RELEASES_API); }
+async function fetchLatest(channel: UpdateChannel): Promise<Release | null> {
+  if (channel === 'stable') return fetchOwnRelease(RELEASES_API);
+  return fetchOwnRelease('https://api.github.com/repos/' + GITHUB_REPOSITORY + '/releases?per_page=30', undefined, channel, true);
+}
 
 /** Installed notes always target that exact tag, never the latest release. */
 export async function installedReleaseNotes(version = currentVersion(), signal?: AbortSignal): Promise<Release | null> {
   if (!/^\d+(?:\.\d+){1,3}(?:-[0-9A-Za-z.-]+)?$/.test(version)) return null;
-  const release = await fetchOwnRelease(`https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/tags/v${encodeURIComponent(version)}`, signal);
+  const release = await fetchOwnRelease(`https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/tags/v${encodeURIComponent(version)}`, signal, 'preview');
   return release?.version === version ? release : null;
 }
 
@@ -181,15 +200,16 @@ export async function installedReleaseNotes(version = currentVersion(), signal?:
  * an answer needs to tell apart. `force` is the button in Settings; without it
  * the day's throttle applies and nobody is waiting.
  */
-export async function checkForUpdate(force = false): Promise<Release | null> {
+export async function checkForUpdate(force = false, channel: UpdateChannel = 'stable'): Promise<Release | null> {
+  const clock = channel === 'preview' ? LAST_CHECK_KEY + '.preview' : LAST_CHECK_KEY;
   if (!force) {
-    const last = Number((await getItem(LAST_CHECK_KEY).catch(() => null)) ?? 0);
+    const last = Number((await getItem(clock).catch(() => null)) ?? 0);
     if (Date.now() - last < CHECK_EVERY_MS) return null;
   }
-  const latest = await fetchLatest();
+  const latest = await fetchLatest(channel);
   // Only a check that reached GitHub counts against the throttle: one that
   // failed on a dead network would otherwise buy silence for a whole day.
-  if (latest) void setItem(LAST_CHECK_KEY, String(Date.now())).catch(() => {});
+  if (latest) void setItem(clock, String(Date.now())).catch(() => {});
   if (!latest) return null;
   return compareVersions(latest.version, currentVersion()) > 0 ? latest : null;
 }
@@ -216,6 +236,8 @@ export async function downloadApk(
   if (!release.apkUrl) return null;
   if (!ownReleaseUrl(release.apkUrl, 'apk')) throw new Error('Untrusted update source');
   if (signal.aborted) return null;
+  const rejectUpdate = () => Object.assign(new Error('Invalid update package'), { name: 'ApkVerificationError' });
+  if (!release.sha256 || !release.size || !native?.verify) throw rejectUpdate();
   const dir = updatesDir();
   for (const entry of dir.list()) entry.delete();
   const file = await File.downloadFileAsync(release.apkUrl, dir, {
@@ -225,7 +247,12 @@ export async function downloadApk(
       if (total > 0) onProgress(Math.min(1, bytesWritten / total));
     },
   });
-  return file.uri;
+  if (signal.aborted) return null;
+  if (!await native.verify(file.uri, release.version, release.sha256, release.size).catch(() => false)) {
+    if (!signal.aborted) try { file.delete(); } catch { /* Cleared at next startup. */ }
+    throw rejectUpdate();
+  }
+  return signal.aborted ? null : file.uri;
 }
 
 /** Throws away whatever a previous run left behind. */
@@ -240,7 +267,7 @@ export function clearDownloadedApk(): void {
 
 /** Is installing possible at all on this build? */
 export function canInstallApks(): boolean {
-  return !!native;
+  return typeof native?.verify === 'function';
 }
 
 /** Has the user granted "install unknown apps" to Resonus? */

@@ -38,7 +38,23 @@ internal class GlassPortalRaster(private val density: Float,
     // Settled content still uses the existing direct full-resolution draw.
     val maximumPixels = if (hasGlassSource || !motionMaximumPixels.isFinite() || motionMaximumPixels <= 0f)
       MaximumPixels else motionMaximumPixels
-    val nextScale = min(1f, sqrt(maximumPixels / max(nextPhysicalWidth * nextPhysicalHeight, 1f)))
+    val budgetScale = min(1f, sqrt(maximumPixels / max(nextPhysicalWidth * nextPhysicalHeight, 1f)))
+    // On tall QHD displays a 592x1219 moving composite makes HWUI request
+    // several ~6 MiB filter targets at once as the two blur tracks start.
+    // Fit into the next smaller pair of allocation buckets only when nearby.
+    // Keep the entire physical viewport, including the source and overshoot.
+    // This concerns the transient foreground only, never the material or the
+    // settled native text, and does not change sigma in screen coordinates.
+    val bucketScale = min(512f / min(nextPhysicalWidth, nextPhysicalHeight),
+      1024f / max(nextPhysicalWidth, nextPhysicalHeight))
+    // A single-button menu also filters its rows and foreground. The
+    // measured 607 x 1188 pair otherwise competes with the expanding mask
+    // for large filter targets. Keep explicit test budgets independent.
+    val useBuckets = maximumPixels == MaximumPixels
+    val nextScale = if (useBuckets && budgetScale < 1f && bucketScale < budgetScale &&
+      bucketScale >= budgetScale * .8f) {
+      if (hasGlassSource) bucketScale else Math.nextDown(bucketScale)
+    } else budgetScale
     val nextWidth = max(1, ceil(nextPhysicalWidth * nextScale).toInt())
     val nextHeight = max(1, ceil(nextPhysicalHeight * nextScale).toInt())
     val changed = !reserved || physicalWidth != nextPhysicalWidth || physicalHeight != nextPhysicalHeight ||

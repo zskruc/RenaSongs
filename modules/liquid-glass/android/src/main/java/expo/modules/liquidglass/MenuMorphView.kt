@@ -483,11 +483,9 @@ class MenuMorphView(context: Context, appContext: AppContext) : ExpoView(context
         foregroundPortal?.update(frame, target.left, target.top, sourceHasGlass, outline.smoothedField)
       }
       (getChildAt(0) as? LiquidGlassView)?.updateMenuField(frame, outline.path, target.left, target.top,
-        sourceHasGlass && !settled, outline.smoothedField)
+        sourceHasGlass && !settled, outline.smoothedField, foregroundPortal?.texture)
       localIncoming.set(frame.bounds)
       localIncoming.offset(-target.left, -target.top)
-      contentClip.rewind()
-      contentClip.addRoundRect(localIncoming, frame.radiusX, frame.radiusY, Path.Direction.CW)
       materialBounds.set(localIncoming)
       if (!settled && sourceHasGlass) {
         materialBounds.union(frame.sourceLobe.left - target.left, frame.sourceLobe.top - target.top,
@@ -556,26 +554,8 @@ class MenuMorphView(context: Context, appContext: AppContext) : ExpoView(context
       return
     }
     val material = getChildAt(0) ?: return
-    val save = canvas.save()
-    try {
-      canvas.clipPath(outline.path)
-      // The background's native drawing child moves/measures in physical
-      // pixels and samples its true screen origin. Never scale a captured page
-      // into the changing shell: that makes the page slide/zoom inside glass.
-      traceMenu("RenaMenu/drawMaterial") { drawChild(canvas, material, drawingTime) }
-    } finally { canvas.restoreToCount(save) }
-    drawSourceFill(canvas, liveFrame.contentProgress, true)
-    if (sourceHasGlass) {
-      val lightSave = canvas.save()
-      canvas.clipPath(outline.path)
-      canvas.translate(materialBounds.left, materialBounds.top)
-      (material as? LiquidGlassView)?.drawMenuWindowPressLight(canvas,
-        target.left + materialBounds.left, target.top + materialBounds.top,
-        materialBounds.width(), materialBounds.height())
-      canvas.restoreToCount(lightSave)
-    }
-    val portal = foregroundPortal
     val materialView = material as? LiquidGlassView
+    val portal = if (canvas.isHardwareAccelerated) foregroundPortal else null
     fun drawRows(recording: Canvas) {
       traceMenu("RenaMenu/recordRows") {
         interaction.drawPlate(recording, localIncoming, if (settled) 1f else liveFrame.contentZoom,
@@ -583,25 +563,56 @@ class MenuMorphView(context: Context, appContext: AppContext) : ExpoView(context
         for (index in 1 until childCount) drawChild(recording, getChildAt(index), drawingTime)
       }
     }
-    if (portal != null && canvas.isHardwareAccelerated && !settled) {
+    // The material, source fill and light share one field. Once settled,
+    // GlassMorphOutline is exactly the incoming round rect, even during drag
+    // selection, so scrolling rows can reuse that same clip.
+    val save = canvas.save()
+    try {
+      val rasterClip = !settled && canvas.isHardwareAccelerated && materialView != null &&
+        (if (sourceHasGlass) materialView.clipsToolbarMaterial else materialView.clipsMenuMaterial)
+      if (!rasterClip) canvas.clipPath(outline.path)
+      // The background's native drawing child moves/measures in physical
+      // pixels and samples its true screen origin. Never scale a captured page
+      // into the changing shell: that makes the page slide/zoom inside glass.
+      // Zero material weight is the pure toolbar phase. The fill, light and
+      // foreground still run on their own tracks, including during rebound.
+      if (liveFrame.contentProgress > 0f || settled)
+        traceMenu("RenaMenu/drawMaterial") { drawChild(canvas, material, drawingTime) }
+      // The toolbar's press shader already computes coverage from the same
+      // signed distance field. Only the plain source fill needs a local clip.
+      drawSourceFill(canvas, liveFrame.contentProgress, rasterClip)
+      if (sourceHasGlass && !settled) {
+        val lightSave = canvas.save()
+        try {
+          canvas.translate(materialBounds.left, materialBounds.top)
+          materialView?.drawMenuWindowPressLight(canvas,
+            target.left + materialBounds.left, target.top + materialBounds.top,
+            materialBounds.width(), materialBounds.height())
+        } finally { canvas.restoreToCount(lightSave) }
+      }
+      if (settled) drawRows(canvas)
+    } finally { canvas.restoreToCount(save) }
+
+    // The portal and toolbar glyphs can extend beyond the incoming card.
+    if (portal != null && !settled) {
       traceMenu("RenaMenu/drawPortal") { portal.draw(canvas, foregroundBounds, true, ::drawRows,
         if (sourceHasGlass) ({ recording -> groupForeground?.draw(recording) }) else null) }
-    } else if (portal != null && canvas.isHardwareAccelerated) {
-      val contentSave = canvas.save()
-      canvas.clipPath(contentClip)
-      portal.draw(canvas, foregroundBounds, false, ::drawRows)
-      canvas.restoreToCount(contentSave)
-    } else {
-      val contentSave = canvas.save()
-      canvas.clipPath(contentClip)
-      drawRows(canvas)
-      canvas.restoreToCount(contentSave)
+    } else if (portal == null) {
+      if (!settled) {
+        // Only the unwarped fallback needs a separate incoming-only mask.
+        contentClip.rewind()
+        contentClip.addRoundRect(localIncoming, liveFrame.radiusX, liveFrame.radiusY, Path.Direction.CW)
+        val contentSave = canvas.save()
+        try {
+          canvas.clipPath(contentClip)
+          drawRows(canvas)
+        } finally { canvas.restoreToCount(contentSave) }
+      }
       groupForeground?.draw(canvas)
     }
-    // A bounded source View in the window overlay stays outside card clipping.
   }
 
-  private fun drawSourceFill(canvas: Canvas, progress: Float, clipToMorph: Boolean) {
+  private fun drawSourceFill(canvas: Canvas, progress: Float, localClip: Boolean = false) {
     val color = groupFillColor ?: return
     sourceFillBounds.set(liveFrame.sourceLobe)
     sourceFillBounds.offset(-target.left, -target.top)
@@ -609,10 +620,17 @@ class MenuMorphView(context: Context, appContext: AppContext) : ExpoView(context
     if (alpha == 0) return
     sourceFillPaint.color = color
     sourceFillPaint.alpha = alpha
-    val save = canvas.save()
-    if (clipToMorph) canvas.clipPath(outline.path)
-    canvas.drawRoundRect(sourceFillBounds, liveFrame.sourceRadius, liveFrame.sourceRadius, sourceFillPaint)
-    canvas.restoreToCount(save)
+    if (localClip) {
+      val save = canvas.save()
+      try {
+        // Intersect the scissor first. The fill is only as large as the
+        // original pill, never as tall as the entire expanding menu.
+        canvas.clipRect(sourceFillBounds.left - 1f, sourceFillBounds.top - 1f,
+          sourceFillBounds.right + 1f, sourceFillBounds.bottom + 1f)
+        canvas.clipPath(outline.path)
+        canvas.drawRoundRect(sourceFillBounds, liveFrame.sourceRadius, liveFrame.sourceRadius, sourceFillPaint)
+      } finally { canvas.restoreToCount(save) }
+    } else canvas.drawRoundRect(sourceFillBounds, liveFrame.sourceRadius, liveFrame.sourceRadius, sourceFillPaint)
   }
 
   /** No rows, material, incoming-circle clip or portal remains at handoff. */
@@ -632,7 +650,7 @@ class MenuMorphView(context: Context, appContext: AppContext) : ExpoView(context
         preparedHandoffPatch = null
       }
     }
-    drawSourceFill(canvas, 0f, false)
+    drawSourceFill(canvas, 0f)
     val jelly = sourceJelly
     if (jelly != null && jelly.glowValue > .001f && canvas.isHardwareAccelerated) {
       val save = canvas.save()

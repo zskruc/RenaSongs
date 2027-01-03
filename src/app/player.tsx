@@ -36,6 +36,7 @@ import { useRouteImageLease } from '@/components/RouteImageResources';
 import { AudioQualityBadge } from '@/components/AudioQualityBadge';
 import { AmllPlayerScreen } from '@/components/AmllPlayerScreen';
 import { FullScreenPlayerArtwork } from '@/components/FullScreenPlayerArtwork';
+import { PlayerVinyl } from '@/components/PlayerVinyl';
 import { PlayerAudioQualitySheet } from '@/components/PlayerAudioQualitySheet';
 import { PlayerOutputDevice } from '@/components/PlayerOutputDevice';
 import { PlayerSystemVolume } from '@/components/PlayerSystemVolume';
@@ -81,6 +82,7 @@ import { usePodcastPreferences } from '@/store/podcastPreferences';
 import {
   adjacentSkipIndex,
   currentSong,
+  currentTrackTuning,
   mixSeedOf,
   playingQueued,
   SOURCE_FAVORITES,
@@ -90,6 +92,7 @@ import {
   usePlayerStore,
 } from '@/store/player';
 import { useSettings, type CoverTapAction } from '@/store/settings';
+import { artistNameLabel } from '@/lib/artistNameDisplay';
 import { useSongMenu } from '@/store/songMenu';
 import { useToast } from '@/store/toast';
 import { useUpnp } from '@/store/upnp';
@@ -291,6 +294,7 @@ function ResonusPlayerScreen() {
   const decorativeActive = isFocused && !menuActive;
   const song = usePlayerStore(currentSong);
   const displayed = useDisplaySong(song);
+  const artistNameDisplay = useSettings(s => s.artistNameDisplay);
   const live = useLiveInfo(song);
   const source = usePlayerStore((s) => s.source);
   const sourceHref = usePlayerStore((s) => s.sourceHref);
@@ -314,7 +318,9 @@ function ResonusPlayerScreen() {
   const spokenKey = usePlayerStore((s) => spokenSettingsKey(currentSong(s)));
   const spokenSpeed = usePodcastPreferences((s) => spokenKey ? s.values[spokenKey]?.speed : undefined);
   const musicSpeed = usePlayerStore((s) => s.speed);
-  const speed = Math.min(Platform.OS === 'android' && spokenKey ? 3 : 2, spokenSpeed ?? musicSpeed);
+  const spokenDefaultSpeed = useSettings((s) => spokenKey ? s.spokenDefaultSpeed || undefined : undefined);
+  const tunedSpeed = usePlayerStore((s) => currentTrackTuning(s)?.rate);
+  const speed = Math.min(Platform.OS === 'android' && spokenKey ? 3 : 2, spokenSpeed ?? spokenDefaultSpeed ?? tunedSpeed ?? musicSpeed);
   const openMenu = useSongMenu((s) => s.open);
   const openArtistPicker = useArtistPicker((s) => s.open);
   const t = useT();
@@ -412,6 +418,8 @@ function ResonusPlayerScreen() {
     s ? songCoverUrl(s, COVER.card) : undefined;
   const cover = coverOf(song);
   const fullScreenArtwork = useSettings((s) => s.fullScreenArtwork);
+  const artworkStyle = useSettings((s) => s.playerArtworkStyle);
+  const showVinyl = !!song && (artworkStyle === 'vinyl' || artworkStyle === 'coloredVinyl');
   const fullCover = fullScreenArtwork && song ? songCoverUrl(song, COVER.full) : undefined;
   const [paintedArtwork, setPaintedArtwork] = useState<string>();
   const artFillsScreen = !!fullCover && paintedArtwork === fullCover;
@@ -433,7 +441,7 @@ function ResonusPlayerScreen() {
   // empty, so it keeps the ordinary layout, where `Cover` knows how to read it.
   const { isAnimated: isAnimatedDetected, onCoverLoad } = useAnimatedCover(cover);
   const isAnimatedCover =
-    !artFillsScreen && !paletteEnabled && animatedCoverBg && isAnimatedDetected && !!cover && !cover.startsWith(CACHED_COVER);
+    !showVinyl && !artFillsScreen && !paletteEnabled && animatedCoverBg && isAnimatedDetected && !!cover && !cover.startsWith(CACHED_COVER);
   // The backdrop holds the previous artwork on purpose while the next decodes,
   // so on its own it cannot tell "not decoded yet" from "never will be". Coming
   // back from the background is the second case (see `useRedrawOnReturn`), and
@@ -699,7 +707,7 @@ function ResonusPlayerScreen() {
   });
   const canPrev = !!prevSong;
   const canNext = !!nextSong;
-  const skipPeek = useSkipPeek(useIsFocused(), song?.id);
+  const skipPeek = useSkipPeek(decorativeActive, song);
   const prevCover = coverOf(prevSong);
   const nextCover = coverOf(nextSong);
   /**
@@ -902,7 +910,8 @@ function ResonusPlayerScreen() {
   const closePlayer = () => router.back();
   const dismissPan = Gesture.Pan()
     .enabled(atTop)
-    .activeOffsetY(15)
+    // Claim a downward pull before the scrollable card crosses Android's touch slop.
+    .activeOffsetY(showsLyricsCard || wantsArtistCard ? 6 : 15)
     .failOffsetX([-25, 25])
     .onUpdate((e) => {
       transY.value = Math.max(0, e.translationY);
@@ -992,7 +1001,7 @@ function ResonusPlayerScreen() {
   // the station's name and "Radio".
   const title = live?.title ?? displayed?.title ?? song.title;
   const albumHref = song.albumId ? songAlbumHref(song.albumId, song.id) : undefined;
-  const artistName = live?.artist ?? displayed?.artist ?? t('Unknown artist');
+  const artistName = live?.artist ?? artistNameLabel(displayed?.artist, artistNameDisplay, song ?? undefined) ?? t('Unknown artist');
   // With the two lines above taken by the track, this one is all that is left to
   // say which station it is, so a radio puts its name here and does it whether
   // or not album info is on: this is not album info.
@@ -1016,6 +1025,9 @@ function ResonusPlayerScreen() {
   const coverSlack = Math.max(0, coverBoxH - coverSize - (canRate ? starsH : 0));
   const coverTopPad = Math.round(coverSlack * COVER_TOP_SHARE);
   const duration = durationSec || song.duration || 0;
+  const backStep = skipPeek.spokenButton('previous', 38, ink);
+  const forwardStep = skipPeek.spokenButton('next', 38, ink);
+  const showExtraSeeks = !backStep && !forwardStep && seekButtonsSec > 0;
   const repeatActive = repeat !== 'off';
   /**
    * The speed button, off by default and turned on in Settings › Player.
@@ -1265,7 +1277,10 @@ function ResonusPlayerScreen() {
                     <Animated.View key={k} style={[styles.coverPane, paneStyle]}>
                       {/* With lyrics in place the cover is hidden: the lyrics
                           (transparent background) sit on top of the player background. */}
-                      {paneSong && !inlineLyrics && (!artFillsScreen || rel !== 0) ? (
+                      {paneSong && !inlineLyrics && (showVinyl || !artFillsScreen || rel !== 0) ? (
+                        showVinyl && rel === 0 ? <PlayerVinyl uri={paneCover} size={coverSize}
+                          tint={coverTint.known ? coverTint.color : '#695682'} colored={artworkStyle === 'coloredVinyl'}
+                          playing={isPlaying} visible={decorativeActive} /> :
                         <Cover
                           uri={paneCover}
                           size={coverSize}
@@ -1280,7 +1295,7 @@ function ResonusPlayerScreen() {
                   );
                 })
               ) : null}
-              <PlayerAudioSpectrum active={decorativeActive && !inlineLyrics} />
+              <PlayerAudioSpectrum active={decorativeActive && !inlineLyrics && !showVinyl} />
             </Animated.View>
           </GestureDetector>
           {/* Lyrics in place of the cover (setting): same frame, on top. */}
@@ -1434,7 +1449,7 @@ function ResonusPlayerScreen() {
               which is large: cover, gradient, quality badge, controls, queue
               sheet (#50). The seek buttons read the position when they are
               pressed instead of subscribing to it. */}
-          <SeekBar duration={duration} style={styles.progress} tint={trackTint} />
+          <SeekBar holdSeek={skipPeek.hold} duration={duration} style={styles.progress} tint={trackTint} />
 
           <View style={styles.controls}>
             {skipPeek.content}
@@ -1453,15 +1468,13 @@ function ResonusPlayerScreen() {
             <GlassPressable
               hitSlop={10}
               accessibilityRole="button"
-              accessibilityLabel={t('Previous')}
-              onPress={previous}
-              delayLongPress={260}
-              onLongPress={() => skipPeek.show('previous')}
-              onPressOut={skipPeek.hide}
+              accessibilityLabel={backStep?.label ?? t('Previous')}
+              onPress={backStep?.onPress ?? previous}
+              {...skipPeek.bind('previous')}
             >
-              <Icon name="play-skip-back" size={34} color={ink} />
+              {backStep?.glyph ?? <Icon name="play-skip-back" size={34} color={ink} />}
             </GlassPressable>
-            {seekButtonsSec > 0 ? (
+            {showExtraSeeks ? (
               <GlassPressable
                 hitSlop={10}
                 accessibilityRole="button"
@@ -1509,7 +1522,7 @@ function ResonusPlayerScreen() {
                 />
               )}
             </GlassPressable>
-            {seekButtonsSec > 0 ? (
+            {showExtraSeeks ? (
               <GlassPressable
                 hitSlop={10}
                 accessibilityRole="button"
@@ -1534,13 +1547,11 @@ function ResonusPlayerScreen() {
             <GlassPressable
               hitSlop={10}
               accessibilityRole="button"
-              accessibilityLabel={t('Next')}
-              onPress={next}
-              delayLongPress={260}
-              onLongPress={() => skipPeek.show('next')}
-              onPressOut={skipPeek.hide}
+              accessibilityLabel={forwardStep?.label ?? t('Next')}
+              onPress={forwardStep?.onPress ?? next}
+              {...skipPeek.bind('next')}
             >
-              <Icon name="play-skip-forward" size={34} color={ink} />
+              {forwardStep?.glyph ?? <Icon name="play-skip-forward" size={34} color={ink} />}
             </GlassPressable>
             <GlassPressable
               hitSlop={10}

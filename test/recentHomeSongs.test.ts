@@ -64,7 +64,7 @@ function mountedHome() {
   });
   const player = createStore(() => ({ queue: [] as Song[], index: 0,
     playQueue: (songs: Song[], index: number) => { plays.push({ songs, index }); history.usePlayHistory.getState().record(songs[index]); } }));
-  const source = readFileSync(new URL('../src/app/(tabs)/index.tsx', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../src/components/HomeFeed.tsx', import.meta.url), 'utf8');
   const ast = ts.createSourceFile('home.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const declarations = ast.statements.filter((node) => ts.isFunctionDeclaration(node) && ['SongListCarousel', 'RecentSongsSection'].includes(node.name?.text ?? ''))
     .map((node) => node.getText(ast)).join('\n');

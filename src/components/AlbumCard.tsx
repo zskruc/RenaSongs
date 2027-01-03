@@ -15,6 +15,7 @@ import { fontSize, lineHeight, spacing, themed, useTheme } from '@/theme';
 import { bump } from '@/lib/perfLog';
 import { albumEditionPresentation } from '@/lib/albumEdition';
 import { useSettings } from '@/store/settings';
+import { artistNameLabel } from '@/lib/artistNameDisplay';
 import { Cover } from './Cover';
 import { ExplicitBadge, useExplicitBadge } from './ExplicitBadge';
 
@@ -39,7 +40,8 @@ export const AlbumCard = memo(function AlbumCard({ album, width = 150, onPress }
   const explicit = useExplicitBadge(album.explicitStatus);
   const editionDisplay = useSettings((s) => s.albumEditionDisplay);
   const { title, edition } = albumEditionPresentation(displayed.name, album.version, editionDisplay);
-  const subtitle = edition && displayed.artist ? `${edition} · ${displayed.artist}` : edition ?? displayed.artist;
+  const artist = artistNameLabel(displayed.artist, useSettings(s => s.artistNameDisplay), album);
+  const subtitle = edition && artist ? `${edition} · ${artist}` : edition ?? artist;
 
   return (
     <DetailLink kind="album" id={album.id} asChild>

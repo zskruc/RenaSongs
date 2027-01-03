@@ -51,7 +51,8 @@ export default function PendingMarksScreen() {
     // Old IDs may originate on another server. Only a reviewed metadata match is offered.
     setMatches(Object.fromEntries(rows.map((row, index) => [row.key, result[index]]))); setCatalog(library.songs); setStatus(t('Review the suggested matches, then apply. Existing ratings are kept.'));
   }
-  const matched = useMemo(() => rows.filter((row) => matches[row.key]?.selected), [rows, matches]);
+  const matched = useMemo(() => rows.filter((row) => matches[row.key]?.selected &&
+    (owner.source === 'server' || row.marks.favorite)), [rows, matches, owner.source]);
   async function apply(check: () => void) {
     const restriction = wholeLibraryReadError(); if (restriction) { setError(t(restriction)); return; }
     let done = 0;
@@ -59,6 +60,9 @@ export default function PendingMarksScreen() {
       check(); const selected = matches[row.key].selected!;
       const song = await getSong(selected.id); check(); if (!song) throw new Error('Song unavailable');
       if (row.marks.favorite && !song.starred) { await star(song.id, 'song'); check(); }
+      // Preserve the rating (and the exportable row) on devices where
+      // setRating is a no-op, even when the favorite can be applied.
+      if (row.marks.rating && owner.source !== 'server') continue;
       if (row.marks.rating && !song.userRating) { await setRating(song.id, row.marks.rating); check(); }
       await deletePendingSongMark(row.key, owner); check(); done++;
       setRows((previous) => previous.filter((entry) => entry.key !== row.key)); setStatus(t('Restored {n} pending marks', { n: done }));
@@ -69,6 +73,7 @@ export default function PendingMarksScreen() {
   return <SettingsPage title={t('Pending favourites and ratings')}><Rows data={owner.current() ? rows : []} keyExtractor={(row) => row.key} onScroll={dock} scrollEventThrottle={16} initialNumToRender={10} windowSize={5}
     contentContainerStyle={[settingsStyles.content, { gap: 0, paddingBottom: bottom }]} keyboardShouldPersistTaps="handled"
     ListHeaderComponent={<View style={styles.header}>
+      {owner.source !== 'server' && <Text style={styles.note}>{t('Local libraries keep ratings pending. They are included in personal backups.')}</Text>}
       <Text style={styles.note}>{t('Unmatched favourites and ratings are kept here even when the song is not in a playlist. Scan a complete library, review the version and confirm before applying. Audio files are never imported.')}</Text>
       <SettingsGroup>
         <SettingRow label={t('Find matching songs')} onPress={busy || !owner.current() ? undefined : () => void run(scan)} />

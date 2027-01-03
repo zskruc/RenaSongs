@@ -17,7 +17,7 @@ const code = ts.transpileModule(`(${row.initializer.getText(ast)})`, {
 const first = { id: 'same', title: 'Repeated song' };
 const last = { id: 'last', title: 'Last song' };
 
-function harness() {
+function harness(keepOrder = false) {
   const removed: number[] = [];
   const notices: (() => void)[] = [];
   const queued: { action: string; song: typeof first }[] = [];
@@ -46,7 +46,7 @@ function harness() {
     usePlayerStore: { getState: () => player },
     useSettings: Object.assign(
       (select: (settings: { showListArtwork: boolean }) => unknown) => select({ showListArtwork: false }),
-      { getState: () => ({ showPlayedInQueue }) },
+      { getState: () => ({ showPlayedInQueue, queueKeepsOrder: keepOrder }) },
     ),
     useToast: (select: (s: { show: (message: string, action?: { run: () => void }) => void }) => unknown) =>
       select({ show: (_message, action) => { if (action) notices.push(action.run); } }),
@@ -55,7 +55,7 @@ function harness() {
     useIsActive: () => dragging,
     useTheme: () => {},
     savedQueueScope: () => scope,
-    styles: {}, colors: {}, spacing: { lg: 16 },
+    styles: { previous: 'dim' }, colors: {}, spacing: { lg: 16 },
     Animated: { View: 'animated' }, View: 'view', Pressable: 'button', Text: 'text',
     PlayingBars: 'playing', ArtistLine: 'artist', Icon: 'icon', TrackSwipeable: 'swipeable',
   });
@@ -67,7 +67,7 @@ function harness() {
     chooseRequeue: (action: 'next' | 'end') => requeue?.(action),
     undoCount: () => undoCount,
     render: (at: number) => render({
-      item: queue[at], absIndex: at, queue, queueId: player.savedQueueId, scope: 'A',
+      item: queue[at], absIndex: at, queue, keepOrder, queueId: player.savedQueueId, scope: 'A',
       state: at === player.index ? 'current' : at < player.index ? 'previous' : 'upcoming',
       openRequeue: (run: typeof requeue) => { requeue = run; },
     }),
@@ -153,4 +153,18 @@ test('a requeue action is rejected if its occurrence stops being previous or los
     h.chooseRequeue('next');
     assert.deepEqual(h.queued, []);
   }
+});
+
+test('kept queue highlights only the current row and preserves previous-track actions even if previous sections are hidden', () => {
+  const h = harness(true);
+  h.hidePrevious(); h.player.index = 1;
+  const previous = h.render(0);
+  assert.equal(previous.props.children.props.style.includes('dim'), false);
+  assert.equal(previous.props.children.props.children[0].props.accessibilityState.selected, false);
+  assert.equal(h.render(1).props.children[0].props.accessibilityState.selected, true);
+  previous.props.onSwipe(1); h.chooseRequeue('next');
+  assert.deepEqual(h.queued, [{ action: 'next', song: first }]);
+  const ordinary = harness();
+  ordinary.player.index = 1;
+  assert.equal(ordinary.render(0).props.children.props.style.includes('dim'), true);
 });

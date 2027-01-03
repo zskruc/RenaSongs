@@ -64,3 +64,16 @@ export async function updateListeningExtra<T>(key: string, change: (previous: T 
 export async function drainListeningExtrasProfile(profile: string): Promise<void> {
   await tails.get(profile)?.catch(() => {});
 }
+
+/** Count just generated translations for the active music source, never manual edits. */
+export async function countTranslations(scope: CustomizationScope, current: () => boolean): Promise<number> {
+  if (!current()) throw new Error('Listening tools owner changed');
+  await tails.get(scope.profile)?.catch(() => {});
+  if (!current()) throw new Error('Listening tools owner changed');
+  const value = await db(scope);
+  if (!current()) throw new Error('Listening tools owner changed');
+  const row = await value.getFirstAsync<{ count: number }>(
+    "SELECT count(*) AS count FROM listening_extras WHERE source=? AND key LIKE 'translation:%'", [scope.source]);
+  if (!current()) throw new Error('Listening tools owner changed');
+  return row?.count ?? 0;
+}

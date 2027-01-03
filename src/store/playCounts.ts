@@ -37,5 +37,9 @@ AppState.addEventListener('change', (state) => {
 });
 
 export const exportLocalPlayCounts = (current: () => boolean) => controller.exportCounts(scope(), current);
-export const importLocalPlayCounts = (counts: unknown, current: () => boolean) => controller.importCounts(scope(), counts, current);
+export const importLocalPlayCounts = (counts: unknown, current: () => boolean, replace = false) => controller.importCounts(scope(), counts, current, replace);
 export const clearLocalPlayCountsProfile = (profile: string) => controller.clear(profile === 'default' ? 'default' : hashKey(profile));
+
+export function relinkLocalPlayCounts(profile: string, moves: ReadonlyMap<string, string>, current: () => boolean) {
+  return controller.relinkCounts(hashKey(profile), moves, () => profile !== 'default' && profile === profileScopeId() && current());
+}

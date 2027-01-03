@@ -68,7 +68,8 @@
     "web": "expo start --web",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
-    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test --import ./scripts/ts-register.mjs \"test/**/*.test.ts\" && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/canonical-id-check.mjs",
+    "architecture:check": "node scripts/check-architecture.mjs",
+    "test": "node scripts/check-architecture.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test --import ./scripts/ts-register.mjs \"test/**/*.test.ts\" && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/canonical-id-check.mjs",
     "canonical:check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/canonical-id-check.mjs",
     "icons": "node scripts/icons.mjs",
     "i18n:status": "node scripts/i18n-status.mjs",
@@ -77,6 +78,8 @@
     "i18n:docs": "node scripts/i18n-docs.mjs",
     "i18n:check": "node scripts/i18n-check.mjs",
     "i18n:rename": "node scripts/i18n-rename.mjs",
+    "release:check": "bash scripts/test-release.sh",
+    "release:verify": "python3 scripts/verify-glass-apk.py",
     "harness:extractor": "bash scripts/native-harness/run.sh",
     "harness:reanimated": "node scripts/native-harness/reanimated-mounted-props.mjs && node scripts/native-harness/reanimated-pending-props.mjs"
   },

@@ -82,7 +82,7 @@ export default function LocalPodcastsPage() {
         </> : null}
         <View style={styles.actions}>
           <GlassPressable style={styles.button} onPress={() => { catalog.refresh(); const owns = captureCustomizationOwner(customizationScope()); void Promise.all([useLocalMetadata.getState().hydrate(undefined, true), loadLocalPodcastProgress()]).catch(() => { if (owns()) toast(t('Could not save listening progress')); }); }}><Text style={styles.action}>{t('Refresh library')}</Text></GlassPressable>
-          <GlassPressable style={styles.button} onPress={() => router.push('/metadata')}><Text style={styles.action}>{t('Metadata centre')}</Text></GlassPressable>
+          <GlassPressable style={styles.button} onPress={() => router.push('/metadata')}><Text style={styles.action}>{t('Metadata & scraping')}</Text></GlassPressable>
         </View>
         {catalog.loading || grouping ? <ActivityIndicator color={colors.accent} /> : null}
         {error || progressState.error || catalog.error || metadata.error ? <Text style={styles.danger}>{t('Could not read local podcasts. Refresh the library to retry.')}</Text> : null}

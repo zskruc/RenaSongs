@@ -46,3 +46,15 @@ it('keeps temporary searches out of storage and only clears the active profile',
   useRecentSearches.getState().clear();
   assert.equal(useRecentSearches.getState().items.length, 0);
 });
+
+it('retains self-titled releases by other artists and forgets only one removed show', async () => {
+  state.preferences.saveSearchHistory = true;
+  const store = useRecentSearches.getState();
+  await store.hydrate(); store.clear();
+  store.add({ ...result, artist: 'A; B' });
+  store.add({ ...result, id: '2', artist: 'D' });
+  store.add({ ...result, id: '3', artist: 'a, b' });
+  store.add({ ...result, id: '4', title: 'show', href: '/podcast/4' });
+  store.forgetHref('/podcast/4');
+  assert.deepEqual(useRecentSearches.getState().items.map(i => i.id), ['3', '2']);
+});

@@ -4,15 +4,17 @@ import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { createStore } from 'zustand/vanilla';
 import ts from 'typescript';
-import { resumableAt } from '../src/lib/queue';
+import { resumableAt, songOver } from '../src/lib/queue';
+import { isLiveRadio } from '../src/lib/backgroundPlayback';
+import { songContentKind } from '../src/lib/contentKind';
 
 // Execute production queue actions and sync guards. IO/audio are controlled
 // boundaries, so a delayed account A response can be delivered after B opens.
 const source = readFileSync(new URL('../src/store/player.ts', import.meta.url), 'utf8');
 const ast = ts.createSourceFile('player.ts', source, ts.ScriptTarget.Latest, true);
-const names = new Set(['queueRequestOwner', 'ownsQueueRequest', 'safeKey', 'serverQueueKey', 'queueStorageKey', 'savedSpeed', 'isOpenListTrack',
+const names = new Set(['restoredPosition', 'queueRequestOwner', 'ownsQueueRequest', 'safeKey', 'serverQueueKey', 'queueStorageKey', 'savedSpeed', 'isOpenListTrack',
   'jukeboxUpcoming', 'syncJukeboxUpcoming', 'serverQueueIsSomeoneElses', 'markWeOwnServerQueue', 'markPlayedHere', 'clearPlayedHere', 'syncQueueNow', 'adoptNewerServerQueue']);
-const variables = new Set(['loadToken', 'resumeSeekGeneration', 'speedIntentGeneration', 'lastOwnerCheck', 'OWNER_CHECK_TTL',
+const variables = new Set(['listeningIntent', 'loadToken', 'resumeSeekGeneration', 'speedIntentGeneration', 'lastOwnerCheck', 'OWNER_CHECK_TTL',
   'playedHere', 'playedSavedQueueId', 'installingSavedQueueId', 'queueNeedsSource', 'localSavedAt', 'lastAdoptCheck',
   'autoplayFetchedFor', 'autoplayRound', 'artistFill', 'artistRound']);
 const declarations = ast.statements.filter((node) => ts.isFunctionDeclaration(node) && names.has(node.name?.text ?? '')
@@ -29,7 +31,7 @@ const code = ts.transpileModule(`${declarations}\n${[...actions].map(([key, valu
 exports.sync=syncQueueNow; exports.adopt=adoptNewerServerQueue;
 exports.cancel=()=>{loadToken++;}; exports.seekIntent=()=>{resumeSeekGeneration++;};
 exports.loading=()=>{loadToken++;}; exports.listen=()=>{markPlayedHere();};
-exports.speedIntent=()=>{speedIntentGeneration++;};
+exports.speedIntent=()=>{speedIntentGeneration++;}; exports.command=()=>{listeningIntent++;};
 exports.sourcePending=()=>queueNeedsSource;
 exports.owner=()=>lastOwnerCheck;`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>((yes) => { resolve = yes; }); return { promise, resolve }; }
@@ -41,24 +43,38 @@ function harness() {
   const disk = deferred<string | null>(), serverReads: ReturnType<typeof deferred<any>>[] = [], loads: string[] = [], seeks: number[] = [], saves: any[][] = [], timers: (() => void)[] = [];
   let loadWait: Promise<boolean> | undefined;
   let generation = 0, pauses = 0;
+  const launch = { visible: true, quiet: true, cast: false, checkpoint: undefined as number | undefined };
+  const settings = { hydrated: true, syncQueueFromServer: true, autoplayOnLaunch: false, rememberMusicPosition: true };
+  const starts: number[] = [], plays: number[] = [];
+  store.setState({ toggle: () => { plays.push(store.getState().positionSec); store.setState({ isPlaying: true }); } });
   const api: Record<string, any> = {}, noop = () => {};
   const state = () => store.getState();
   const host: Record<string, any> = { exports: api, useAuthStore: { getState: () => authState }, usePlayerStore: store,
-    resumableAt, playableOffline: (s: { localUri?: string }) => !!s.localUri,
+    resumableAt, songOver, isLiveRadio, needsOffsetSeek: () => false, canAutoplayOnLaunch: () => launch.quiet,
+    isSpokenContent: (song: Parameters<typeof songContentKind>[0]) => songContentKind(song) !== 'music',
+    playableOffline: (s: { localUri?: string }) => !!s.localUri,
     get: state, set: store.setState, getItem: () => disk.promise, primaryUrl: (auth: typeof authA) => auth.serverUrl,
-    playbackCheckpointIdentity: () => undefined, readPlaybackCheckpoint: async () => undefined,
+    playbackCheckpointIdentity: () => undefined, readPlaybackCheckpoint: async () => launch.checkpoint == null
+      ? undefined : { positionSec: launch.checkpoint, savedAt: 11 },
     profileScopeId: () => authState.auth.serverUrl, attachAppState: noop, clearPlayedHere: noop, queueOrigin: null, resetWarmed: noop,
     newPlaybackQueueGeneration: () => `queue-${++generation}`, savedQueueScope: () => authState.auth.serverUrl,
     isRepeatMode: () => true, seekActive: (position: number) => seeks.push(position),
-    loadIndex: async (index: number) => { api.loading(); loads.push(state().queue[index].id); return loadWait ? await loadWait : true; },
+    loadIndex: async (index: number, autoplay: boolean, _recovery: unknown, start?: { seconds: number; current(): boolean }) => {
+      assert.equal(autoplay, false);
+      if (start) assert.ok(start.current());
+      api.loading();
+      if (start) { assert.ok(start.current()); starts.push(start.seconds); }
+      loads.push(state().queue[index].id); return loadWait ? await loadWait : true;
+    },
     startBootQuiet: noop, timed: (_name: string, work: () => unknown) => work(), setTimeout: (work: () => void) => timers.push(work),
     getPlayQueue: () => { const read = deferred<any>(); serverReads.push(read); return read.promise; },
     savePlayQueue: async (...args: any[]) => { saves.push(args); }, saveQueueLocal: noop,
-    remoteKind: () => null, CLIENT_NAME: 'Glass', useSettings: { getState: () => ({ syncQueueFromServer: true }) } };
+    remoteKind: () => launch.cast ? 'upnp' : null, CLIENT_NAME: 'Glass', useSettings: { getState: () => settings } };
   host.activePlayer = () => ({ pause: () => { pauses++; } });
   runInNewContext(code, host);
   store.setState(Object.fromEntries(actions.keys().map((key) => [key, api[key]])));
   return { api, store, disk, serverReads, loads, seeks, saves, timers, authState, authA, authB, pauses: () => pauses,
+    launch, settings, plays, starts, cold: () => api.restoreQueue(() => launch.visible),
     waitLoad: (promise: Promise<boolean>) => { loadWait = promise; },
     profileB: () => { authState.auth = authB; api.cancel(); store.setState({ queue: [], index: 0, positionSec: 0 }); } };
 }
@@ -225,4 +241,80 @@ test('a speed change during native queue loading keeps the restored position too
   native.resolve(true); await work;
   assert.equal(h.store.getState().speed, 1.75);
   assert.deepEqual(h.seeks, [45]);
+});
+
+test('cold launch defaults to paused with the latest checkpoint and applies both switches independently', async () => {
+  for (const autoplayOnLaunch of [false, true]) for (const rememberMusicPosition of [true, false]) {
+    const h = harness();
+    Object.assign(h.settings, { autoplayOnLaunch, rememberMusicPosition });
+    h.launch.checkpoint = 64;
+    h.disk.resolve(JSON.stringify({ ...saved, queue: [{ id: 'first' }, ...saved.queue], index: 1 }));
+    await h.cold();
+    const expected = rememberMusicPosition ? 64 : 0;
+    assert.deepEqual(h.loads, ['old-A']);
+    assert.equal(h.store.getState().index, 1);
+    assert.equal(h.store.getState().positionSec, expected);
+    assert.deepEqual(h.plays, autoplayOnLaunch ? [expected] : []);
+    assert.deepEqual(h.starts, autoplayOnLaunch && rememberMusicPosition ? [expected] : []);
+    assert.deepEqual(h.seeks, !autoplayOnLaunch && rememberMusicPosition ? [expected] : []);
+  }
+});
+
+test('music position preference leaves podcasts, audiobooks, radio and warm account entry alone', async () => {
+  for (const extra of [{ podcastChannelId: 'show' }, { mediaKind: 'podcast' }, { genre: 'Audiobook' }, { url: 'https://station/live' }]) {
+    const h = harness(); h.settings.rememberMusicPosition = false; h.settings.autoplayOnLaunch = true;
+    h.disk.resolve(JSON.stringify({ ...saved, queue: [{ ...saved.queue[0], ...extra }] }));
+    await h.cold();
+    assert.deepEqual(h.seeks, [45]);
+    assert.deepEqual(h.plays, [], 'music autoplay never starts a show, book or live stream');
+  }
+  const h = harness(); h.settings.autoplayOnLaunch = true; h.settings.rememberMusicPosition = false;
+  h.disk.resolve(JSON.stringify(saved)); await h.api.restoreQueue();
+  assert.deepEqual(h.plays, []); assert.deepEqual(h.seeks, [45]);
+});
+
+test('manual commands, background, competing audio, output or account changes during preparation cancel automatic play', async () => {
+  for (const reason of ['seek', 'command', 'account', 'away', 'audio', 'cast', 'setting', 'failure', 'new load', 'playing']) {
+    const h = harness(), native = deferred<boolean>(); h.waitLoad(native.promise);
+    h.settings.autoplayOnLaunch = true;
+    h.disk.resolve(JSON.stringify(saved)); const work = h.cold(); await tick();
+    assert.deepEqual(h.loads, ['old-A']);
+    if (reason === 'seek') h.api.seekIntent();
+    if (reason === 'command') h.api.command();
+    if (reason === 'account') h.profileB();
+    if (reason === 'away') h.launch.visible = false;
+    if (reason === 'audio') h.launch.quiet = false;
+    if (reason === 'cast') h.launch.cast = true;
+    if (reason === 'setting') h.settings.autoplayOnLaunch = false;
+    if (reason === 'new load') h.api.loading();
+    if (reason === 'playing') h.store.setState({ isPlaying: true });
+    native.resolve(reason !== 'failure'); await work;
+    assert.deepEqual(h.plays, [], reason);
+    if (reason === 'playing') assert.equal(h.store.getState().isPlaying, true);
+  }
+});
+
+test('autoplay requires the exact unfinished saved occurrence, and never starts a replacement or a foreign offline queue', async () => {
+  const local = { id: 'cached', duration: 300, localUri: 'file:///cached' };
+  for (const [queue, index, eligible] of [[[local], 0, true], [[...saved.queue, local], 0, false],
+    [[local], 8, false], [[{ ...local, unavailable: true }], 0, false], [[], 0, false]] as const) {
+    const h = harness(); h.settings.autoplayOnLaunch = true; h.authState.offline = true;
+    h.disk.resolve(JSON.stringify({ ...saved, queue, index, speedScope: h.authA.serverUrl, savedQueueScope: h.authA.serverUrl }));
+    await h.cold(); assert.deepEqual(h.plays, eligible ? [45] : []);
+  }
+  for (const extra of [{ savedQueueScope: 'other' }, { speedScope: 'other' }, { positionSec: 300 }, { queue: [{ ...local, url: 'https://station/live' }] }]) {
+    const h = harness(); h.settings.autoplayOnLaunch = true; h.settings.rememberMusicPosition = false;
+    h.disk.resolve(JSON.stringify({ ...saved, queue: [local], ...extra }));
+    await h.cold(); assert.deepEqual(h.plays, []);
+  }
+});
+
+test('server fallback honors cold music position but stays paused, explicit handoff keeps the server time', async () => {
+  const h = harness(); h.settings.autoplayOnLaunch = true; h.settings.rememberMusicPosition = false;
+  h.disk.resolve(null); const cold = h.cold(); await tick();
+  h.serverReads[0].resolve({ entries: saved.queue, position: 45_000 }); await cold;
+  assert.deepEqual(h.seeks, []); assert.deepEqual(h.plays, []);
+  const manual = h.api.restoreFromServer(true);
+  h.serverReads[1].resolve({ entries: saved.queue, position: 45_000 }); await manual;
+  assert.deepEqual(h.seeks, [45]); assert.deepEqual(h.plays, []);
 });

@@ -4,7 +4,7 @@ import { useLocalSearchParams, useRootNavigationState, useRouter } from 'expo-ro
 import { useEffect, useRef } from 'react';
 import { Linking, Pressable, Share } from 'react-native';
 import { DockScrollView } from '@/components/DockScrollView';
-import { Field, SettingRow, SettingsGroup, SettingsPage, SwitchList, settingsStyles } from '@/components/SettingsUI';
+import { Field, SelectList, SettingRow, SettingsGroup, SettingsPage, SwitchList, settingsStyles } from '@/components/SettingsUI';
 import { useT } from '@/i18n';
 import { fullReport } from '@/lib/diagnosticsReport';
 import { GITHUB_REPOSITORY, PROJECT_NAME, REPOSITORY_URL, SOURCE_BRANCH } from '@/lib/project';
@@ -26,6 +26,7 @@ export default function AboutSettings() {
   const version = Constants.expoConfig?.version;
   const diagnostics = useSettings((s) => s.diagnostics), setDiagnostics = useSettings((s) => s.setDiagnostics);
   const updateCheck = useSettings((s) => s.updateCheck), setUpdateCheck = useSettings((s) => s.setUpdateCheck);
+  const updateChannel = useSettings((s) => s.updateChannel), setUpdateChannel = useSettings((s) => s.setUpdateChannel);
   const check = useUpdate((s) => s.check), checking = useUpdate((s) => s.checking);
   const toast = useToast((s) => s.show);
   const reportUrl = `${REPOSITORY_URL}/issues/new?template=bug_report.yml${version ? `&version=${encodeURIComponent(version)}` : ''}`;
@@ -40,6 +41,9 @@ export default function AboutSettings() {
           if (checking) return;
           void check(true).then(({ ok, release }) => { if (!ok) toast(t("Couldn't check for updates")); else if (!release) toast(t("You're on the latest version")); });
         }} />
+        <SelectList<'stable' | 'preview'> label={t('Update channel')} value={updateChannel}
+          options={[{ value: 'stable', label: t('Stable releases') }, { value: 'preview', label: t('Stable and preview releases') }]}
+          disabled={checking} onChange={setUpdateChannel} />
         <SwitchList options={[{ label: t('Check for updates automatically'), value: updateCheck, onChange: setUpdateCheck }]} />
       </SettingsGroup>
       <SettingsGroup title={t('Help & feedback')}>

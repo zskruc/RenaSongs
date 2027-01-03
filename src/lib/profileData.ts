@@ -23,17 +23,19 @@ import { removeMirrorCovers } from './mirrorCovers';
 import { closePodcastDb, podcastDbDir } from './podcastDb';
 import { primaryUrl } from './serverUrls';
 import { closeCacheDb } from './songCacheDb';
-import { deleteItem } from './storage';
+import { deleteItemStrict } from './storage';
 
 /** Preferences kept per profile, each stored as `<key>.<hash>`. */
 const SCOPED_KEYS = [
   'resonus.settings',
+  'resonus.catalogMaintenance',
   'resonus.settings.ratingShown',
   'resonus.pins',
   'resonus.lastPlayed',
   'resonus.autodl',
   'resonus.localFavorites',
   'resonus.localPlaylists',
+  'resonus.localM3u',
   'resonus.localPlayCounts',
   'resonus.librarySizes',
   'resonus.lyricOffsets',
@@ -50,7 +52,14 @@ const MIRROR_DIR = `${FileSystem.documentDirectory}library-mirror/`;
 const SONG_CACHE_DIR = `${FileSystem.documentDirectory}song-cache/`;
 
 async function remove(uri: string): Promise<void> {
-  await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
+  await FileSystem.deleteAsync(uri, { idempotent: true });
+}
+
+// Never release the session lock while another cleanup in this wave is
+// still running. A retry or a fresh sign-in could otherwise race its writes.
+async function drain(work: unknown[]): Promise<void> {
+  const results = await Promise.allSettled(work);
+  for (const result of results) if (result.status === 'rejected') throw result.reason;
 }
 
 /**
@@ -67,10 +76,16 @@ export async function deleteProfileData(auth: SubsonicAuth): Promise<void> {
   const { stopCueProfile } = await import('./cueLibrary');
   const releaseCue = await stopCueProfile(rawScope);
   try {
+  // The account list changes only after successful cleanup. Drain this
+  // profile's queue now, before any store it can still write to is closed.
+  const { stopDownloadProfile } = await import('@/store/downloads');
+  await stopDownloadProfile(auth);
   const { clearStaleDownloadProfile } = await import('./staleDownloads');
   await clearStaleDownloadProfile(auth);
   const { clearNavidromeRepairProfile } = await import('./navidromeRepair');
   await clearNavidromeRepairProfile(auth);
+  const { drainPersonalPlaylists } = await import('./localQueries');
+  await drainPersonalPlaylists(rawScope);
   const { stopOfflineQueueProfile } = await import('@/store/offlineQueue');
   await stopOfflineQueueProfile(auth);
   const podcastStorage = await import('./podcastStorage');
@@ -82,7 +97,9 @@ export async function deleteProfileData(auth: SubsonicAuth): Promise<void> {
     import('@/store/recentSearches'),
   ]);
   await player.clearPlayerQueueProfile(auth);
-  await Promise.all([
+  const { clearCommentProfile } = await import('@/store/songComments');
+  await clearCommentProfile(rawScope);
+  await drain([
     playbackCheckpoint.clearPlaybackCheckpoint(rawScope),
     savedQueues.clearSavedQueuesProfile(rawScope),
     recentSearches.clearRecentSearchesProfile(auth),
@@ -108,7 +125,7 @@ export async function deleteProfileData(auth: SubsonicAuth): Promise<void> {
     import('./openListLibrary'),
     import('./radioHistory'),
   ]);
-  await Promise.all([
+  await drain([
     musicTools.clearMusicToolsProfile(rawScope),
     silenceTrim.clearSilenceTrimProfile(rawScope),
     longAudio.clearLongAudioProfile(rawScope),
@@ -130,7 +147,7 @@ export async function deleteProfileData(auth: SubsonicAuth): Promise<void> {
   const [{ clearMetadataProfile }, { clearRecentlyDeletedProfile }, { drainListeningExtrasProfile }, { clearCueProfile }] = await Promise.all([
     import('./metadata/repository'), import('./recentlyDeleted'), import('./listeningExtras'), import('./cueLibrary'),
   ]);
-  await Promise.all([clearMetadataProfile(rawScope), clearRecentlyDeletedProfile(rawScope)]);
+  await drain([clearMetadataProfile(rawScope), clearRecentlyDeletedProfile(rawScope)]);
   const { clearBulkMetadataProfile } = await import('@/store/metadataBulk');
   await clearBulkMetadataProfile(rawScope);
   const { drainAlignmentCredentialWrites } = await import('./lyricAlignmentService');
@@ -138,11 +155,20 @@ export async function deleteProfileData(auth: SubsonicAuth): Promise<void> {
   await drainListeningExtrasProfile(rawScope);
   await clearCueProfile(rawScope);
 
+  // The covers' only manifest lives INSIDE mirror-<scope>.db. Drain writers
+  // and consume the manifest before closing the handle and removing SQLite.
+  // Keep the account selectable for retry if any file cannot be removed.
+  await removeMirrorCovers(scope, async () => {
+    await closeMirrorFor(scope);
+    for (const name of [`mirror-${scope}.db`, `mirror-${scope}.db-wal`, `mirror-${scope}.db-shm`, `${scope}.json`, `${scope}.json.bak`]) {
+      await remove(MIRROR_DIR + name);
+    }
+  });
+
   // The databases are closed before their files go, or the handles would
   // outlive what they point at and every later read would fail on a profile
   // that no longer exists.
   await closeCatalog(dir);
-  await closeMirrorFor(scope);
   await closeMediaCacheFor(scope);
   await closePodcastDb(scope);
 
@@ -157,27 +183,19 @@ export async function deleteProfileData(auth: SubsonicAuth): Promise<void> {
   await closeCacheDb(cacheDir);
   await remove(cacheDir);
 
-  // The offline copy, which is three files, plus the JSON it came from if it
-  // was never migrated or was kept behind as a backup.
+  await remove(`${FileSystem.documentDirectory}restore-points/${scope}/`);
+
+  // Shared lyrics and metadata records have a separate per-account database.
   for (const name of [
-    `mirror-${scope}.db`,
-    `mirror-${scope}.db-wal`,
-    `mirror-${scope}.db-shm`,
     `media-cache-${scope}.db`,
     `media-cache-${scope}.db-wal`,
     `media-cache-${scope}.db-shm`,
-    `${scope}.json`,
-    `${scope}.json.bak`,
   ]) {
     await remove(`${MIRROR_DIR}${name}`);
   }
 
-  // The covers kept for that mirror, which live in a folder of their own: one
-  // file per cover plus the index that says which id each belongs to.
-  await removeMirrorCovers(scope);
-
   for (const key of SCOPED_KEYS) {
-    await deleteItem(`${key}.${scope}`).catch(() => {});
+    await deleteItemStrict(`${key}.${scope}`);
   }
   } finally { releaseCue(); }
 }

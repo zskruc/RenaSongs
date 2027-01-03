@@ -90,7 +90,7 @@ import { Cover } from './Cover';
 import { ExplicitBadge, useExplicitBadge } from './ExplicitBadge';
 import { FavoriteButton } from './FavoriteButton';
 import { SelectionBar, type SelectionAction } from './SelectionBar';
-import { TrackRow } from './TrackRow';
+import { ListTrackRow, useTrackRowPreferences } from './TrackRow';
 
 /**
  * The cover across the top of an album or a playlist.
@@ -319,6 +319,7 @@ export function TrackListView({
   const { width: screenW, height: screenH } = useScreenSize();
   const bottomPad = useScreenBottomPadding();
   const primuse = !!primuseAlbumPresentation;
+  const likeGlyph = useSettings((s) => s.likeSymbolStyle === 'default' ? undefined : s.likeSymbolStyle);
   const appleMusic = useSettings((s) => s.uiStyle === 'appleMusic') || primuse;
   const playlistStyle = useSettings((s) => s.playlistStyle);
   const artistDetail = !primuse && !hideCover && (!!albumArtistPresentation || !!playlistPresentation && playlistStyle !== 'compact');
@@ -706,7 +707,8 @@ export function TrackListView({
     });
     return () => cancelAnimationFrame(frame);
   }, [focusIndex, focusSongId, listLoaded]);
-  const rowState = useMemo(() => ({ selectedIds, focusIndex }), [selectedIds, focusIndex]);
+  const preferences = useTrackRowPreferences();
+  const rowState = useMemo(() => ({ selectedIds, focusIndex, preferences }), [selectedIds, focusIndex, preferences]);
 
   function cancelSearch() {
     Keyboard.dismiss();
@@ -898,7 +900,7 @@ export function TrackListView({
                     ? previous : { identity: primuseIdentity, height, coverCenterY: previous.identity === primuseIdentity ? previous.coverCenterY : NaN });
                 }}
                 favorite={favorite ? <FavoriteButton id={favorite.id} type={favorite.type} starred={favorite.starred}
-                  size={23} glyph="star" style={{ width: 48, height: 48, borderRadius: 999,
+                  size={23} glyph={likeGlyph ?? 'star'} style={{ width: 48, height: 48, borderRadius: 999,
                     alignItems: 'center', justifyContent: 'center', backgroundColor: primuseArtwork.palette.controlFill }} /> : undefined} />
             ) : artistDetail ? (
               <PlaylistArtistHeader drawBackdrop={false} title={title} owner={subtitle} onOwnerPress={onSubtitlePress} description={description} meta={meta}
@@ -912,7 +914,7 @@ export function TrackListView({
                 onPlay={pressPlay}
                 onShuffle={shufflePlay} shuffleActive={shuffleActive} onMenu={onMenu}
                 favorite={favorite ? <FavoriteButton id={favorite.id} type={favorite.type} starred={favorite.starred}
-                  size={25} glyph={appleMusic ? 'star' : undefined}
+                  size={25} glyph={likeGlyph ?? (appleMusic ? 'star' : undefined)}
                   style={{ width: 48, height: 48, borderRadius: 999, alignItems: 'center', justifyContent: 'center',
                     backgroundColor: appleMusic ? artistArtwork.palette.controlFill : 'transparent' }} /> : undefined}
                 utility={<>
@@ -943,7 +945,7 @@ export function TrackListView({
                 onShuffle={shufflePlay} shuffleActive={shuffleActive} onMenu={onMenu}
                 utility={<>
                   {favorite ? <FavoriteButton id={favorite.id} type={favorite.type} starred={favorite.starred}
-                    size={24} glyph={appleMusic ? 'star' : undefined} style={playlistHeaderUtility} /> : null}
+                    size={24} glyph={likeGlyph ?? (appleMusic ? 'star' : undefined)} style={playlistHeaderUtility} /> : null}
                   {download ? <Pressable onPress={download.onPress} style={playlistHeaderUtility} accessibilityRole="button"
                     accessibilityLabel={download.status === 'done' ? t('Remove download') : t('Download')}
                     accessibilityValue={download.status === 'active' ? { text: `${Math.round(download.progress * 100)}%` } : undefined}>
@@ -988,9 +990,7 @@ export function TrackListView({
               onSubtitlePress ? (
                 <GlassPressable buttonMaterial={false} variant="subtle" hitSlop={6} style={[styles.subtitleRow, appleMusic && voltaStyles.subtitleRow]} onPress={onSubtitlePress}>
                   {artistImageUri && !appleMusic ? (
-                    <View style={styles.artistPhoto}>
-                      <Cover uri={artistImageUri} size={24} />
-                    </View>
+                    <Cover uri={artistImageUri} size={24} rounded />
                   ) : null}
                   <Text style={[styles.subtitle, styles.subtitleLink, appleMusic && voltaStyles.subtitle]}>{subtitle}</Text>
                 </GlassPressable>
@@ -1097,7 +1097,7 @@ export function TrackListView({
                   </GlassPressable>
                 ) : favorite ? (
                   <FavoriteButton id={favorite.id} type={favorite.type} starred={favorite.starred}
-                    size={23} glyph="star" style={voltaStyles.roundAction} />
+                    size={23} glyph={likeGlyph ?? 'star'} style={voltaStyles.roundAction} />
                 ) : <View style={voltaStyles.roundSpacer} />}
                 {voltaAlbum && onMenu ? (
                   <GlassPressable variant="subtle" style={[voltaStyles.roundAction, voltaStyles.albumRoundAction]}
@@ -1109,7 +1109,7 @@ export function TrackListView({
               {(!voltaAlbum && favorite && download) || onSort ? (
                 <View style={voltaStyles.secondaryActions}>
                   {!voltaAlbum && favorite && download ? <FavoriteButton id={favorite.id} type={favorite.type}
-                    starred={favorite.starred} glyph="star" size={23} style={voltaStyles.roundAction} /> : null}
+                    starred={favorite.starred} glyph={likeGlyph ?? 'star'} size={23} style={voltaStyles.roundAction} /> : null}
                   {onSort ? <GlassPressable style={voltaStyles.sortAction} accessibilityRole="button"
                     accessibilityLabel={t('Sort')} onPress={onSort}>
                     <Icon name="swap-vertical" size={20} color={colors.textSecondary} />
@@ -1124,6 +1124,7 @@ export function TrackListView({
                   <FavoriteButton
                     id={favorite.id}
                     type={favorite.type}
+                    glyph={likeGlyph}
                     starred={favorite.starred}
                     size={28}
                   />
@@ -1256,7 +1257,8 @@ export function TrackListView({
           // Disc header (only when not searching, where origIndex === index).
           const discLabel = filtered ? undefined : discHeaders?.[origIndex];
           const row = (
-            <TrackRow
+            <ListTrackRow
+              preferences={preferences}
               song={song}
               rowOccurrenceKey={rowKey}
               displayIndex={origIndex}
@@ -1389,7 +1391,7 @@ export function TrackListView({
                     {download.status === 'active' ? <ActivityIndicator color={primusePalette.text} /> : <Icon
                       name={download.status === 'done' ? 'checkmark-circle' : 'arrow-down-circle-outline'} size={23} color={primusePalette.text} />}
                   </MenuTriggerPressable> : minidisc && favorite ? <FavoriteButton id={favorite.id} type={favorite.type} starred={favorite.starred}
-                    size={23} glyph="star" style={minidiscToolbar.button} /> : null}
+                    size={23} glyph={likeGlyph ?? 'star'} style={minidiscToolbar.button} /> : null}
                   {onMenu ? <GlassPressable buttonMaterial={false} style={minidiscToolbar.button} accessibilityRole="button"
                     accessibilityLabel={t('More options')} onPress={onMenu}>
                     <Icon name="ellipsis-horizontal" size={23} color={(primusePalette ?? minidisc!.palette).text} />
@@ -1561,12 +1563,6 @@ const styles = themed((colors) => ({
     alignItems: 'center',
     alignSelf: 'flex-start',
     gap: spacing.sm,
-  },
-  artistPhoto: {
-    width: 24,
-    height: 24,
-    borderRadius: radius.pill,
-    overflow: 'hidden',
   },
   // Same weight and colour as the metadata under it: what the playlist says
   // about itself belongs with the rest of what it says, not above it as a

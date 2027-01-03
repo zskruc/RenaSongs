@@ -51,6 +51,19 @@ test('profile changes, new songs and live stations cannot leak another session',
   assert.equal(localDay(new Date(2026, 0, 2, 1).getTime()), '2026-01-02');
 });
 
+test('a listening sample crossing midnight assigns only elapsed time to each real hour', () => {
+  const credits: ListeningCredit[] = [];
+  const meter = createListeningMeter((credit) => credits.push(credit));
+  const midnight = new Date(2026, 11, 12).getTime();
+  const sample = { profile: 'day', song: song('night'), playing: true, buffering: false, speed: 1 };
+  meter.sample({ ...sample, at: midnight - 2000, position: 100 });
+  meter.sample({ ...sample, at: midnight + 1000, position: 103 });
+  assert.deepEqual(credits.map(({ day, hour, seconds }) => ({ day, hour, seconds })), [
+    { day: '2026-12-11', hour: 23, seconds: 2 },
+    { day: '2026-12-12', hour: 0, seconds: 1 },
+  ]);
+});
+
 test('seeking near the end and back to zero never fabricates a new qualified listening session', () => {
   const credits: ListeningCredit[] = [];
   const meter = createListeningMeter((credit) => credits.push(credit));
@@ -294,4 +307,14 @@ test('new music, podcast and audiobook time stays separate, including identical 
   assert.equal((await module.listeningSummary('a', '2026-01-01', '2027-01-01', 'audiobook')).seconds, 0);
   assert.equal((await module.listeningSummary('b', '2026-01-01', '2027-01-01', 'audiobook')).seconds, 120);
   sqlite.close();
+});
+
+test('whole-library scan streams deduplicated capped pages instead of retaining the catalog', async () => {
+  const { module } = catalogModule();
+  const staged: string[][] = [];
+  const result = await module.collectCatalogPages(async (_count: number, offset: number, source: number) => ({
+    songs: [[song('one'), song('two')], [song('two'), song('three')]][source].slice(offset, offset + 1), sourceCount: 2,
+  }), () => true, undefined, async (songs: Song[]) => { staged.push(Array.from(songs, (s) => s.id)); });
+  assert.equal(result.length, 0);
+  assert.deepEqual(staged, [['one'], ['two'], ['three']]);
 });

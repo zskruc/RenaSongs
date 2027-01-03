@@ -26,7 +26,8 @@ import {
   setQueueIndex,
   type CarTrack,
 } from '@/lib/carAuto';
-import { buildBrowseTree, buildLatestRecent, handleBrowsePlay } from '@/lib/carAutoTree';
+import { useSettings } from '@/store/settings';
+import { buildBrowseTree, carLayoutKey, buildLatestRecent, handleBrowsePlay } from '@/lib/carAutoTree';
 import { bump } from '@/lib/perfLog';
 import { getItem, setItem } from '@/lib/storage';
 import { useAuthStore } from '@/store/auth';
@@ -85,14 +86,22 @@ export function CarAutoSync() {
     // album in them once the app is done opening. Filling it in is dozens of
     // requests, and doing that within a second of launch competed with the
     // start itself for anyone who was never going to plug in a car (#50).
+    let layoutDirty = false;
     const rebuild = (deep: boolean) => {
       if (rebuildTimer) clearTimeout(rebuildTimer);
       rebuildTimer = setTimeout(async () => {
         const { auth, offline } = useAuthStore.getState();
         if (!auth && !offline) return;
+        const layout = carLayoutKey();
         const tree = await buildBrowseTree(deep).catch(() => null);
-        if (!cancelled && tree) {
-          setNodes(tree);
+        if (!cancelled && tree && layout === carLayoutKey()) {
+          const keep = layoutDirty && !tree.failed;
+          setNodes(keep ? { ...tree, keep } : tree);
+          if (keep) {
+            layoutDirty = false;
+            notifyCarBrowseChanged('root');
+            notifyCarBrowseChanged('tab:home');
+          }
           if (carSeen) notifyCarBrowseChanged(CAR_SMART_PODCAST_FOLDER);
         }
       }, REBUILD_DEBOUNCE_MS);
@@ -129,6 +138,16 @@ export function CarAutoSync() {
       rebuild(false);
       scheduleDeep();
     });
+    let layoutNow = carLayoutKey();
+    const unsubLayout = useSettings.subscribe((s, prev) => {
+      if (s.carTabs === prev.carTabs && s.carHome === prev.carHome) return;
+      const next = carLayoutKey();
+      if (next === layoutNow) return;
+      layoutNow = next;
+      layoutDirty = true;
+      rebuild(false);
+      scheduleDeep();
+    });
     // Starting an album or a playlist writes it down as recently played, and
     // the car's Recents tab is built out of exactly that. Without this the tab
     // only ever knew what had been played before the app opened. The lists,
@@ -142,8 +161,9 @@ export function CarAutoSync() {
       recentTimer = setTimeout(async () => {
         const { auth, offline } = useAuthStore.getState();
         if (!auth && !offline) return;
+        const layout = carLayoutKey();
         const lists = await buildBrowseTree(false).catch(() => null);
-        if (cancelled || !lists) return;
+        if (cancelled || !lists || layout !== carLayoutKey()) return;
         setNodes(lists);
         const latest = await buildLatestRecent().catch(() => null);
         if (!cancelled && latest) setNodes(latest);
@@ -253,6 +273,9 @@ export function CarAutoSync() {
     });
     // The heart follows a song starred anywhere in the app.
     const unsubFavorites = onFavoritesChange(pushState);
+    const unsubSpokenDefaults = useSettings.subscribe((s, prev) => {
+      if (s.spokenDefaultSpeed !== prev.spokenDefaultSpeed && currentPlaybackRate(usePlayerStore.getState()) !== speedPushed) pushState();
+    });
     const unsubSpokenSpeed = usePodcastPreferences.subscribe(() => {
       const rate = currentPlaybackRate(usePlayerStore.getState());
       if (rate !== speedPushed) pushState();
@@ -328,10 +351,12 @@ export function CarAutoSync() {
       if (deepTimer) clearTimeout(deepTimer);
       if (recentTimer) clearTimeout(recentTimer);
       unsubAuth();
+      unsubLayout();
       unsubRecent();
       unsubPlayer();
       unsubFavorites();
       unsubSpokenSpeed();
+      unsubSpokenDefaults();
       connectSub?.remove();
       sessionSub?.remove();
       browseSub?.remove();

@@ -149,3 +149,19 @@ test('a long enhanced transcript associates all companions without per-line comp
   const work = h.lyric('long'); await tick(); h.headers[0](); const result = await work;
   assert.equal(result.lines.length, 5000); assert.equal(result.lines[4999].translation, 'Translation 4999');
 });
+
+test('enhanced pronunciation keeps its own timed syllables after a missing row and independent offset', async () => {
+  const h = harness([
+    { kind: 'main', synced: true, offset: 100, line: [{ start: 1100, value: '♪' }, { start: 2100, value: '歌' }, { start: 3100, value: '空' }] },
+    { kind: 'pronunciation', synced: true, offset: 200, line: [{ start: 2200, value: 'uta' }, { start: 3200, value: 'sora' }],
+      cueLine: [{ index: 0, value: 'uta', cue: [{ start: 2220, end: 2400, byteStart: 0 }, { start: 2400, end: 2800, byteStart: 1 }] },
+        { index: 1, value: 'wrong', cue: [{ start: 3200, byteStart: 0 }] }] },
+  ]);
+  const work = h.lyric('song'); await tick(); h.headers[0](); const { lines } = await work;
+  assert.equal(lines[0].romanizationWords, undefined);
+  assert.equal(lines[1].words, undefined);
+  assert.deepEqual(JSON.parse(JSON.stringify(lines[1].romanizationWords)), [
+    { start: 2020, end: 2200, value: 'u' }, { start: 2200, end: 2600, value: 'ta' }]);
+  assert.equal(lines[2].romanization, 'sora');
+  assert.equal(lines[2].romanizationWords, undefined);
+});

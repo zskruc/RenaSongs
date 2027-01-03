@@ -127,7 +127,8 @@ test('alphabetical pages use actual locale collation, preserve the old base orde
       'subsequent pages reuse only the bounded sorted-identity index');
     await h.Db.replaceEpisodes('A', 'show', [episode('replacement', 1, 'A new title')]);
     const updated = await h.Db.listEpisodePage('A', 'show', { order: 'alpha', language: 'en' });
-    assert.equal(updated.total, 1); assert.equal(updated.items[0].id, 'replacement');
+    assert.equal(updated.total, 2); assert.equal(updated.items[0].id, 'replacement');
+    assert.equal(updated.items[1].id, 'id3', 'the resume point survives a trimmed feed');
     await h.Db.replaceEpisodes('B', 'show', [episode('other-account', 1, 'A')]);
     assert.equal((await h.Db.listEpisodePage('B', 'show', { order: 'alpha', language: 'en' })).items[0].id, 'other-account');
     await h.Db.closePodcastDb('A');
@@ -169,7 +170,7 @@ test('the actual page API rejects wrong owners, caller abort and A to B to the s
   const auth = createStore(() => ({ auth: { username: 'A' }, offline: false, autoOffline: false }));
   let finish!: (value: unknown) => void, calls = 0;
   const api = compile('../src/api/podcasts.ts', {
-    'expo/fetch': {}, './netGate': { isManualOffline: () => auth.getState().offline && !auth.getState().autoOffline },
+    'expo/fetch': {}, '@/store/networkType': { noNetwork: async () => false }, './netGate': { isManualOffline: () => auth.getState().offline && !auth.getState().autoOffline },
     '@/store/auth': { profileScopeId: () => auth.getState().auth.username, useAuthStore: auth },
     '@/store/podcastDownloads': {}, '@/store/player': {}, '@/lib/podcastProgress': {}, '@/lib/episodeResume': {},
     '@/lib/localLibrary': { hashKey: (value: string) => value }, '@/lib/query': {},

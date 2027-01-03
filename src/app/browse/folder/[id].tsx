@@ -1,5 +1,5 @@
 /**
- * Folder browsing (Subsonic server directories). Shows the contents of a
+ * Folder browsing for local music and Subsonic. Shows the contents of a
  * directory: subfolders (navigable) and songs. The root of a library uses
  * `getIndexes`; inner directories use `getMusicDirectory`. Reached from the
  * Library's "Folders" section (hidden by default).
@@ -7,20 +7,22 @@
 import Animated from 'react-native-reanimated';
 import { useLiquidDockScrollHandler } from '@/hooks/useLiquidDock';
 import Icon from '@/components/Icon';
-import { useQuery } from '@tanstack/react-query';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useInfiniteQuery } from '@tanstack/react-query';
+import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
+import { useEffect, useMemo, useRef } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { GlassScreen as SafeAreaView } from '@/components/glass';
 
-import { COVER, coverArtUrl, getFolderIndexes, getMusicDirectory, type Song } from '@/api/data';
+import { COVER, coverArtUrl, getFolderIndexes, getLocalMusicDirectorySongs, getMusicDirectoryPage, type Song } from '@/api/data';
 import { Cover } from '@/components/Cover';
 import { Message } from '@/components/Message';
 import { TrackRow } from '@/components/TrackRow';
 import { useT } from '@/i18n';
 import { listPerf } from '@/lib/listPerf';
-import { useAuthStore } from '@/store/auth';
+import { profileScopeId, useAuthStore } from '@/store/auth';
 import { currentSong, usePlayerStore } from '@/store/player';
 import { useSettings } from '@/store/settings';
+import { useToast } from '@/store/toast';
 import { colors, fontSize, spacing, SCREEN_BOTTOM_PADDING, themed, useTheme, tracking } from '@/theme';
 import { BackChevron } from '@/components/BackChevron';
 import { useScreenBottomPadding } from '@/hooks/useScreenBottomPadding';
@@ -43,38 +45,60 @@ export default function FolderBrowseScreen() {
   const t = useT();
   const { id, name, root } = useLocalSearchParams<{ id: string; name?: string; root?: string }>();
   const canFetch = useAuthStore((s) => !!s.auth || s.offline);
+  const profile = useAuthStore(profileScopeId);
+  const localSource = useAuthStore((s) => s.auth ? null : s.offlineSource);
   const showListArtwork = useSettings((s) => s.showListArtwork);
   const playing = usePlayerStore(currentSong);
   const playQueue = usePlayerStore((s) => s.playQueue);
+  const isFocused = useIsFocused();
+  const playbackRequest = useRef(0);
 
   const isRoot = root === '1';
+  const directoryId = root === 'local' ? '' : id;
   // At the root, `id` is the library id ('root' = unfiltered).
   const musicFolderId = id === 'root' ? undefined : id;
 
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['folder', id, root],
-    queryFn: async () => {
+  const { data, isLoading, isError, refetch, hasNextPage, fetchNextPage, isFetching, isFetchNextPageError } = useInfiniteQuery({
+    queryKey: ['folder', profile, localSource, id, root],
+    initialPageParam: 0,
+    queryFn: async ({ pageParam }) => {
       if (isRoot) {
         const dirs = await getFolderIndexes(musicFolderId);
-        return { name: name ?? '', dirs, songs: [] as Song[] };
+        return { name: name ?? '', dirs, songs: [] as Song[], nextOffset: undefined };
       }
-      return getMusicDirectory(id);
+      return getMusicDirectoryPage(directoryId, pageParam);
     },
+    getNextPageParam: (last) => last.nextOffset,
     enabled: canFetch && !!id,
   });
 
-  const title = data?.name || name || t('Folders');
-  const rows: Row[] = [
-    ...(data?.dirs ?? []).map((d) => ({
+  const title = data?.pages[0]?.name || name || t('Folders');
+  const songs = useMemo(() => data?.pages.flatMap((page) => page.songs) ?? [], [data]);
+  const rows: Row[] = useMemo(() => [
+    ...(data?.pages.flatMap((page) => page.dirs) ?? []).map((d) => ({
       kind: 'dir' as const,
       id: d.id,
       name: d.name,
       year: d.year,
       coverArt: d.coverArt,
     })),
-    ...(data?.songs ?? []).map((song, index) => ({ kind: 'song' as const, song, index })),
-  ];
-  const songs = data?.songs ?? [];
+    ...songs.map((song, index) => ({ kind: 'song' as const, song, index })),
+  ], [data, songs]);
+  useEffect(() => () => { playbackRequest.current++; }, [isFocused, id, localSource, profile]);
+
+  async function playFolderSong(song: Song, index: number) {
+    const request = ++playbackRequest.current;
+    try {
+      // Browse only the current page; expand to the full folder when the user
+      // actually starts playback, so later tracks are still in the queue.
+      const queue = localSource && hasNextPage ? await getLocalMusicDirectorySongs(directoryId) : songs;
+      if (request !== playbackRequest.current) return;
+      const start = queue === songs ? index : queue.findIndex((entry) => entry.id === song.id);
+      if (start >= 0) void playQueue(queue, start, title, `/folder/${id}`);
+    } catch {
+      if (request === playbackRequest.current) useToast.getState().show(t("Couldn't load the folder."));
+    }
+  }
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -83,7 +107,10 @@ export default function FolderBrowseScreen() {
         <Text style={styles.title} numberOfLines={1}>
           {title}
         </Text>
-        <View style={{ width: 26 }} />
+        {localSource ? <Pressable hitSlop={8} accessibilityRole="button" accessibilityLabel={t('Reread embedded tags')}
+          onPress={() => router.push({ pathname: '/metadata/bulk', params: {
+            method: 'embedded', kind: 'folder', id, title, ...(root === 'local' ? { root: '1' } : {}),
+          } })}><Icon name="pricetag-outline" size={23} color={colors.text} /></Pressable> : <View style={{ width: 26 }} />}
       </View>
 
       {isLoading ? (
@@ -98,6 +125,8 @@ export default function FolderBrowseScreen() {
           scrollEventThrottle={16}
           {...listPerf}
           data={rows}
+          onEndReachedThreshold={0.45}
+          onEndReached={() => { if (hasNextPage && !isFetching && !isFetchNextPageError) void fetchNextPage(); }}
           keyExtractor={(item) => (item.kind === 'dir' ? `d:${item.id}` : `s:${item.song.id}`)}
           contentContainerStyle={[
             styles.list,
@@ -132,11 +161,14 @@ export default function FolderBrowseScreen() {
                 song={item.song}
                 isCurrent={playing?.id === item.song.id}
                 showArtwork={showListArtwork}
-                onPress={() => playQueue(songs, item.index, title, `/folder/${id}`)}
+                onPress={() => { void playFolderSong(item.song, item.index); }}
               />
             )
           }
           ListEmptyComponent={<Text style={styles.empty}>{t('This folder is empty.')}</Text>}
+          ListFooterComponent={isFetchNextPageError
+            ? <Message text={t("Couldn't load the folder.")} onRetry={() => fetchNextPage()} />
+            : hasNextPage && isFetching ? <ActivityIndicator color={colors.accent} /> : null}
         />
       )}
     </SafeAreaView>

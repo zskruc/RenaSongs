@@ -122,7 +122,7 @@ export default function PodcastDiscoverScreen() {
       {chip('all', t('Top podcasts'), genreId === undefined, () => { setGenreId(undefined); setQuery(''); setTerm(''); })}
       {PODCAST_DIRECTORY_GENRES.map((item) => chip(String(item.id), t(item.key), genreId === item.id, () => { setGenreId(item.id); setQuery(''); setTerm(''); }))}
     </ScrollView>
-    <Animated.FlatList {...listPerf} onScroll={dock} scrollEventThrottle={16} keyboardShouldPersistTaps="handled"
+    <Animated.FlatList {...listPerf} onScroll={dock} scrollEventThrottle={16} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
       data={debouncing ? [] : directory.data ?? []} keyExtractor={(show) => String(show.id)}
       contentContainerStyle={{ paddingHorizontal: padding, paddingBottom: bottom, flexGrow: 1, gap: 10 }}
       ListHeaderComponent={<View style={styles.resultsHeader}>

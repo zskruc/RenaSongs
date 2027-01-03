@@ -13,6 +13,7 @@
  * Settings › Player.
  */
 import { DockScrollView } from '@/components/DockScrollView';
+import { Platform } from 'react-native';
 import { useRouter } from 'expo-router';
 
 import {
@@ -26,6 +27,7 @@ import {
 } from '@/components/SettingsUI';
 import { useLocalProfile } from '@/hooks/useLocalProfile';
 import { useT } from '@/i18n';
+import { useEqualizer } from '@/store/equalizer';
 import { useAuthStore } from '@/store/auth';
 import { useTheme } from '@/theme';
 import {
@@ -33,6 +35,9 @@ import {
   clampReplayGainPreamp,
   PAUSE_FADE_OPTIONS,
   REPLAY_GAIN_PREAMP_LIMIT,
+  SPOKEN_REWIND_OPTIONS,
+  SPOKEN_SKIP_OPTIONS,
+  SPOKEN_SPEED_OPTIONS,
   TRANSCODE_FORMATS,
   useSettings,
 } from '@/store/settings';
@@ -43,6 +48,9 @@ export default function PlaybackSettings() {
   useTheme();
   const t = useT();
   const router = useRouter();
+  // Setters are stable for the lifetime of this store. Only subscribe to the
+  // preference values displayed on this page.
+  const actions = useSettings.getState();
   const offline = useAuthStore((s) => s.offline);
   const local = useLocalProfile();
   const maxBitRate = useSettings((s) => s.maxBitRate);
@@ -55,6 +63,27 @@ export default function PlaybackSettings() {
   const setStreamFormatCellular = useSettings((s) => s.setStreamFormatCellular);
   const streamLosslessOnly = useSettings((s) => s.streamLosslessOnly);
   const setStreamLosslessOnly = useSettings((s) => s.setStreamLosslessOnly);
+  const voiceSupported = useEqualizer((s) => s.supported);
+  const autoplayOnLaunch = useSettings((s) => s.autoplayOnLaunch);
+  const rememberMusicPosition = useSettings((s) => s.rememberMusicPosition);
+  const queueKeepsOrder = useSettings((s) => s.queueKeepsOrder);
+  const holdSeekMode = useSettings((s) => s.holdSeekMode);
+  const applicationVolume = useSettings((s) => s.applicationVolume);
+  const applicationVolumeEnabled = useSettings((s) => s.applicationVolumeEnabled);
+  const lockScreenFavorite = useSettings((s) => s.lockScreenFavorite);
+  const preloadCount = useSettings((s) => s.preloadCount);
+  const spokenDefaultSpeed = useSettings((s) => s.spokenDefaultSpeed);
+  const spokenSkipBackSec = useSettings((s) => s.spokenSkipBackSec);
+  const spokenSkipForwardSec = useSettings((s) => s.spokenSkipForwardSec);
+  const spokenRewindLimitSec = useSettings((s) => s.spokenRewindLimitSec);
+  const spokenEnhanceVoice = useSettings((s) => s.spokenEnhanceVoice);
+  const spokenShortenSilence = useSettings((s) => s.spokenShortenSilence);
+  const skipOptions = SPOKEN_SKIP_OPTIONS.map((value) => ({
+    value, label: value ? t('{n} seconds', { n: value }) : t('Keep original button'),
+  }));
+  const songRadioSource = useSettings((s) => s.songRadioSource);
+  const gaplessEnabled = useSettings((s) => s.gaplessEnabled);
+  const crossfadeMode = useSettings((s) => s.crossfadeMode);
   const autoplaySimilar = useSettings((s) => s.autoplaySimilar);
   const syncQueueFromServer = useSettings((s) => s.syncQueueFromServer);
   const setSyncQueueFromServer = useSettings((s) => s.setSyncQueueFromServer);
@@ -71,6 +100,8 @@ export default function PlaybackSettings() {
   const setReplayGain = useSettings((s) => s.setReplayGain);
   const replayGainPreampDb = useSettings((s) => s.replayGainPreampDb);
   const setReplayGainPreampDb = useSettings((s) => s.setReplayGainPreampDb);
+  const headsetMultiTap = useSettings((s) => s.headsetMultiTap);
+  const setHeadsetMultiTap = useSettings((s) => s.setHeadsetMultiTap);
   const keepScreenAwake = useSettings((s) => s.keepScreenAwake);
   const batteryWarning = useSettings((s) => s.batteryWarning);
   const setBatteryWarning = useSettings((s) => s.setBatteryWarning);
@@ -90,8 +121,23 @@ export default function PlaybackSettings() {
   return (
     <SettingsPage title={t('Playback & sound')}>
       <DockScrollView contentContainerStyle={settingsStyles.content}>
-        {/* First on the screen when the streaming section is gone, and a
-            heading that sticks to the header wants no margin above it. */}
+        <SettingsGroup title={t('On launch')}>
+          <SwitchList options={[
+            ...(Platform.OS === 'android' ? [{
+              label: t('Play music on launch'),
+              help: t('Resume the last song when opening the app from a cold start. Calls and audio from other apps take priority.'),
+              value: autoplayOnLaunch,
+              onChange: actions.setAutoplayOnLaunch,
+            }] : []),
+            {
+              label: t('Remember music position'),
+              help: t('When off, the restored song starts at the beginning. Podcast and audiobook progress is kept.'),
+              value: rememberMusicPosition,
+              onChange: actions.setRememberMusicPosition,
+            },
+          ]} />
+        </SettingsGroup>
+
         <SettingsGroup title={t('Sound')}>
           <SliderRow
             label={t('Crossfade')}
@@ -100,6 +146,24 @@ export default function PlaybackSettings() {
             formatValue={(v) => (v === 0 ? t('No') : `${v} s`)}
             onChange={setCrossfadeSec}
           />
+          {crossfadeSec > 0 ? (
+            <SelectList label={t('Crossfade mode')}
+              description={t('Smart mode uses the track tempo and duration. Consecutive album tracks stay together.')}
+              options={[
+                { value: 'fixed', label: t('Fixed duration') },
+                { value: 'smart', label: t('Smart overlap') },
+              ]}
+              value={crossfadeMode}
+              onChange={actions.setCrossfadeMode}
+            />
+          ) : (
+            <SwitchList options={[{
+              label: t('Gapless playback'),
+              help: t('Prepare the next track in the player before this one ends. Available when crossfade is off.'),
+              value: gaplessEnabled,
+              onChange: actions.setGaplessEnabled,
+            }]} />
+          )}
           <SelectList
             label={t('Pause and resume fade')}
             options={PAUSE_FADE_OPTIONS.map((value) => ({
@@ -138,31 +202,57 @@ export default function PlaybackSettings() {
               onChange={setReplayGainPreampDb}
             />
           )}
+          <SwitchList options={[{
+            label: t('Independent app volume'),
+            help: t('The player slider adjusts this app only. Hardware buttons still control system volume.'),
+            value: applicationVolumeEnabled,
+            onChange: actions.setApplicationVolumeEnabled,
+          }]} />
+          {applicationVolumeEnabled ? (
+            <SliderRow label={t('App volume level')} min={0} max={100} step={1}
+              value={Math.round(applicationVolume * 100)}
+              formatValue={(v) => `${v}%`}
+              onChange={(percent) => actions.setApplicationVolume(percent / 100)}
+            />
+          ) : null}
           <SettingRow
-            label={t('Equalizer')}
+            icon="options-outline" label={t('Equalizer')}
             chevron
             onPress={() => router.push('/settings/equalizer')}
           />
-          <SettingRow label={t('Local loudness analysis')} chevron onPress={() => router.push('/settings/loudness-analysis')} />
+          <SettingRow icon="pulse-outline" label={t('Local loudness analysis')} chevron onPress={() => router.push('/settings/loudness-analysis')} />
         </SettingsGroup>
 
-        {/* Both server only: what comes next is the server's idea of similar,
-            and the queue on the server is the server's. In the local profile
-            there is nobody to ask, and an empty SwitchList still draws its card. */}
         <SettingsGroup title={t('Playback')}>
+          <SelectList
+            label={t('Hold previous or next')}
+            options={[
+              { value: 'off', label: t('Preview adjacent tracks') },
+              { value: 'smooth', label: t('Seek at constant speed') },
+              { value: 'accelerate', label: t('Seek with acceleration') },
+            ]}
+            value={holdSeekMode}
+            onChange={actions.setHoldSeekMode}
+          />
+          <SwitchList options={[{
+            label: t('Keep queue in order'),
+            help: t('Show the full queue as a single list. The highlight follows playback without moving tracks.'),
+            value: queueKeepsOrder,
+            onChange: actions.setQueueKeepsOrder,
+          }]} />
           {local ? null : (
             <SwitchList
               options={[
                 {
                   label: t('Autoplay'),
-                  description: t('Play similar songs when the queue ends. Mixes always do.'),
+                  help: t('Play similar songs when the queue ends. Mixes always do.'),
                   value: autoplaySimilar,
                   onChange: setAutoplaySimilar,
                   disabled: offline,
                 },
                 {
                   label: t('Pick up the queue from other players'),
-                  description: t(
+                  help: t(
                     'On opening with nothing playing, take the newer queue another player left on the server.',
                   ),
                   value: syncQueueFromServer,
@@ -172,18 +262,71 @@ export default function PlaybackSettings() {
               ]}
             />
           )}
+          {local ? null : (
+            <SelectList
+              label={t('Song radio source')}
+              description={t('For mixes and autoplay. Server first fills gaps with related tracks. Server only stops if the server has no matches.')}
+              options={[
+                { value: 'automatic', label: t('Automatic') },
+                { value: 'serverFirst', label: t('Server first') },
+                { value: 'serverOnly', label: t('Server only') },
+              ]}
+              value={songRadioSource}
+              onChange={actions.setSongRadioSource}
+              disabled={offline}
+            />
+          )}
           {/* Its own screen: two sliders and a line of explanation is more than
               fits under a heading here, and it is a thing somebody sets once. */}
-          <SettingRow label={t('A–B repeat')} chevron onPress={() => router.push('/playback-range')} />
-          <SettingRow label={t('Shuffle preference')} chevron onPress={() => router.push('/settings/shuffle')} />
-          <SettingRow label={t('Playback assists')} chevron onPress={() => router.push('/settings/playback-assists')} />
-          <SettingRow label={t('Linked songs in shuffle')} chevron onPress={() => router.push('/settings/shuffle-links')} />
-          <SettingRow label={t('Skip leading and trailing silence')} chevron onPress={() => router.push('/settings/silence-trim')} />
+          <SettingRow icon="repeat-outline" label={t('A–B repeat')} chevron onPress={() => router.push('/playback-range')} />
+          <SettingRow icon="shuffle-outline" label={t('Shuffle preference')} chevron onPress={() => router.push('/settings/shuffle')} />
+          <SettingRow icon="headset-outline" label={t('Playback assists')} chevron onPress={() => router.push('/settings/playback-assists')} />
+          <SettingRow icon="link-outline" label={t('Linked songs in shuffle')} chevron onPress={() => router.push('/settings/shuffle-links')} />
+          <SettingRow icon="cut-outline" label={t('Skip leading and trailing silence')} chevron onPress={() => router.push('/settings/silence-trim')} />
           <SettingRow
-            label={t('Scrobbling')}
+            icon="musical-notes-outline" label={t('Scrobbling')}
             chevron
             onPress={() => router.push('/settings/scrobbling')}
           />
+        </SettingsGroup>
+
+        <SettingsGroup title={t('Podcasts and audiobooks')}>
+          <SelectList
+            label={t('Default spoken audio speed')}
+            description={t('Settings saved for a show or book take priority.')}
+            options={SPOKEN_SPEED_OPTIONS.filter((rate) => Platform.OS === 'android' || rate <= 2).map((value) => ({
+              value, label: value ? `${value}×` : t('Follow music speed'),
+            }))}
+            value={spokenDefaultSpeed}
+            onChange={actions.setSpokenDefaultSpeed}
+          />
+          <SelectList label={t('Skip back instead of previous')} options={skipOptions}
+            value={spokenSkipBackSec} onChange={actions.setSpokenSkipBackSec} />
+          <SelectList label={t('Skip forward instead of next')} options={skipOptions}
+            value={spokenSkipForwardSec} onChange={actions.setSpokenSkipForwardSec} />
+          <SelectList
+            label={t('Smart rewind on resume')}
+            description={t('Longer pauses rewind further, up to the selected limit.')}
+            options={SPOKEN_REWIND_OPTIONS.map((value) => ({
+              value, label: value ? t('{n} seconds', { n: value }) : t('Off'),
+            }))}
+            value={spokenRewindLimitSec}
+            onChange={actions.setSpokenRewindLimitSec}
+          />
+          {Platform.OS === 'android' ? (
+            <SwitchList options={[
+              ...(voiceSupported ? [{
+                label: t('Enhance speech'),
+                value: spokenEnhanceVoice,
+                onChange: actions.setSpokenEnhanceVoice,
+              }] : []),
+              {
+                label: t('Shorten silent pauses'),
+                value: spokenShortenSilence,
+                onChange: actions.setSpokenShortenSilence,
+              },
+            ]} />
+          ) : null}
         </SettingsGroup>
 
         {/* Nothing here exists without a server to stream from, so the local
@@ -228,9 +371,18 @@ export default function PlaybackSettings() {
                     onChange: setPreloadUpcoming,
                     disabled: offline,
                   },
+                ]}
+              />
+              {preloadUpcoming ? (
+                <SliderRow label={t('Tracks to preload')} min={1} max={8} step={1} value={preloadCount}
+                  formatValue={(v) => String(v)} disabled={offline}
+                  onChange={actions.setPreloadCount} />
+              ) : null}
+              <SwitchList
+                options={[
                   {
                     label: t('Transcode lossless files only'),
-                    description: t(
+                    help: t(
                       'MP3, AAC, Opus and other lossy files stream as they are. Only files like FLAC are transcoded.',
                     ),
                     value: streamLosslessOnly,
@@ -302,6 +454,16 @@ export default function PlaybackSettings() {
         <SettingsGroup title={t('System::section')}>
         <SwitchList
           options={[
+            ...(Platform.OS === 'android' ? [{
+              label: t('Show favorite on lock screen'),
+              value: lockScreenFavorite,
+              onChange: actions.setLockScreenFavorite,
+            }, {
+              label: t('Headset button shortcuts'),
+              description: t('Press twice for next and three times for previous. A single press waits briefly for more taps.'),
+              value: headsetMultiTap,
+              onChange: setHeadsetMultiTap,
+            }] : []),
             {
               label: t('Keep screen on'),
               value: keepScreenAwake,

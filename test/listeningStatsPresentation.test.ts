@@ -87,7 +87,14 @@ test('actual calendar disables days outside the selected week and shows real day
     assert.equal(days().length, 42); assert.equal(days().filter((button) => !button.props.disabled).length, 7);
     assert.equal(days().find((button) => button.props.accessibilityLabel === '2026-11-05')!.props.disabled, true);
     const day = days().find((button) => button.props.accessibilityLabel.startsWith('2026-11-12:'))!;
+    const dayStyle = () => Object.assign({}, ...day.findByType('View' as any).props.style);
+    assert.equal(dayStyle().overflow, undefined);
+    assert.equal(dayStyle().borderRadius, 9);
+    const fill = dayStyle().backgroundColor;
+    assert.ok(fill);
     assert.equal(day.props.disabled, false); await act(async () => day.props.onPress());
+    assert.equal(dayStyle().backgroundColor, fill);
+    assert.equal(dayStyle().borderWidth, 1.5);
     assert.ok(texts(root).includes('30 Minutes · 5 plays'));
     assert.equal(days().find((button) => button.props.accessibilityLabel.startsWith('2026-11-12:'))!.props.accessibilityState.selected, true);
     assert.equal(buttons(root).find((button) => button.props.accessibilityLabel === 'Previous month')!.props.disabled, true);

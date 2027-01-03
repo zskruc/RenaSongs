@@ -4,6 +4,9 @@ import { Platform } from 'react-native';
 import { usePlayerGlass } from '@/store/playerGlass';
 import { type PlayerGlassRecipe } from '@/theme/playerGlassRecipes';
 import { useToast } from '@/store/toast';
+import { PlayerCarouselSettings } from '@/components/PlayerCarouselSettings';
+import { PlayerEffectChoices } from '@/components/PlayerEffectChoices';
+import { MiniPlayerPreview } from '@/components/PlayerSettingsPreviews';
 import { AudioQualityBadgePreview } from '@/components/AudioQualityBadge';
 import type { AudioQualityBadgeStyle } from '@/lib/audioQuality';
 
@@ -22,6 +25,8 @@ import {
   type PlayerPresentation,
   type CoverDoubleTapAction,
   type CoverTapAction,
+  type PlayerArtworkStyle,
+  type SeekBarStyle,
   type MiniPlayerButtons,
   type ScreenBackground,
   type PreviousButtonMode,
@@ -57,6 +62,10 @@ export function PlayerPreferenceSections({ section = 'all' }: { section?: 'all' 
   useEffect(() => { void usePlayerGlass.getState().hydrate(); }, []);
   const playerPresentation = useSettings((state) => state.playerPresentation);
   const setPlayerPresentation = useSettings((state) => state.setPlayerPresentation);
+  const seekBarStyle = useSettings((state) => state.seekBarStyle);
+  const setSeekBarStyle = useSettings((state) => state.setSeekBarStyle);
+  const artworkStyle = useSettings((state) => state.playerArtworkStyle);
+  const setArtworkStyle = useSettings((state) => state.setPlayerArtworkStyle);
   const showSystemVolume = useSettings((state) => state.showSystemVolume);
   const setShowSystemVolume = useSettings((state) => state.setShowSystemVolume);
   const showOutputDevice = useSettings((state) => state.showOutputDevice);
@@ -85,6 +94,8 @@ export function PlayerPreferenceSections({ section = 'all' }: { section?: 'all' 
   const setShowAlbumInfo = useSettings((s) => s.setShowAlbumInfo);
   const swapPlayerButtons = useSettings((s) => s.swapPlayerButtons);
   const setSwapPlayerButtons = useSettings((s) => s.setSwapPlayerButtons);
+  const queueKeepsOrder = useSettings((s) => s.queueKeepsOrder);
+  const setQueueKeepsOrder = useSettings((s) => s.setQueueKeepsOrder);
   const showPlayedInQueue = useSettings((s) => s.showPlayedInQueue);
   const setShowPlayedInQueue = useSettings((s) => s.setShowPlayedInQueue);
   const playerBackground = useSettings((s) => s.playerBackground);
@@ -121,6 +132,33 @@ export function PlayerPreferenceSections({ section = 'all' }: { section?: 'all' 
           <SelectList<PlayerPresentation> label={t('Player layout')}
             options={[{ value: 'amll', label: t('AMLL reference') }, { value: 'resonus', label: t('Resonus layout') }]}
             value={playerPresentation} onChange={setPlayerPresentation} />
+          {section === 'all' && (
+            <SettingRow icon="grid-outline" label={t('Player style and controls')} chevron
+              onPress={() => router.push('/settings/player-layout')} />
+          )}
+          <SelectList<PlayerArtworkStyle> label={t('Player artwork style')} value={artworkStyle} onChange={setArtworkStyle}
+            options={[
+              { value: 'cover', label: t('Album cover') },
+              { value: 'vinyl', label: t('Black vinyl') },
+              { value: 'coloredVinyl', label: t('Colored vinyl') },
+            ]} />
+          <PlayerEffectChoices kind="artwork" />
+          <SelectList<SeekBarStyle>
+            label={t('Progress bar')}
+            options={[
+              { value: 'default', label: t('Original layout style') },
+              { value: 'normal', label: t('Normal') },
+              { value: 'thin', label: t('Thin') },
+              { value: 'thick', label: t('Thick') },
+              { value: 'wavy', label: t('Wavy') },
+              { value: 'dots', label: t('Dots') },
+              { value: 'gap', label: t('With a gap') },
+              { value: 'segments', label: t('Segments') },
+              { value: 'inside', label: t('Times inside') },
+            ]}
+            value={seekBarStyle}
+            onChange={setSeekBarStyle}
+          />
           <SelectList<ScreenBackground>
             label={t('Player background')}
             description={playerPresentation === 'amll' ? t('Applies only to the Resonus layout.') : undefined}
@@ -131,11 +169,12 @@ export function PlayerPreferenceSections({ section = 'all' }: { section?: 'all' 
             ]}
             value={playerBackground} onChange={setPlayerBackground}
           />
+          <PlayerEffectChoices kind="background" />
           <SwitchList options={[
             { label: t('Full-screen artwork'), value: fullScreenArtwork, onChange: setFullScreenArtwork },
             { label: t('Artwork palette in full player'), value: playerArtworkPalette, onChange: setPlayerArtworkPalette },
             ...(Platform.OS === 'android' ? [{ label: t('Live audio spectrum'),
-              description: t('Show frequency bars on the cover while the player is visible.'),
+              help: t('Show frequency bars on the cover while the player is visible.'),
               value: playerSpectrum, onChange: setPlayerSpectrum }] : []),
           ]} />
           <SelectList<PlayerGlassRecipe>
@@ -151,8 +190,10 @@ export function PlayerPreferenceSections({ section = 'all' }: { section?: 'all' 
           />
         </SettingsGroup>
       )}
+      {section !== 'queue' && playerPresentation === 'amll' && <PlayerCarouselSettings />}
       {section !== 'queue' && (
         <SettingsGroup title={t('Mini player')}>
+          <MiniPlayerPreview />
           {/* Android draws the blur from Android 12 on (see `BarBlur`). */}
           {canBlurBars ? <SwitchList options={[
             { label: t('Mini player blur'), value: blurMiniPlayer, onChange: setBlurMiniPlayer },
@@ -208,11 +249,11 @@ export function PlayerPreferenceSections({ section = 'all' }: { section?: 'all' 
           options={[
             { label: t('Show system volume'), value: showSystemVolume, onChange: setShowSystemVolume },
             { label: t('Show output device name'), value: showOutputDevice, onChange: setShowOutputDevice },
-            {
+            ...(playerPresentation === 'resonus' ? [{
               label: t('Show album & year'),
               value: showAlbumInfo,
               onChange: setShowAlbumInfo,
-            },
+            }] : []),
             {
               label: t('Show quality label'),
               value: showAudioQuality,
@@ -246,13 +287,13 @@ export function PlayerPreferenceSections({ section = 'all' }: { section?: 'all' 
           ]}
         />
         {showAudioQuality ? <>
+          <AudioQualityBadgePreview />
           <SelectList<AudioQualityBadgeStyle> label={t('Quality badge style')} options={[
             { value: 'text', label: t('Text only') },
             { value: 'icon', label: t('Icon only') },
             { value: 'iconAndText', label: t('Icon and text') },
           ]} value={qualityStyle} onChange={setQualityStyle} />
           <SwitchList options={[{ label: t('Color badges by quality'), value: qualityColors, onChange: setQualityColors }]} />
-          <AudioQualityBadgePreview />
         </> : null}
         </SettingsGroup>
       )}
@@ -262,8 +303,14 @@ export function PlayerPreferenceSections({ section = 'all' }: { section?: 'all' 
         <SwitchList
           options={[
             {
+              label: t('Keep queue in order'),
+              value: queueKeepsOrder,
+              onChange: setQueueKeepsOrder,
+            },
+            {
               label: t('Show previous tracks'),
-              value: showPlayedInQueue,
+              value: queueKeepsOrder || showPlayedInQueue,
+              disabled: queueKeepsOrder,
               onChange: setShowPlayedInQueue,
             },
           ]}
@@ -273,14 +320,14 @@ export function PlayerPreferenceSections({ section = 'all' }: { section?: 'all' 
 
       {section !== 'queue' && (
         <SettingsGroup title={t('Buttons')}>
-          <SettingRow label={t('Customize player menu')} chevron
+          <SettingRow icon="list-outline" label={t('Customize player menu')} chevron
             onPress={() => router.push('/settings/player-menu')} />
-          {section === 'all' && <SettingRow
-            label={t('Bottom row')}
+          {section === 'all' && playerPresentation === 'resonus' && <SettingRow
+            icon="albums-outline" label={t('Bottom row')}
             chevron
             onPress={() => router.push('/settings/player-buttons')}
           />}
-          <SwitchList
+          {playerPresentation === 'resonus' && <SwitchList
             options={[
               {
                 label: t('Swap favorite and menu'),
@@ -288,7 +335,7 @@ export function PlayerPreferenceSections({ section = 'all' }: { section?: 'all' 
                 onChange: setSwapPlayerButtons,
               },
             ]}
-          />
+          />}
           <SelectList
             label={t('Skip buttons')}
             options={[

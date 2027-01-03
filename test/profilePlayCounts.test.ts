@@ -101,3 +101,48 @@ test('an old failed flush cannot requeue stale counts after a newer flush was de
   assert.equal(disk.get(`${legacy}.a`), '{"song":2}');
   await store.flush(); assert.equal(disk.get(`${legacy}.a`), '{"song":2}');
 });
+
+test('undo restores the exact local count set, including lower counts, across a restart', async () => {
+  const h = harness();
+  await h.switchTo('a');
+  await h.counts.importCounts('a', { first: 12, second: 6 }, () => true);
+  await h.counts.importCounts('a', { first: 5 }, () => true);
+  assert.deepEqual(h.snapshot(), { first: 12, second: 6 });
+  await h.counts.importCounts('a', { first: 5 }, () => true, true);
+  const reopened = harness(Object.fromEntries(h.disk));
+  await reopened.switchTo('a');
+  assert.deepEqual(reopened.snapshot(), { first: 5 });
+});
+
+test('unique relink includes pending plays, preserves lower target counts and never double counts on retry', async () => {
+  const h = harness({ [legacy + '.a']: '{"old":6,"other":8,"kept":1}' });
+  const ready = h.switchTo('a');
+  h.counts.bump('a', 'old');
+  const moves = new Map([['old', 'new'], ['other', 'kept']]);
+  await Promise.all([ready, h.counts.relinkCounts('a', moves, () => true)]);
+  const saved = h.writes.length;
+  await h.counts.relinkCounts('a', moves, () => true);
+  assert.equal(h.writes.length, saved);
+  assert.deepEqual(h.snapshot(), { new: 7, kept: 1, other: 8 });
+  await h.switchTo('b');
+  await assert.rejects(h.counts.relinkCounts('a', moves, () => true));
+  assert.deepEqual(h.snapshot(), {});
+  await h.switchTo('a');
+  assert.deepEqual(h.snapshot(), { new: 7, kept: 1, other: 8 });
+});
+
+test('a count move survives a failed write without replaying it over a subsequent play', async () => {
+  const h = harness({ [legacy + '.a']: '{"old":7}' });
+  await h.switchTo('a');
+  const moves = new Map([['old', 'new']]);
+  await assert.rejects(h.counts.relinkCounts('a', new Map([['old', 'new'], ['copy', 'new']]), () => true));
+  await assert.rejects(h.counts.relinkCounts('a', moves, () => false));
+  assert.deepEqual(h.snapshot(), { old: 7 });
+  h.fail(true);
+  await assert.rejects(h.counts.relinkCounts('a', moves, () => true));
+  assert.equal(h.disk.get(legacy + '.a'), '{"old":7}');
+  h.counts.bump('a', 'new');
+  h.fail(false);
+  await h.counts.relinkCounts('a', moves, () => true);
+  assert.equal(h.disk.get(legacy + '.a'), '{"new":8}');
+});

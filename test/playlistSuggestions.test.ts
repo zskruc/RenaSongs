@@ -219,3 +219,146 @@ test('a compilation supplies style tags without treating every artist on it as r
   });
   assert.deepEqual(Array.from(await radio({}, seed, new Set(['seed'])), ({ id }) => id), ['genre-match', 'untagged']);
 });
+
+/** Drive the real recommendation branches, including the first track-change during startRadio. */
+function onlineMix(source: 'automatic' | 'serverFirst' | 'serverOnly', radioMode = true) {
+  const seed = track('seed', { genre: 'Jazz', artistId: 'seed-band' });
+  const tail = track('tail', { genre: 'Jazz', artistId: 'tail-band' });
+  const store = createStore<any>(() => ({
+    queue: [seed, tail], index: 1, savedQueueId: 'initial', sourceHref: null, source: 'test',
+    repeat: 'off', radioMode, radioSeed: radioMode ? seed : null,
+  }));
+  const settings = { songRadioSource: source, autoplaySimilar: !radioMode };
+  const profile = { auth: {}, offline: false, folders: ['A'] };
+  const calls: string[] = [];
+  const server = { songs: [] as Song[], fails: false, wait: Promise.resolve() };
+  const fallback = [track('extra', { genre: 'Jazz', artistId: 'other' })];
+  const actions: Record<string, string> = {};
+  function collect(node: ts.Node) {
+    if (ts.isPropertyAssignment(node) && ts.isArrowFunction(node.initializer)
+      && ['playQueue', 'startRadio'].includes(node.name.getText(playerSource))) {
+      actions[node.name.getText(playerSource)] = node.initializer.getText(playerSource);
+    }
+    ts.forEachChild(node, collect);
+  }
+  collect(playerSource);
+  const noop = () => {};
+  const api = run(`
+    let autoplayFetchedFor = null, autoplayRound = null;
+    ${declarations(playerSource, ['radioCandidates', 'fetchAutoplay', 'maybeQueueAutoplay'])}
+    exports.round = maybeQueueAutoplay;
+    exports.play = ${actions.playQueue};
+    exports.start = ${actions.startRadio};
+  `, {
+    usePlayerStore: store, get: store.getState, set: store.setState, useSettings: { getState: () => settings },
+    useAuthStore: { getState: () => profile }, enabledFolderIds: () => profile.folders,
+    captureLyricOwner: () => { const auth = profile.auth; return () => profile.auth === auth && !profile.offline; },
+    currentContentClassifier: () => songContentKind, isSpokenContent: (song: Song) => songContentKind(song) !== 'music',
+    artistOfQueue: () => null, isDislikedSong: (song: Song) => song.id === 'disliked', scheduleSync: noop,
+    radioTrackAffinity, musicGenreTags, MAX_UNTAGGED_RADIO_TRACKS, BATCH_SIZE: 12, MIN_RADIO_BATCH: 6, MAX_PER_ARTIST: 2,
+    dealt: (items: Song[]) => items, filterSuggestedSongs: async (_owner: object, songs: Song[]) => songs,
+    getSimilarSongsForProfile: async (_owner: object, id: string) => {
+      calls.push('similar-' + id);
+      await server.wait;
+      if (server.fails) throw new Error('Offline');
+      return server.songs;
+    },
+    similarArtistCandidates: async () => { calls.push('related'); return { artists: [], songs: fallback }; },
+    getRandomSongs: async () => { calls.push('random'); return []; },
+    listeningIntent: 0, artistFill: null, queueOrigin: null, installingSavedQueueId: undefined, playedSavedQueueId: undefined,
+    currentSong: (s: { queue: Song[]; index: number }) => s.queue[s.index], remoteKind: () => null, cueDeletionBlocked: () => false,
+    rememberListeningState: noop, currentListeningSource: noop, sessionSpace: () => 'music', isAudiobookTrack: () => false,
+    attachAppState: noop, cancelPlaybackRecovery: noop, contextKey: noop, pushHistory: noop,
+    streamWarming: { beginQueue: noop, release: () => false, owns: () => true },
+    captureSnapshot: () => store.getState(), newPlaybackQueueGeneration: () => 'new', parkLongFormSource: noop,
+    resumeSeekGeneration: 0, savedQueueScope: noop, loadToken: 0,
+    loadIndex: async () => { void api.round(); return true; },
+  });
+  store.setState({ playQueue: api.play });
+  return { api, store, settings, profile, calls, server, fallback,
+    ids: () => Array.from(store.getState().queue as Song[], song => song.id) };
+}
+
+test('server-only preserves ranking without affinity filtering or fallback calls, even on empty/error', async () => {
+  for (const radio of [true, false]) {
+    const h = onlineMix('serverOnly', radio);
+    h.server.songs = [
+      track('seed'), track('disliked'), track('C', { genre: 'Country' }), track('C'), track('tail'),
+      track('live', { url: 'radio' }), track('episode', { mediaKind: 'podcast' }), track('book', { mediaKind: 'audiobook' }),
+      track('missing', { unavailable: true }), track('B'), track('A'),
+    ];
+    await Promise.all([h.api.round(), h.api.round()]);
+    assert.deepEqual(h.calls, [radio ? 'similar-seed' : 'similar-tail']);
+    assert.deepEqual(h.ids(), ['seed', 'tail', 'C', 'B', 'A']);
+    assert.equal(!!h.store.getState().queue[2].fromMix, !radio);
+    for (const fails of [true, false]) {
+      const empty = onlineMix('serverOnly', radio);
+      empty.server.fails = fails;
+      await empty.api.round();
+      assert.deepEqual(empty.ids(), ['seed', 'tail']);
+      assert.equal(empty.calls.length, 1);
+    }
+  }
+});
+
+test('server-first fills only missing eligible places and never repeats the similar-tracks request', async () => {
+  for (const radio of [true, false]) {
+    for (const count of [9, 10, 20]) {
+      const h = onlineMix('serverFirst', radio);
+      const recommended = Array.from({ length: count }, (_, n) => track('s' + n));
+      h.server.songs = [track('tail'), track('disliked'), ...recommended, recommended[0]];
+      h.fallback.unshift(track('s0', { genre: 'Jazz' }));
+      await h.api.round();
+      assert.deepEqual(h.ids().slice(2), [...recommended.map(item => item.id), 'extra'].slice(0, 10));
+      assert.deepEqual(h.calls, [radio ? 'similar-seed' : 'similar-tail', ...(count < 10 ? ['related'] : [])]);
+    }
+    const h = onlineMix('serverFirst', radio);
+    h.server.fails = true;
+    await h.api.round();
+    assert.deepEqual(h.ids(), ['seed', 'tail', 'extra']);
+  }
+});
+
+test('automatic keeps the existing radio affinity pool and direct ordinary autoplay', async () => {
+  for (const radio of [true, false]) {
+    const h = onlineMix('automatic', radio);
+    h.server.songs = [track('country', { genre: 'Country' })];
+    await h.api.round();
+    assert.deepEqual(h.ids(), ['seed', 'tail', radio ? 'extra' : 'country']);
+    assert.equal(h.calls.includes('related'), radio);
+  }
+});
+
+test('late radio responses cannot seed a different profile, source, library or queue', async () => {
+  for (const change of ['profile', 'offline', 'folders', 'source', 'seed', 'queue']) {
+    const h = onlineMix('serverFirst');
+    const wait = deferred();
+    h.server.wait = wait.waiting;
+    h.server.songs = [track('late')];
+    const work = h.api.round();
+    if (change === 'profile') h.profile.auth = {};
+    if (change === 'offline') h.profile.offline = true;
+    if (change === 'folders') h.profile.folders = ['B'];
+    if (change === 'source') h.settings.songRadioSource = 'serverOnly';
+    if (change === 'seed') h.store.setState({ radioSeed: track('another') });
+    if (change === 'queue') h.store.setState({ savedQueueId: 'other' });
+    wait.release();
+    await work;
+    assert.deepEqual(h.ids(), ['seed', 'tail'], change);
+    assert.deepEqual(h.calls, ['similar-seed'], change);
+  }
+});
+
+test('start mix publishes radio mode before first load, even with ordinary autoplay and shuffle enabled', async () => {
+  const h = onlineMix('serverOnly', false);
+  h.store.setState({ shuffle: true, repeat: 'all' });
+  const first = track('first', { genre: 'Jazz' });
+  h.server.songs = [track('ranked')];
+  assert.equal(await h.api.start(first, 'mix'), true);
+  assert.deepEqual(h.calls, ['similar-first']);
+  assert.deepEqual(h.ids(), ['first', 'ranked']);
+  assert.equal(h.store.getState().radioSeed, first);
+  assert.equal(h.store.getState().queue[1].fromMix, undefined);
+  assert.equal(h.store.getState().shuffle, false);
+  assert.equal(h.store.getState().repeat, 'off');
+});

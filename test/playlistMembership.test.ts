@@ -1,3 +1,5 @@
+import { defaultCustomizationBoundary } from './helpers/defaultCustomizationBoundary';
+import { libraryPages } from './helpers/libraryPages';
 import { createLocalRefreshScheduler } from '../src/lib/localRefreshScheduler';
 import * as localPaths from '../src/lib/localPaths';
 import { completeDownloadedPlaylists } from '../src/lib/downloadedPlaylists';
@@ -21,14 +23,15 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 function load(path: string, dependencies: Record<string, unknown>) {
-  dependencies = { './localRefreshScheduler': { createLocalRefreshScheduler }, './localPaths': localPaths,
+  dependencies = { './localPlaylistDb': { nativePlaylists: false }, './localRefreshScheduler': { createLocalRefreshScheduler }, './localPaths': localPaths,
     './albumEdition': { albumEditionSearchText }, '@/lib/librarySort': { byFolderName }, ...dependencies };
   const output = ts.transpileModule(readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   const exported: Record<string, any> = {};
   runInNewContext(output, { exports: exported, setTimeout, clearTimeout, __DEV__: false,
-    require(name: string) { const customization = defaultCustomizationBoundary(name); if (customization) return customization;
+    require(name: string) { if (name === './libraryPages') return libraryPages(dependencies);
+      const customization = defaultCustomizationBoundary(name); if (customization) return customization;
       assert.ok(Object.hasOwn(dependencies, name), `Unexpected ${path} import ${name}`);
       return dependencies[name];
     } });
@@ -303,6 +306,7 @@ test('membership previews use raw cached or fresh IDs, bound request concurrency
 
 function localHarness() {
   let profile = 'local';
+  const removed: string[] = [];
   const records = (ids: string[]) => [{ id: 'lp_p', name: 'One', songIds: ids, createdAt: 1 },
     { id: 'lp_other', name: 'Other', songIds: ['keep-me'], createdAt: 2 }];
   const storage = new Map<string, string>([
@@ -312,16 +316,45 @@ function localHarness() {
   let reader = async (key: string) => storage.get(key) ?? null;
   let writer = async (key: string, value: string) => { storage.set(key, value); };
   const dependencies: Record<string, unknown> = {
-    'expo-file-system/legacy': { documentDirectory: 'file:///app/' }, '@/i18n': {},
+    'expo-file-system/legacy': { documentDirectory: 'file:///app/', makeDirectoryAsync: async () => {},
+      copyAsync: async () => {}, deleteAsync: async (uri: string) => { removed.push(uri); } }, '@/i18n': {},
     '@/store/auth': { profileScopeId: () => profile, useAuthStore: { getState: () => ({ auth: null }) } },
     '@/store/playCounts': {}, '@/store/playHistory': {}, '@/lib/query': {}, '@/store/downloads': {}, './downloadsDb': {}, './localDb': {},
     '@/lib/storage': { getItem: (key: string) => reader(key), setItem: (key: string, value: string) => writer(key, value), setItemStrict: (key: string, value: string) => writer(key, value) },
     './localLibrary': { hashKey: (value: string) => value },
   };
   const api = load('lib/localQueries.ts', dependencies);
-  return { api, storage, setProfile: (value: string) => { profile = value; },
+  return { api, storage, removed, setProfile: (value: string) => { profile = value; },
     setReader: (value: typeof reader) => { reader = value; }, setWriter: (value: typeof writer) => { writer = value; } };
 }
+
+test('a failed or malformed playlist read never replaces personal playlists with an empty list', async () => {
+  const h = localHarness(), key = 'resonus.localPlaylists.local', before = h.storage.get(key)!;
+  for (const raw of [null, '', '[', '{}', '[{"id":"dl_p"}]']) {
+    h.setReader(async () => { if (raw === null) throw new Error('Keystore unavailable'); return raw; });
+    await assert.rejects(h.api.deleteLocalPlaylistsByPrefix('dl_'));
+    await assert.rejects(h.api.createPlaylist('temporary'));
+    assert.equal(h.storage.get(key), before);
+  }
+  h.setReader(async () => before);
+  assert.deepEqual(plain((await h.api.playlistTracklists()).get('lp_other')), ['keep-me']);
+});
+
+test('playlist covers retire only their own copies, never the chosen source or a shared or foreign URI', async () => {
+  const h = localHarness(), key = 'resonus.localPlaylists.local';
+  const list = JSON.parse(h.storage.get(key)!);
+  for (const [i, uri] of ['file:///Music/a.mp3', 'file:///app/playlist-covers/old-123.jpg',
+    'file:///app/playlist-covers/v2-other-dl_2-123-test.jpg'].entries()) {
+    list.push({ id: 'dl_' + i, songIds: [], coverUri: uri });
+  }
+  h.storage.set(key, JSON.stringify(list));
+  await h.api.deleteLocalPlaylistsByPrefix('dl_');
+  assert.deepEqual(h.removed, []);
+  await h.api.setLocalPlaylistCover('lp_p', 'file:///Pictures/original.jpg');
+  const saved = JSON.parse(h.storage.get(key)!)[0].coverUri;
+  await h.api.removeLocalPlaylistCover('lp_p');
+  assert.deepEqual(h.removed, [saved]);
+});
 
 test('raw local membership/edit APIs preserve missing tracks, duplicate instances, and unrelated playlists', async () => {
   const h = localHarness();
@@ -457,7 +490,6 @@ test('failed local persistence rejects an automatic reorder and preserves the sa
   assert.equal(h.storage.get('resonus.localPlaylists.local'), before);
   assert.deepEqual(plain((await h.api.playlistTracklists()).get('lp_p')), ['missing', 'a', 'x', 'a']);
 });
-import { defaultCustomizationBoundary } from './helpers/defaultCustomizationBoundary';
 
 test('a playlist mutation cannot outlive a local-source or selected-library change', async () => {
   for (const field of ['source', 'folders']) {

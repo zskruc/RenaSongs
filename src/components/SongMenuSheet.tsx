@@ -38,6 +38,7 @@ import { songAlbumHref } from '@/lib/albumHref';
 import { artistTargets } from '@/lib/artistNav';
 import { exportToFolder, shareSongFile } from '@/lib/exportSong';
 import { isOpenListUrl } from '@/lib/openListLibrary';
+import { canShowComments, openComments } from '@/store/songComments';
 import { useShareCard } from '@/store/shareCard';
 import { useSharePicker } from '@/store/sharePicker';
 import { normKey, pickFolder } from '@/lib/localLibrary';
@@ -306,6 +307,7 @@ function SongMenuContent({ song, session }: { song: Song; session: number }) {
     closeAfterGesture,
     'card',
     session,
+    extras.onNativeOpen,
   );
   const dismiss = (after: () => void) => {
     exiting.current = true;
@@ -340,6 +342,8 @@ function SongMenuContent({ song, session }: { song: Song; session: number }) {
   const startRadio = usePlayerStore((s) => s.startRadio);
   const canShareLink = useCanShare() && !song.url;
   const canShareImage = Platform.OS !== 'web' && (!song.url || isOpenListUrl(song.url));
+  const canSharePlatforms = !audiobook && !song.podcastChannelId && song.mediaKind !== 'podcast' &&
+    (!song.url || isOpenListUrl(song.url)) && !!song.title.trim();
   const serverType = useAuthStore((s) => s.auth?.serverType);
   const rateSong = usePlayerStore((s) => s.rateSong);
   const setSleepTimer = usePlayerStore((s) => s.setSleepTimer);
@@ -410,6 +414,12 @@ function SongMenuContent({ song, session }: { song: Song; session: number }) {
     if (!ownsMenuProfile()) return;
     const session = useShareCard.getState().open(song);
     router.push({ pathname: '/share-card', params: { session: String(session) } });
+  });
+
+  const sharePlatforms = () => dismissAction(() => {
+    if (!ownsMenuProfile()) return;
+    const { id, title, artist, album, duration } = song;
+    useSharePicker.getState().open({ id, name: title, platformTrack: { title, artist, album, duration } });
   });
 
   /**
@@ -631,6 +641,7 @@ function SongMenuContent({ song, session }: { song: Song; session: number }) {
                     <Text style={actionTextStyle}>{t('Share')}</Text>
                   </MenuMorphItem>
                   {canShareLink ? <Action icon="link-outline" label={t('Link')} onPress={shareLink} /> : null}
+                  {canSharePlatforms ? <Action icon="musical-notes-outline" label={t('Music platform links')} onPress={sharePlatforms} /> : null}
                   {canShareImage ? <Action icon="image-outline" label={t('Share as image')} onPress={shareImage} /> : null}
                 </View>
               ) : mode === 'export' ? (
@@ -738,6 +749,13 @@ function SongMenuContent({ song, session }: { song: Song; session: number }) {
                     <Action icon="remove-circle-outline" label={t('Remove from playlist')}
                       keepOpen onPress={removeFromList} />
                   ) : null}
+                  {visible('comments') && !audiobook && canShowComments(song) ? (
+                    <Action icon="chatbubbles-outline" label={t('View comments')} onPress={() => dismissAction(() => {
+                      if (!ownsMenuProfile()) return;
+                      const session = openComments(song, !!extras.playerMenu);
+                      router.push({ pathname: '/song-comments', params: { session } });
+                    })} />
+                  ) : null}
                   {visible('album') && albumTarget && !isCurrentDetail(pathname, 'album', albumTarget) ? (
                     <Action
                       icon="disc-outline"
@@ -815,7 +833,7 @@ function SongMenuContent({ song, session }: { song: Song; session: number }) {
                     {visible('lyricEditor') ? <Action icon="create-outline" label={t('Edit and export lyrics')} onPress={() => dismissAction(() => {
                       useLyricToolTarget.getState().open(song); router.push('/lyric-editor');
                     })} /> : null}
-                    {visible('findMetadata') ? <Action icon="search-outline" label={t('Find metadata for this song')} onPress={() => { const current = captureCustomizationOwner(); dismissAction(() => {
+                    {visible('findMetadata') ? <Action icon="color-wand-outline" label={t('Metadata & scraping')} onPress={() => { const current = captureCustomizationOwner(); dismissAction(() => {
                       if (!current()) return; openMetadataTarget({ kind: 'song', id: song.id, title: song.title, songs: [song] }); router.push('/metadata');
                     }); }} /> : null}
                     {visible('localMetadata') ? <Action icon="pencil-outline" label={t('Local song metadata')} onPress={() => dismissAction(() => {
@@ -868,6 +886,15 @@ function SongMenuContent({ song, session }: { song: Song; session: number }) {
                   ) : null}
                   {/* Online only (similar songs are found by the server) and not for
                       stations (`url`), which have no "similar". */}
+                  {visible('mix') && auth && auth.serverType !== 'jellyfin' && !offline && !song.url ? (
+                    <Action
+                      icon="pulse-outline"
+                      label={t('Sonic discovery')}
+                      onPress={() => dismissAction(() => {
+                        if (ownsMenuProfile()) router.push({ pathname: '/sonic-mix', params: { id: song.id, title: song.title } });
+                      })}
+                    />
+                  ) : null}
                   {visible('mix') && !offline && !song.url ? (
                     <Action
                       icon="sparkles-outline"
@@ -902,12 +929,12 @@ function SongMenuContent({ song, session }: { song: Song; session: number }) {
                   {visible('rating') && !!auth && serverType !== 'jellyfin' && !song.url ? (
                     <Action keepOpen icon="star-outline" label={t('Rate')} onPress={() => setMode('rating')} />
                   ) : null}
-                  {visible('share') && (canShareLink || canShareImage) ? (
+                  {visible('share') && (canShareLink || canShareImage || canSharePlatforms) ? (
                     <Action
                       icon="share-social-outline"
-                      label={t(canShareImage && !canShareLink ? 'Share as image' : 'Share')}
-                      keepOpen={canShareLink && canShareImage}
-                      onPress={canShareLink && canShareImage ? () => setMode('share') : canShareImage ? shareImage : shareLink}
+                      label={t(canShareImage && !canShareLink && !canSharePlatforms ? 'Share as image' : 'Share')}
+                      keepOpen={canSharePlatforms || (canShareLink && canShareImage)}
+                      onPress={canSharePlatforms || (canShareLink && canShareImage) ? () => setMode('share') : canShareImage ? shareImage : shareLink}
                     />
                   ) : null}
                   {visible('dislike') && !audiobook && !song.url ? (

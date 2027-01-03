@@ -5,6 +5,9 @@ import { SettingAnchor, SettingsAnchorProvider } from './SettingAnchor';
  * in gray inside the row, a switch on the right, and selectors that open a
  * compact floating menu.
  */
+import { useRoute } from 'expo-router';
+import { GLASS_SWITCH_SIZE } from '@/lib/glassSwitchSize';
+import { SettingsInfoButton } from './SettingsInfoButton';
 import Icon from '@/components/Icon';
 import { GlassPressable, GlassSlider, GlassSwitch, GlassTextInput } from '@/components/glass';
 import { Children, Fragment, createContext, isValidElement, useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
@@ -24,7 +27,7 @@ import { usePopupMorphPresence } from '@/hooks/usePopupMorphPresence';
 import { captureMenuTouchMove, captureMenuTouchStart } from '@/lib/menuOrigin';
 import { useScreenBottomPadding } from '@/hooks/useScreenBottomPadding';
 import { CONTENT_MAX_WIDTH } from '@/hooks/useScreenSize';
-import { colors, fontSize, radius, spacing, SCREEN_BOTTOM_PADDING, themed, tracking, useTheme, useThemeMode } from '@/theme';
+import { colors, fontSize, radius, spacing, SCREEN_BOTTOM_PADDING, themed, themeMode, tracking, useTheme, useThemeMode } from '@/theme';
 import { BackChevron } from './BackChevron';
 import { MenuMorphSurface, menuGlassScrimColor } from './MenuGlassCard';
 import { MenuMorphItem } from './MenuMorphItem';
@@ -34,8 +37,13 @@ import { SettingsScrollPaddingContext } from './SettingsScrollPaddingContext';
 /** Switches have a 44dp touch frame. Every ordinary row reserves the same space. */
 export const SETTINGS_ROW_LAYOUT = { minHeight: 60, paddingVertical: 8 } as const;
 const GROUPED_ROW_LAYOUT = { minHeight: 52, paddingVertical: 4 } as const;
-const GROUPED_PANEL_RADIUS = 12;
-const GroupedSettingsContext = createContext(false);
+// These controls are also used in non-settings forms and sheets. Scope the
+// grouped directory styling to the owning route, not the active stack route.
+const GroupedSettingsContext = createContext<false | 'form' | 'settings'>(false);
+function useGroupedSettings() {
+  const kind = useContext(GroupedSettingsContext);
+  return { grouped: !!kind, directory: kind === 'settings', styles: kind === 'settings' ? settingsStyles : formStyles };
+}
 
 /**
  * The frame every settings screen sits in.
@@ -48,16 +56,19 @@ const GroupedSettingsContext = createContext(false);
  * the app catching up. The context has the number long before any of this,
  * so the first frame is the right one.
  */
-export function SettingsSafeArea({ children }: { children: React.ReactNode }) {
+export function SettingsSafeArea({ children, directory = false }: { children: React.ReactNode; directory?: boolean }) {
   const insets = useSafeAreaInsets();
   const bottom = useScreenBottomPadding();
-  const background = useTheme().background;
+  const theme = useTheme();
+  const route = useRoute();
+  const settings = directory || route.name.startsWith('settings/') || route.name.startsWith('metadata/');
+  const background = settings ? settingsStyles.safe.backgroundColor : theme.background;
   return (
     <SettingsAnchorProvider>
     <StaticGlassBackdropProvider color={background}>
       <SettingsScrollPaddingContext.Provider value={bottom}>
-        <GroupedSettingsContext.Provider value>
-          <View style={[settingsStyles.safe, { paddingTop: insets.top }]}>{children}</View>
+        <GroupedSettingsContext.Provider value={settings ? 'settings' : 'form'}>
+          <View style={[settingsStyles.safe, { backgroundColor: background, paddingTop: insets.top }]}>{children}</View>
         </GroupedSettingsContext.Provider>
       </SettingsScrollPaddingContext.Provider>
     </StaticGlassBackdropProvider>
@@ -67,19 +78,18 @@ export function SettingsSafeArea({ children }: { children: React.ReactNode }) {
 
 /** Header with back arrow and centered title. `back={false}` for a screen that
  *  is a tab, with nowhere to go back to. */
-export function ScreenHeader({ title, back = true, action, large = false }: {
-  title: string; back?: boolean; action?: ReactNode; large?: boolean;
+export function ScreenHeader({ title, back = true, action }: {
+  title: string; back?: boolean; action?: ReactNode;
 }) {
   useTheme();
-  const grouped = useContext(GroupedSettingsContext);
-  const sideSlot = grouped ? settingsStyles.groupedHeaderSide : settingsStyles.headerSide;
+  const { grouped, directory, styles } = useGroupedSettings();
+  const sideSlot = grouped ? styles.groupedHeaderSide : styles.headerSide;
   return (
-    <View style={[settingsStyles.header, grouped && settingsStyles.groupedHeader,
-      grouped && large && settingsStyles.groupedLargeHeader]}>
-      {back ? <BackChevron size={large ? 24 : 28} style={grouped && !large ? sideSlot : undefined} />
-        : !large ? <View style={sideSlot} /> : null}
-      <Text accessibilityRole="header" style={[settingsStyles.headerTitle, large && settingsStyles.largeHeaderTitle]}>{title}</Text>
-      {action || !large ? <View style={sideSlot}>{action}</View> : null}
+    <View style={[styles.header, grouped && styles.groupedHeader]}>
+      {back ? <BackChevron size={directory ? 24 : 28} style={directory ? [sideSlot, styles.roundBack] : grouped ? sideSlot : undefined} />
+        : <View style={sideSlot} />}
+      <Text accessibilityRole="header" style={styles.headerTitle}>{title}</Text>
+      <View style={sideSlot}>{action}</View>
     </View>
   );
 }
@@ -114,36 +124,43 @@ function SettingsCard({ children, style }: Pick<ComponentProps<typeof View>, 'ch
 /** For custom settings content that needs the same panel as ordinary rows. */
 export function SettingsPanel({ children, style }: Pick<ComponentProps<typeof View>, 'children' | 'style'>) {
   useTheme();
-  const grouped = useContext(GroupedSettingsContext);
-  return <View style={[grouped ? settingsStyles.groupedPanel : settingsStyles.cardBox, style]}>{children}</View>;
+  const { grouped, styles } = useGroupedSettings();
+  return <View style={[grouped ? styles.groupedPanel : styles.cardBox, style]}>{children}</View>;
 }
 
 /** The visible section continues across separately virtualized rows. */
-export function SettingsListItem({ children, first, last }: {
-  children: ReactNode; first: boolean; last: boolean;
+export function SettingsListItem({ children, first, last, iconInset = false }: {
+  children: ReactNode; first: boolean; last: boolean; iconInset?: boolean;
 }) {
   useTheme();
+  const { directory, styles } = useGroupedSettings();
   return <View style={[
-    settingsStyles.groupedPanel,
-    !first && settingsStyles.groupedListJoinAbove,
-    !last && settingsStyles.groupedListJoinBelow,
-  ]}><GroupContext.Provider value>{children}</GroupContext.Provider></View>;
+    // Avoid a rounded path with four zero corners on every middle row.
+    first || last ? styles.groupedPanel : styles.groupedListMiddle,
+    !first && styles.groupedListBorder,
+    !first && last && styles.groupedListJoinAbove,
+    first && !last && styles.groupedListJoinBelow,
+  ]}>
+    {!first && directory && <View style={[styles.groupedDivider, iconInset && styles.iconDivider]} />}
+    <GroupContext.Provider value>{children}</GroupContext.Provider>
+  </View>;
 }
 
 /** A short page introduction, outside the first group rather than inside a row. */
 export function SettingsIntro({ title, description }: { title?: string; description: string }) {
   useTheme();
-  return <View style={settingsStyles.intro}>
-    {title ? <Text accessibilityRole="header" style={settingsStyles.introTitle}>{title}</Text> : null}
-    <Text style={settingsStyles.introDescription}>{description}</Text>
+  const { styles } = useGroupedSettings();
+  return <View style={styles.intro}>
+    {title ? <Text accessibilityRole="header" style={styles.introTitle}>{title}</Text> : null}
+    <Text style={styles.introDescription}>{description}</Text>
   </View>;
 }
 
 /** The box a row draws around itself, unless a group already draws one. */
 function useCardBox() {
   const inGroup = useContext(GroupContext);
-  const grouped = useContext(GroupedSettingsContext);
-  return inGroup ? null : grouped ? settingsStyles.groupedPanel : settingsStyles.cardBox;
+  const { grouped, styles } = useGroupedSettings();
+  return inGroup ? null : grouped ? styles.groupedPanel : styles.cardBox;
 }
 
 /**
@@ -159,21 +176,21 @@ function groupRows(children: ReactNode): ReactNode[] {
     ? groupRows(child.props.children) : [child]);
 }
 
-export function SettingsGroup({ children, title, description, compact = false, embedded = false }: {
-  children: ReactNode; title?: string; description?: string; compact?: boolean; embedded?: boolean;
+export function SettingsGroup({ children, title, description, help, iconInset = false, compact = false, embedded = false }: {
+  children: ReactNode; title?: string; description?: string; help?: string; iconInset?: boolean; compact?: boolean; embedded?: boolean;
 }) {
   useTheme();
-  const grouped = useContext(GroupedSettingsContext);
+  const { grouped, directory, styles } = useGroupedSettings();
   const rows = groupRows(children);
   if (rows.length === 0) return null;
-  const surface = grouped ? settingsStyles.groupedPanel : settingsStyles.cardBox;
-  const separator = grouped ? settingsStyles.groupedDivider : [settingsStyles.groupDivider, compact && settingsStyles.compactGroupDivider];
+  const surface = grouped ? styles.groupedPanel : styles.cardBox;
+  const separator = grouped ? styles.groupedDivider : [styles.groupDivider, compact && styles.compactGroupDivider];
   const panel = (
     <GroupContext.Provider value>
       <SettingsCard style={embedded ? undefined : surface}>
         {rows.map((row, i) => (
           <View key={i}>
-            {i > 0 ? <View style={separator} /> : null}
+            {i > 0 ? <View style={[separator, directory && (iconInset || (isValidElement<{ icon?: string }>(row) && row.props.icon)) && styles.iconDivider]} /> : null}
             {row}
           </View>
         ))}
@@ -181,10 +198,14 @@ export function SettingsGroup({ children, title, description, compact = false, e
     </GroupContext.Provider>
   );
   if (!title && !description) return panel;
-  return <View style={[settingsStyles.groupSection, (compact || grouped) && settingsStyles.compactGroupSection]}>
-    {title ? <Text accessibilityRole="header" style={[settingsStyles.groupSectionTitle, grouped && settingsStyles.groupedSectionTitle]}>{title}</Text> : null}
-    {description ? <Text style={settingsStyles.groupSectionDescription}>{description}</Text> : null}
+  return <View style={[styles.groupSection, (compact || grouped) && styles.compactGroupSection]}>
+    {title ? <View style={styles.groupHeading}>
+      <Text accessibilityRole="header" style={[styles.groupSectionTitle, grouped && styles.groupedSectionTitle]}>{title}</Text>
+      {help ? <SettingsInfoButton title={title} message={help} /> : null}
+    </View> : null}
+    {description && !directory ? <Text style={styles.groupSectionDescription}>{description}</Text> : null}
     {panel}
+    {description && directory ? <Text style={styles.groupSectionDescription}>{description}</Text> : null}
   </View>;
 }
 
@@ -195,6 +216,7 @@ export function SettingsGroup({ children, title, description, compact = false, e
 export function SettingRow({
   label,
   description,
+  hint,
   icon,
   right,
   chevron,
@@ -207,10 +229,8 @@ export function SettingRow({
 }: {
   label: string;
   description?: string;
-  /**
-   * Left icon: used by ACTION rows (scan, clear…) to visually stand out from
-   * read-only data rows.
-   */
+  /** Extra context for screen readers without a second line on a directory row. */
+  hint?: string;
   icon?: keyof typeof Icon.glyphMap;
   /** Gray text on the right (current value, "Coming soon"…). */
   right?: string;
@@ -227,29 +247,32 @@ export function SettingRow({
   onPress?: () => void;
 }) {
   useTheme();
-  const grouped = useContext(GroupedSettingsContext);
+  const { grouped, directory, styles } = useGroupedSettings();
   const box = useCardBox();
-  const rowLayout = [settingsStyles.row, grouped ? settingsStyles.groupedRow : compact && settingsStyles.compactRow];
+  const rowLayout = [styles.row, grouped ? styles.groupedRow : compact && styles.compactRow];
   const arrow = expanded === undefined ? 'chevron-forward' : expanded ? 'chevron-up' : 'chevron-down';
   const body = (
     <>
       {icon ? (
-        <Icon name={icon} size={21} color={destructive ? colors.danger : iconColor ?? colors.textSecondary} />
+        <View style={directory ? styles.iconSlot : undefined}>
+          <Icon name={icon} size={directory ? 23 : 21}
+            color={destructive ? colors.danger : iconColor ?? (directory ? colors.accent : colors.textSecondary)} />
+        </View>
       ) : null}
-      <View style={settingsStyles.rowLabelBox}>
-        <Text style={[settingsStyles.rowLabel, destructive && { color: colors.danger }]}>
+      <View style={styles.rowLabelBox}>
+        <Text style={[styles.rowLabel, destructive && { color: colors.danger }]}>
           {label}
         </Text>
-        {description ? <Text style={settingsStyles.rowDescription}>{description}</Text> : null}
+        {description ? <Text style={styles.rowDescription}>{description}</Text> : null}
       </View>
-      {right ? <Text style={settingsStyles.rowValue}>{right}</Text> : null}
-      {chevron || expanded !== undefined ? <Icon name={arrow} size={compact || grouped ? 16 : 20} color={colors.textMuted} /> : null}
+      {right ? <Text style={styles.rowValue}>{right}</Text> : null}
+      {chevron || expanded !== undefined ? <Icon name={arrow} size={directory ? 15 : compact || grouped ? 16 : 20} color={colors.textMuted} /> : null}
     </>
   );
   if (!onPress) {
     return (
       <SettingAnchor label={label}>
-      <View style={[box, rowLayout, disabled && settingsStyles.disabledRow]}>
+      <View style={[box, rowLayout, disabled && styles.disabledRow]}>
         {body}
       </View>
       </SettingAnchor>
@@ -260,15 +283,15 @@ export function SettingRow({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityHint={description}
+      accessibilityHint={description ?? hint}
       accessibilityState={{ disabled, expanded }}
       accessibilityValue={right ? { text: right } : undefined}
       disabled={disabled}
       style={({ pressed }) => [
         box,
         rowLayout,
-        disabled && settingsStyles.disabledRow,
-        pressed && !disabled && settingsStyles.pressedRow,
+        disabled && styles.disabledRow,
+        pressed && !disabled && styles.pressedRow,
       ]}
       onPress={onPress}
     >
@@ -303,6 +326,7 @@ export function SelectList<T extends string | number | boolean>({
   collapsible = true,
   disabled = false,
   disabledLabel,
+  applyAfterClose = false,
 }: {
   options: { value: T; label: string }[];
   value: T;
@@ -312,12 +336,14 @@ export function SelectList<T extends string | number | boolean>({
   collapsible?: boolean;
   disabled?: boolean;
   disabledLabel?: string;
+  /** A change that redraws the screen behind the popup can wait for its exit. */
+  applyAfterClose?: boolean;
 }) {
   const accent = useAccent();
   const dark = useThemeMode() === 'dark';
   const box = useCardBox();
-  const grouped = useContext(GroupedSettingsContext);
-  const rowLayout = [settingsStyles.row, grouped && settingsStyles.groupedRow];
+  const { grouped, styles } = useGroupedSettings();
+  const rowLayout = [styles.row, grouped && styles.groupedRow];
   const frame = useSafeAreaFrame();
   const insets = useSafeAreaInsets();
   // The row's position on screen (measured on open) and the menu's natural
@@ -331,7 +357,12 @@ export function SelectList<T extends string | number | boolean>({
   const choose = (choice: T) => {
     const current = selection.current;
     if (current.disabled || !current.options.some((option) => option.value === choice)) return;
-    popup.select(() => { if (current.value !== choice) current.onChange(choice); }, () => setAnchor(null));
+    const apply = () => { if (current.value !== choice) current.onChange(choice); };
+    if (applyAfterClose) {
+      popup.close(() => { setAnchor(null); apply(); });
+    } else {
+      popup.select(apply, () => setAnchor(null));
+    }
   };
   const rowRef = useRef<View>(null);
   const active = options.find((o) => o.value === value) ?? options[0];
@@ -383,7 +414,7 @@ export function SelectList<T extends string | number | boolean>({
           const isActive = opt.value === value;
           return (
             <SettingAnchor key={String(opt.value)} label={opt.label}>
-            {i > 0 ? <View style={grouped ? settingsStyles.groupedDivider : settingsStyles.groupDivider} /> : null}
+            {i > 0 ? <View style={grouped ? styles.groupedDivider : styles.groupDivider} /> : null}
             <Pressable
               accessibilityRole="radio"
               accessibilityLabel={opt.label}
@@ -391,14 +422,14 @@ export function SelectList<T extends string | number | boolean>({
               disabled={disabled}
               style={({ pressed }) => [
                 rowLayout,
-                disabled && settingsStyles.disabledRow,
-                pressed && !disabled && settingsStyles.pressedRow,
+                disabled && styles.disabledRow,
+                pressed && !disabled && styles.pressedRow,
               ]}
               onPress={() => {
                 if (!isActive) onChange(opt.value);
               }}
             >
-              <Text style={[settingsStyles.rowLabel, { flex: 1 }]}>{opt.label}</Text>
+              <Text style={[styles.rowLabel, { flex: 1 }]}>{opt.label}</Text>
               <Icon
                 name={isActive ? 'radio-button-on' : 'radio-button-off'}
                 size={22}
@@ -431,16 +462,16 @@ export function SelectList<T extends string | number | boolean>({
           // Dimming the whole row, not recolouring the label: the muted colour
           // is the description's own, so label and description came out the
           // same and the row lost the hierarchy the others keep.
-          disabled && settingsStyles.disabledRow,
-          pressed && !disabled && settingsStyles.pressedRow,
+          disabled && styles.disabledRow,
+          pressed && !disabled && styles.pressedRow,
         ]}
         onPress={openMenu}
       >
-        <View style={settingsStyles.rowLabelBox}>
-          <Text style={settingsStyles.rowLabel}>{label ?? active?.label}</Text>
-          {description ? <Text style={settingsStyles.rowDescription}>{description}</Text> : null}
+        <View style={styles.rowLabelBox}>
+          <Text style={styles.rowLabel}>{label ?? active?.label}</Text>
+          {description ? <Text style={styles.rowDescription}>{description}</Text> : null}
         </View>
-        {label ? <Text style={settingsStyles.rowValue}>{displayValue}</Text> : null}
+        {label ? <Text style={styles.rowValue}>{displayValue}</Text> : null}
         {/* No arrow on a row that cannot open, but its width stays: otherwise
             the value would sit flush to the edge and break the column the rows
             above and below line up in. */}
@@ -475,7 +506,7 @@ export function SelectList<T extends string | number | boolean>({
             // Invisible on the first frame (before height is measured): avoids
             // seeing it jump when it opens upward.
             style={[
-              settingsStyles.menu,
+              styles.menu,
               // Cap the width so a very long label can't push the menu off the
               // left edge (it's anchored to the right); below the cap it hugs
               // its content and only wraps past it.
@@ -506,12 +537,12 @@ export function SelectList<T extends string | number | boolean>({
                     menuItemId={`option:${String(opt.value)}`}
                     selected={isActive}
                     disabled={disabled}
-                    style={({ pressed }) => [settingsStyles.menuItem, pressed && { opacity: 0.6 }]}
+                    style={({ pressed }) => [styles.menuItem, pressed && { opacity: 0.6 }]}
                     onPress={() => {
                       choose(opt.value);
                     }}
                   >
-                    <Text style={[settingsStyles.menuItemText, isActive && { color: accent }]}>
+                    <Text style={[styles.menuItemText, isActive && { color: accent }]}>
                       {opt.label}
                     </Text>
                     {isActive ? <Icon name="checkmark" size={18} color={accent} /> : null}
@@ -566,7 +597,7 @@ export function SliderRow({
 }) {
   const accent = useAccent();
   const box = useCardBox();
-  const grouped = useContext(GroupedSettingsContext);
+  const { grouped, styles } = useGroupedSettings();
   const [live, setLive] = useState<number | null>(null);
   const [tuning, setTuning] = useState(false);
   const shown = live ?? value;
@@ -574,10 +605,10 @@ export function SliderRow({
   return (
       <SettingAnchor label={label}>
     <SettingsCard enabled={!!box} radius={radius.lg} style={[box, disabled && { opacity: 0.5 }]}>
-      <View style={[settingsStyles.row, grouped && settingsStyles.groupedRow, settingsStyles.sliderHeading]}>
-        <View style={settingsStyles.rowLabelBox}>
-          <Text style={settingsStyles.rowLabel}>{label}</Text>
-          {description ? <Text style={settingsStyles.rowDescription}>{description}</Text> : null}
+      <View style={[styles.row, grouped && styles.groupedRow, styles.sliderHeading]}>
+        <View style={styles.rowLabelBox}>
+          <Text style={styles.rowLabel}>{label}</Text>
+          {description ? <Text style={styles.rowDescription}>{description}</Text> : null}
         </View>
         {fineTune && !disabled ? (
           // The double chevron is the whole hint that the number opens
@@ -587,13 +618,13 @@ export function SliderRow({
           <Pressable
             accessibilityRole="button"
             hitSlop={12}
-            style={({ pressed }) => [settingsStyles.tunableValue, pressed && { opacity: 0.6 }]}
+            style={({ pressed }) => [styles.tunableValue, pressed && { opacity: 0.6 }]}
             onPress={() => setTuning(true)}
           >
-            <Text style={settingsStyles.rowValue}>{formatValue(shown)}</Text>
+            <Text style={styles.rowValue}>{formatValue(shown)}</Text>
             {/* Two separate icons rather than `chevron-expand`, whose pair sits
                 too tight to read as two directions at a glance. */}
-            <View style={settingsStyles.tunableArrows}>
+            <View style={styles.tunableArrows}>
               <Icon name="chevron-up" size={12} color={colors.textMuted} />
               <Icon
                 name="chevron-down"
@@ -604,12 +635,12 @@ export function SliderRow({
             </View>
           </Pressable>
         ) : (
-          <Text style={settingsStyles.rowValue}>{formatValue(shown)}</Text>
+          <Text style={styles.rowValue}>{formatValue(shown)}</Text>
         )}
       </View>
-      {fineTune ? (
+      {/* A fresh local draft for each opening. onClose runs after native exit. */}
+      {fineTune && tuning ? (
         <FineTunePad
-          visible={tuning}
           title={label}
           value={value}
           min={min}
@@ -622,7 +653,7 @@ export function SliderRow({
         />
       ) : null}
       <GlassSlider
-        style={[settingsStyles.slider, grouped && settingsStyles.groupedSlider]}
+        style={[styles.slider, grouped && styles.groupedSlider]}
         disabled={disabled}
         minimumValue={min}
         maximumValue={max}
@@ -653,7 +684,6 @@ export function SliderRow({
  * this is one value per tick, and every one of them would be written to disk.
  */
 function FineTunePad({
-  visible,
   title,
   value,
   min,
@@ -664,7 +694,6 @@ function FineTunePad({
   onChange,
   onClose,
 }: {
-  visible: boolean;
   title: string;
   value: number;
   min: number;
@@ -677,8 +706,9 @@ function FineTunePad({
 }) {
   const accent = useAccent();
   const dark = useThemeMode() === 'dark';
-  const popup = usePopupMorphPresence(visible, title);
-  const [draft, setDraft] = useState(value);
+  const popup = usePopupMorphPresence(true, title);
+  const [pending, setPending] = useState<number | null>(null);
+  const draft = pending ?? value;
   /** The same value, readable from inside the repeat timer. */
   const draftRef = useRef(value);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -693,26 +723,12 @@ function FineTunePad({
   /** Last value handed to the store, so the same one is never saved twice. */
   const saved = useRef(value);
 
-  // Opens on whatever the setting is now, which may have moved on the slider.
-  useEffect(() => {
-    if (!visible) return;
-    setDraft(value);
-    draftRef.current = value;
-    saved.current = value;
-  }, [visible, value]);
-
-  useEffect(() => () => stopTimer(), []);
-  useEffect(() => {
-    if (!visible) {
-      holding.current = 0;
-      stopTimer();
-    }
-  }, [visible]);
-
   function stopTimer() {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
   }
+
+  useEffect(() => () => stopTimer(), []);
 
   /** Moves the draft and says whether it actually had anywhere to go. */
   function nudge(direction: number, amount: number): boolean {
@@ -721,7 +737,7 @@ function FineTunePad({
     const clean = Math.round(next * 100) / 100;
     if (clean === draftRef.current) return false;
     draftRef.current = clean;
-    setDraft(clean);
+    setPending(clean);
     return true;
   }
 
@@ -733,7 +749,7 @@ function FineTunePad({
    * running away in the first instant.
    */
   function tick(direction: number, count: number) {
-    if (!visible || !popup.canInteract() || holding.current !== direction) return;
+    if (!popup.canInteract() || holding.current !== direction) return;
     const moved = nudge(direction, count > 15 ? step * 3 : step);
     // Nothing left at the end of the range, and nobody else is going to stop
     // a timer that keeps firing under a finger that is still down.
@@ -742,17 +758,22 @@ function FineTunePad({
   }
 
   function hold(direction: number) {
-    if (!visible || !popup.canInteract()) return;
+    if (!popup.canInteract()) return;
     stopTimer(); // a press that never got its release doesn't get to linger
+    if (pending === null) {
+      saved.current = value;
+      draftRef.current = value;
+    }
     holding.current = direction;
     tick(direction, 0);
   }
 
   /** Nothing is saved until the finger lifts (or the pad closes). */
   function release() {
-    if (!visible || !popup.canInteract()) return;
+    if (!popup.canInteract()) return;
     holding.current = 0;
     stopTimer();
+    setPending(null);
     if (draftRef.current === saved.current) return;
     saved.current = draftRef.current;
     onChange(draftRef.current);
@@ -822,6 +843,8 @@ export function SwitchList({
   options: {
     label: string;
     description?: string;
+    /** Optional explanation that does not displace the switch or toggle its value. */
+    help?: string;
     value: boolean;
     onChange: (value: boolean) => void;
     /**
@@ -834,7 +857,7 @@ export function SwitchList({
 }) {
   const accent = useAccent();
   const box = useCardBox();
-  const grouped = useContext(GroupedSettingsContext);
+  const { grouped, directory, styles } = useGroupedSettings();
   return (
     <SettingsCard enabled={!!box} radius={radius.lg} style={box}>
       {options.map((opt, i) => (
@@ -845,26 +868,27 @@ export function SwitchList({
         // as one to a screen reader, and the switch inside stops announcing
         // itself separately.
         <SettingAnchor key={opt.label} label={opt.label}>
-        {i > 0 ? <View style={grouped ? settingsStyles.groupedDivider : settingsStyles.groupDivider} /> : null}
+        {i > 0 ? <View style={grouped ? styles.groupedDivider : styles.groupDivider} /> : null}
+        <View>
         <Pressable
           disabled={opt.disabled}
           onPress={() => opt.onChange(!opt.value)}
           accessibilityRole="switch"
           accessibilityLabel={opt.label}
-          accessibilityHint={opt.description}
+          accessibilityHint={opt.description ?? opt.help}
           accessibilityState={{ checked: opt.value, disabled: !!opt.disabled }}
           style={({ pressed }) => [
-            settingsStyles.row,
-            grouped && settingsStyles.groupedRow,
+            styles.row,
+            grouped && styles.groupedRow,
             // The whole row, not the label alone: see `SelectList`.
-            opt.disabled && settingsStyles.disabledRow,
-            pressed && !opt.disabled && settingsStyles.pressedRow,
+            opt.disabled && styles.disabledRow,
+            pressed && !opt.disabled && styles.pressedRow,
           ]}
         >
-          <View style={settingsStyles.rowLabelBox}>
-            <Text style={settingsStyles.rowLabel}>{opt.label}</Text>
-            {opt.description ? (
-              <Text style={settingsStyles.rowDescription}>{opt.description}</Text>
+          <View style={[styles.rowLabelBox, directory && opt.help ? styles.reserveHelpSpace : null]}>
+            <Text style={styles.rowLabel}>{opt.label}</Text>
+            {opt.description || (!directory && opt.help) ? (
+              <Text style={styles.rowDescription}>{opt.description ?? opt.help}</Text>
             ) : null}
           </View>
           <GlassSwitch
@@ -877,6 +901,12 @@ export function SwitchList({
             importantForAccessibility="no-hide-descendants"
           />
         </Pressable>
+        {directory && opt.help ? (
+          <View style={styles.switchHelp} pointerEvents="box-none">
+            <SettingsInfoButton title={opt.label} message={opt.help} />
+          </View>
+        ) : null}
+        </View>
         </SettingAnchor>
       ))}
     </SettingsCard>
@@ -909,9 +939,9 @@ export function TextRow({
   const accent = useAccent();
   const near = value.length >= maxLength - 3;
   const box = useCardBox();
-  const grouped = useContext(GroupedSettingsContext);
+  const { grouped, styles } = useGroupedSettings();
   const input = <GlassTextInput
-    style={grouped ? settingsStyles.groupedTextInput : settingsStyles.textInput}
+    style={grouped ? styles.groupedTextInput : styles.textInput}
     accessibilityLabel={label}
     value={value}
     onChangeText={onChange}
@@ -924,19 +954,19 @@ export function TextRow({
   />;
   return (
       <SettingAnchor label={label}>
-    <SettingsCard enabled={!!box} radius={radius.lg} style={[box, settingsStyles.textRow]}>
-      <View style={settingsStyles.textRowTop}>
-        <View style={settingsStyles.rowLabelBox}>
-          <Text style={settingsStyles.rowLabel}>{label}</Text>
-          {description ? <Text style={settingsStyles.rowDescription}>{description}</Text> : null}
+    <SettingsCard enabled={!!box} radius={radius.lg} style={[box, styles.textRow]}>
+      <View style={styles.textRowTop}>
+        <View style={styles.rowLabelBox}>
+          <Text style={styles.rowLabel}>{label}</Text>
+          {description ? <Text style={styles.rowDescription}>{description}</Text> : null}
         </View>
         {near ? (
-          <Text style={[settingsStyles.rowValue, { color: accent }]}>
+          <Text style={[styles.rowValue, { color: accent }]}>
             {value.length}/{maxLength}
           </Text>
         ) : null}
       </View>
-      {grouped ? <View style={settingsStyles.groupedInputBox}>{input}</View> : input}
+      {grouped ? <View style={styles.groupedInputBox}>{input}</View> : input}
     </SettingsCard>
       </SettingAnchor>
   );
@@ -945,12 +975,12 @@ export function TextRow({
 export function Field({ label, value }: { label: string; value: string }) {
   useTheme();
   const box = useCardBox();
-  const grouped = useContext(GroupedSettingsContext);
+  const { grouped, styles } = useGroupedSettings();
   return (
       <SettingAnchor label={label}>
-    <SettingsCard enabled={!!box} radius={radius.lg} style={[box, grouped ? [settingsStyles.row, settingsStyles.groupedRow] : settingsStyles.field]}>
-      <Text style={grouped ? [settingsStyles.rowLabel, settingsStyles.rowLabelBox] : settingsStyles.fieldLabel}>{label}</Text>
-      <Text style={grouped ? settingsStyles.rowValue : settingsStyles.fieldValue} numberOfLines={grouped ? undefined : 1}>
+    <SettingsCard enabled={!!box} radius={radius.lg} style={[box, grouped ? [styles.row, styles.groupedRow] : styles.field]}>
+      <Text style={grouped ? [styles.rowLabel, styles.rowLabelBox] : styles.fieldLabel}>{label}</Text>
+      <Text style={grouped ? styles.rowValue : styles.fieldValue} numberOfLines={grouped ? undefined : 1}>
         {value}
       </Text>
     </SettingsCard>
@@ -958,210 +988,226 @@ export function Field({ label, value }: { label: string; value: string }) {
   );
 }
 
-export const settingsStyles = themed((colors) => ({
-  safe: { flex: 1, backgroundColor: colors.background },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-    minHeight: 60,
-    gap: spacing.md,
-  },
-  groupedHeader: { minHeight: 56, paddingVertical: spacing.sm },
-  groupedLargeHeader: { width: '100%', maxWidth: CONTENT_MAX_WIDTH, alignSelf: 'center' },
-  headerSide: { width: 28, alignItems: 'center' },
-  groupedHeaderSide: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  headerTitle: { color: colors.text, fontSize: fontSize.lg, lineHeight: 27, letterSpacing: tracking.heading, fontWeight: '600', flex: 1, textAlign: 'center' },
-  largeHeaderTitle: { fontSize: fontSize.xxl, lineHeight: 40, letterSpacing: tracking.title, fontWeight: '700', textAlign: 'left' },
-  content: { paddingHorizontal: spacing.lg, paddingTop: spacing.sm, gap: spacing.sm, paddingBottom: SCREEN_BOTTOM_PADDING },
-  /** Where the settings themselves live, centred once there is room to spare. */
-  pane: { flex: 1, width: '100%', maxWidth: CONTENT_MAX_WIDTH, alignSelf: 'center' },
-  // Small and grey, over the card it names: at the size of the screen's own
-  // title it competed with it, and a screen of sections read as a screen of
-  // headings. Same as the labels on the Theme screen.
-  sectionTitle: {
-    color: colors.textSecondary,
-    fontSize: fontSize.sm,
-    lineHeight: 20,
-    fontWeight: '600',
-    marginTop: spacing.lg,
-    marginBottom: spacing.xs,
-    marginLeft: spacing.xs,
-  },
-  sectionDescription: {
-    color: colors.textSecondary,
-    fontSize: fontSize.sm,
-    lineHeight: 20,
-    marginBottom: spacing.xs,
-  },
-  intro: { gap: spacing.xs, paddingHorizontal: spacing.xs, paddingTop: spacing.xs, paddingBottom: spacing.sm },
-  introTitle: { color: colors.text, fontSize: fontSize.xl, lineHeight: 31, fontWeight: '700', letterSpacing: tracking.title },
-  introDescription: { color: colors.textSecondary, fontSize: fontSize.sm, lineHeight: 21 },
-  groupSection: { marginTop: spacing.md, gap: spacing.sm },
-  compactGroupSection: { marginTop: spacing.sm, gap: spacing.xs },
-  groupSectionTitle: { color: colors.textSecondary, fontSize: fontSize.sm, lineHeight: 20, fontWeight: '600', paddingHorizontal: spacing.xs },
-  groupedSectionTitle: { color: colors.text, fontSize: 14, lineHeight: 20, fontWeight: '700' },
-  groupSectionDescription: { color: colors.textSecondary, fontSize: 13, lineHeight: 19, paddingHorizontal: spacing.xs },
-  // A division inside a section, for when the same settings come in more than
-  // one set (streaming, once per network). Quieter than `sectionTitle` and with
-  // less air above it, so it reads as belonging to the title above rather than
-  // competing with it.
-  // Between the rows of a `SettingsGroup`, inset like `rowBorder`.
-  groupDivider: {
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: colors.border,
-    marginLeft: spacing.lg,
-    marginRight: spacing.lg,
-  },
-  compactGroupDivider: { marginLeft: 49, marginRight: 0 },
-  groupedDivider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.background },
-  groupTitle: {
-    color: colors.textSecondary,
-    fontSize: fontSize.sm,
-    lineHeight: 20,
-    fontWeight: '500',
-    marginTop: spacing.md,
-    marginBottom: spacing.xs,
-  },
-  // Rounded box on the background (rows live inside, more readable).
-  cardBox: { backgroundColor: colors.surface, borderRadius: radius.lg, overflow: 'hidden' },
-  groupedPanel: { backgroundColor: colors.surface, borderRadius: GROUPED_PANEL_RADIUS, overflow: 'hidden' },
-  groupedListJoinAbove: {
-    borderTopLeftRadius: 0,
-    borderTopRightRadius: 0,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.background,
-  },
-  groupedListJoinBelow: { borderBottomLeftRadius: 0, borderBottomRightRadius: 0 },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    ...SETTINGS_ROW_LAYOUT,
-    paddingHorizontal: spacing.lg,
-    gap: spacing.md,
-  },
-  compactRow: { minHeight: 50 },
-  groupedRow: { ...GROUPED_ROW_LAYOUT, gap: spacing.sm },
-  // Compatibility for custom rows. A separator must never change the content
-  // inset; shared controls above use a separate inset hairline instead.
-  rowBorder: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
-  },
-  pressedRow: { backgroundColor: colors.surfaceHighlight },
-  disabledRow: { opacity: 0.5 },
-  rowLabel: { color: colors.text, fontSize: fontSize.md, lineHeight: 22, fontWeight: '600' },
-  /**
-   * Label side of a settings row. The `minWidth` is what keeps it alive: with a
-   * zero flex basis it can't claim any space of its own, so a long value on the
-   * right took the whole row and left it wrapping one letter per line.
-   *
-   * A floor here rather than a cap on the value, so the split isn't fixed: a
-   * short value takes only what it needs and the label gets the rest, while a
-   * long one can stretch to 60% before the label starts pushing back.
-   */
-  rowLabelBox: { flex: 1, minWidth: '40%' },
-  rowDescription: { color: colors.textSecondary, fontSize: 13, lineHeight: 19, marginTop: spacing.xs },
-  /**
-   * The value on the right of a settings row. `flexShrink` is 0 by default in
-   * React Native, so without this a long value never gave way; it wraps onto
-   * several lines instead, right-aligned so the lines stay flush to the edge.
-   * The label's `minWidth` is what stops it from taking the whole row.
-   */
-  rowValue: {
-    color: colors.textSecondary,
-    fontSize: 13,
-    lineHeight: 19,
-    flexShrink: 1,
-    textAlign: 'right',
-  },
-  textRow: { paddingVertical: spacing.md, paddingHorizontal: spacing.lg, gap: spacing.sm },
-  textRowTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  textInput: {
-    color: colors.text,
-    fontSize: fontSize.md,
-    backgroundColor: colors.surfaceHighlight,
-    borderRadius: radius.sm,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-  },
-  groupedInputBox: { backgroundColor: colors.background, borderRadius: radius.sm },
-  groupedTextInput: {
-    color: colors.text, fontSize: fontSize.md, minHeight: 44,
-    paddingHorizontal: spacing.md, paddingVertical: spacing.sm,
-  },
-  // Slider labels are the heading of a stacked control, not an independent row.
-  sliderHeading: { minHeight: 0, paddingTop: spacing.md, paddingBottom: 0 },
-  slider: {
-    marginHorizontal: spacing.md,
-    marginTop: spacing.xs,
-    marginBottom: spacing.sm,
-    height: 32,
-  },
-  groupedSlider: { marginHorizontal: spacing.lg },
-  // A slider value that opens the pad: the number keeps its own style and the
-  // chevron sits next to it, shrinking last so the number never gets clipped.
-  tunableValue: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, flexShrink: 1 },
-  tunableArrows: { alignItems: 'center' },
-  // Pad that nudges a slider's value one step at a time.
-  padCenter: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },
-  padCard: {
-    minWidth: 200,
-    maxWidth: '100%',
-    alignItems: 'center',
-    paddingHorizontal: spacing.xl,
-    paddingTop: spacing.lg,
-    paddingBottom: spacing.md,
-  },
-  padTitle: { color: colors.textSecondary, fontSize: fontSize.sm },
-  // Wide enough for the whole range, so the arrows don't shift as digits and
-  // signs come and go under them.
-  padValue: {
-    color: colors.text,
-    fontSize: fontSize.xl,
-    fontWeight: '500',
-    minWidth: 120,
-    textAlign: 'center',
-  },
-  padArrow: { paddingVertical: spacing.xs, paddingHorizontal: spacing.xl },
-  padDone: { alignSelf: 'flex-end', marginTop: spacing.sm },
-  padDoneLabel: { fontSize: fontSize.md, fontWeight: '600' },
-  // Floating menu anchored to the right (Android-style dropdown).
-  menu: {
-    position: 'absolute',
-    right: spacing.lg,
-    minWidth: 170,
-    paddingVertical: spacing.sm,
-  },
-  menuItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    // space-between keeps the check pinned to the right edge now that the text
-    // no longer flex-grows to fill the row (see menuItemText).
-    justifyContent: 'space-between',
-    gap: spacing.md,
-    paddingHorizontal: spacing.lg,
-    // minHeight (not a fixed height) so options whose label wraps to several
-    // lines grow instead of clipping; the vertical padding keeps them readable.
-    minHeight: MENU_ITEM_H,
-    paddingVertical: spacing.sm,
-  },
-  // flexShrink (not flex: 1, whose flex-basis:0 collapses the text and wraps it
-  // aggressively): the menu hugs the widest label instead of squeezing it.
-  menuItemText: { color: colors.text, fontSize: fontSize.sm, flexShrink: 1 },
-  field: { ...SETTINGS_ROW_LAYOUT, justifyContent: 'center', paddingHorizontal: spacing.lg },
-  fieldLabel: { color: colors.textSecondary, fontSize: fontSize.sm, lineHeight: 20, marginBottom: 2 },
-  fieldValue: { color: colors.text, fontSize: fontSize.md, lineHeight: 22 },
-  // Centered white pill button (Spotify's "Log out").
-  pillButton: {
-    alignSelf: 'center',
-    backgroundColor: colors.text,
-    borderRadius: radius.pill,
-    paddingHorizontal: spacing.xl + spacing.sm,
-    paddingVertical: spacing.md,
-    marginTop: spacing.lg,
-  },
-  pillButtonText: { color: colors.onInverse, fontSize: fontSize.md, fontWeight: '600' },
-}));
+const createSettingsStyles = (directory: boolean) => themed((colors) => {
+  const light = themeMode() === 'light';
+  const panel = directory && light ? colors.background : colors.surface;
+  const canvas = !directory ? colors.background : light ? colors.surface
+    : colors.background === '#141619' ? '#070709' : colors.background;
+  return {
+    safe: { flex: 1, backgroundColor: canvas },
+    roundBack: { borderRadius: 22, backgroundColor: panel, borderWidth: StyleSheet.hairlineWidth, borderColor: light ? '#00000010' : '#FFFFFF1A' },
+    reserveHelpSpace: { paddingEnd: 44 },
+    switchHelp: { position: 'absolute', top: 0, bottom: 0, end: 16 + GLASS_SWITCH_SIZE.width + 3, alignItems: 'center', justifyContent: 'center', width: 44 },
+    iconSlot: { width: 24, alignItems: 'center', justifyContent: 'center' },
+    iconDivider: { marginStart: 52 },
+    groupHeading: { flexDirection: 'row', alignItems: 'center', paddingEnd: 12 },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.md,
+      minHeight: 60,
+      gap: spacing.md,
+    },
+    groupedHeader: { minHeight: 56, paddingVertical: spacing.sm },
+    headerSide: { width: 28, alignItems: 'center' },
+    groupedHeaderSide: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+    headerTitle: { color: colors.text, fontSize: directory ? 18 : fontSize.lg, lineHeight: 27, letterSpacing: tracking.heading, fontWeight: '600', flex: 1, textAlign: 'center' },
+    content: { paddingHorizontal: spacing.lg, paddingTop: spacing.sm, gap: spacing.sm, paddingBottom: SCREEN_BOTTOM_PADDING },
+    /** Where the settings themselves live, centred once there is room to spare. */
+    pane: { flex: 1, width: '100%', maxWidth: CONTENT_MAX_WIDTH, alignSelf: 'center' },
+    // Small and grey, over the card it names: at the size of the screen's own
+    // title it competed with it, and a screen of sections read as a screen of
+    // headings. Same as the labels on the Theme screen.
+    sectionTitle: {
+      color: colors.textSecondary,
+      fontSize: fontSize.sm,
+      lineHeight: 20,
+      fontWeight: '600',
+      marginTop: spacing.lg,
+      marginBottom: spacing.xs,
+      marginStart: directory ? 16 : spacing.xs,
+    },
+    sectionDescription: {
+      color: colors.textSecondary,
+      fontSize: fontSize.sm,
+      lineHeight: 20,
+      marginBottom: spacing.xs,
+    },
+    intro: { gap: spacing.xs, paddingHorizontal: spacing.xs, paddingTop: spacing.xs, paddingBottom: spacing.sm },
+    introTitle: { color: colors.text, fontSize: fontSize.xl, lineHeight: 31, fontWeight: '700', letterSpacing: tracking.title },
+    introDescription: { color: colors.textSecondary, fontSize: fontSize.sm, lineHeight: 21 },
+    groupSection: { marginTop: spacing.md, gap: spacing.sm },
+    compactGroupSection: { marginTop: directory ? 10 : spacing.sm, gap: directory ? 7 : spacing.xs },
+    groupSectionTitle: { flexShrink: 1, color: colors.textSecondary, fontSize: fontSize.sm, lineHeight: 20, fontWeight: '600', paddingHorizontal: spacing.xs },
+    groupedSectionTitle: { color: directory ? colors.textSecondary : colors.text, fontSize: directory ? 15 : 14, lineHeight: 20,
+      fontWeight: directory ? '500' : '700', paddingStart: directory ? 16 : spacing.xs },
+    groupSectionDescription: { color: colors.textSecondary, fontSize: 13, lineHeight: 19, paddingHorizontal: directory ? 16 : spacing.xs },
+    // A division inside a section, for when the same settings come in more than
+    // one set (streaming, once per network). Quieter than `sectionTitle` and with
+    // less air above it, so it reads as belonging to the title above rather than
+    // competing with it.
+    // Between the rows of a `SettingsGroup`, inset like `rowBorder`.
+    groupDivider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.border,
+      marginLeft: spacing.lg,
+      marginRight: spacing.lg,
+    },
+    compactGroupDivider: { marginLeft: 49, marginRight: 0 },
+    groupedDivider: { height: StyleSheet.hairlineWidth, marginStart: directory ? 16 : 0,
+      backgroundColor: directory ? (light ? '#3C3C4333' : '#D8D8E03D') : colors.background },
+    groupTitle: {
+      color: colors.textSecondary,
+      fontSize: fontSize.sm,
+      lineHeight: 20,
+      fontWeight: '500',
+      marginTop: spacing.md,
+      marginBottom: spacing.xs,
+    },
+    // Rounded box on the background (rows live inside, more readable).
+    cardBox: { backgroundColor: colors.surface, borderRadius: radius.lg, overflow: 'hidden' },
+    groupedPanel: { backgroundColor: panel, borderRadius: directory ? 22 : 12, overflow: 'hidden' },
+    groupedListMiddle: { backgroundColor: panel, overflow: 'hidden' },
+    groupedListJoinAbove: { borderTopLeftRadius: 0, borderTopRightRadius: 0 },
+    groupedListBorder: {
+      borderTopWidth: directory ? 0 : StyleSheet.hairlineWidth,
+      borderTopColor: colors.background,
+    },
+    groupedListJoinBelow: { borderBottomLeftRadius: 0, borderBottomRightRadius: 0 },
+    row: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      ...SETTINGS_ROW_LAYOUT,
+      paddingHorizontal: spacing.lg,
+      gap: spacing.md,
+    },
+    compactRow: { minHeight: 50 },
+    groupedRow: { ...GROUPED_ROW_LAYOUT, paddingHorizontal: 16, gap: directory ? 12 : spacing.sm },
+    // Compatibility for custom rows. A separator must never change the content
+    // inset; shared controls above use a separate inset hairline instead.
+    rowBorder: {
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.border,
+    },
+    pressedRow: { backgroundColor: colors.surfaceHighlight },
+    disabledRow: { opacity: 0.5 },
+    rowLabel: { color: colors.text, fontSize: directory ? 17 : fontSize.md, lineHeight: directory ? 23 : 22, fontWeight: directory ? '400' : '600' },
+    /**
+     * Label side of a settings row. The `minWidth` is what keeps it alive: with a
+     * zero flex basis it can't claim any space of its own, so a long value on the
+     * right took the whole row and left it wrapping one letter per line.
+     *
+     * A floor here rather than a cap on the value, so the split isn't fixed: a
+     * short value takes only what it needs and the label gets the rest, while a
+     * long one can stretch to 60% before the label starts pushing back.
+     */
+    rowLabelBox: { flex: 1, minWidth: '40%' },
+    rowDescription: { color: colors.textSecondary, fontSize: 13, lineHeight: directory ? 18 : 19, marginTop: directory ? 2 : spacing.xs },
+    /**
+     * The value on the right of a settings row. `flexShrink` is 0 by default in
+     * React Native, so without this a long value never gave way; it wraps onto
+     * several lines instead, right-aligned so the lines stay flush to the edge.
+     * The label's `minWidth` is what stops it from taking the whole row.
+     */
+    rowValue: {
+      color: colors.textSecondary,
+      fontSize: directory ? 15 : 13,
+      lineHeight: directory ? 21 : 19,
+      fontVariant: ['tabular-nums'],
+      flexShrink: 1,
+      textAlign: 'right',
+    },
+    textRow: { paddingVertical: spacing.md, paddingHorizontal: spacing.lg, gap: spacing.sm },
+    textRowTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+    textInput: {
+      color: colors.text,
+      fontSize: fontSize.md,
+      backgroundColor: colors.surfaceHighlight,
+      borderRadius: radius.sm,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+    },
+    groupedInputBox: { backgroundColor: canvas, borderRadius: directory ? 12 : radius.sm },
+    groupedTextInput: {
+      color: colors.text, fontSize: fontSize.md, minHeight: 44,
+      paddingHorizontal: spacing.md, paddingVertical: spacing.sm,
+    },
+    // Slider labels are the heading of a stacked control, not an independent row.
+    sliderHeading: { minHeight: 0, paddingTop: spacing.md, paddingBottom: 0 },
+    slider: {
+      marginHorizontal: spacing.md,
+      marginTop: spacing.xs,
+      marginBottom: spacing.sm,
+      height: 32,
+    },
+    groupedSlider: { marginHorizontal: spacing.lg },
+    // A slider value that opens the pad: the number keeps its own style and the
+    // chevron sits next to it, shrinking last so the number never gets clipped.
+    tunableValue: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, flexShrink: 1 },
+    tunableArrows: { alignItems: 'center' },
+    // Pad that nudges a slider's value one step at a time.
+    padCenter: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },
+    padCard: {
+      minWidth: 200,
+      maxWidth: '100%',
+      alignItems: 'center',
+      paddingHorizontal: spacing.xl,
+      paddingTop: spacing.lg,
+      paddingBottom: spacing.md,
+    },
+    padTitle: { color: colors.textSecondary, fontSize: fontSize.sm },
+    // Wide enough for the whole range, so the arrows don't shift as digits and
+    // signs come and go under them.
+    padValue: {
+      color: colors.text,
+      fontSize: fontSize.xl,
+      fontWeight: '500',
+      minWidth: 120,
+      textAlign: 'center',
+    },
+    padArrow: { paddingVertical: spacing.xs, paddingHorizontal: spacing.xl },
+    padDone: { alignSelf: 'flex-end', marginTop: spacing.sm },
+    padDoneLabel: { fontSize: fontSize.md, fontWeight: '600' },
+    // Floating menu anchored to the right (Android-style dropdown).
+    menu: {
+      position: 'absolute',
+      right: spacing.lg,
+      minWidth: 170,
+      paddingVertical: spacing.sm,
+    },
+    menuItem: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      // space-between keeps the check pinned to the right edge now that the text
+      // no longer flex-grows to fill the row (see menuItemText).
+      justifyContent: 'space-between',
+      gap: spacing.md,
+      paddingHorizontal: spacing.lg,
+      // minHeight (not a fixed height) so options whose label wraps to several
+      // lines grow instead of clipping; the vertical padding keeps them readable.
+      minHeight: MENU_ITEM_H,
+      paddingVertical: spacing.sm,
+    },
+    // flexShrink (not flex: 1, whose flex-basis:0 collapses the text and wraps it
+    // aggressively): the menu hugs the widest label instead of squeezing it.
+    menuItemText: { color: colors.text, fontSize: fontSize.sm, flexShrink: 1 },
+    field: { ...SETTINGS_ROW_LAYOUT, justifyContent: 'center', paddingHorizontal: spacing.lg },
+    fieldLabel: { color: colors.textSecondary, fontSize: fontSize.sm, lineHeight: 20, marginBottom: 2 },
+    fieldValue: { color: colors.text, fontSize: fontSize.md, lineHeight: 22 },
+    // Centered white pill button (Spotify's "Log out").
+    pillButton: {
+      alignSelf: 'center',
+      backgroundColor: colors.text,
+      borderRadius: radius.pill,
+      paddingHorizontal: spacing.xl + spacing.sm,
+      paddingVertical: spacing.md,
+      marginTop: spacing.lg,
+    },
+    pillButtonText: { color: colors.onInverse, fontSize: fontSize.md, fontWeight: '600' },
+  };
+});
+
+const formStyles = createSettingsStyles(false);
+export const settingsStyles = createSettingsStyles(true);

@@ -10,7 +10,7 @@
  */
 import type { LyricLine, LyricWord, SongLyrics } from '@/api/subsonic';
 import { pairBilingualLyrics } from './lyricPairing';
-import { trimmedWords, type WordMark } from './lyricWords';
+import { matchesReading, trimmedWords, type WordMark } from './lyricWords';
 
 /** LRC metadata tags that are ignored (except `offset`, which is applied). */
 const META_RE = /^\[(ar|ti|al|au|by|la|re|ve|tool|length|id|#):[^\]]*\]$/i;
@@ -39,18 +39,12 @@ function wordStamps(raw: string): { value: string; words?: LyricWord[] } {
 
 function shift(line: LyricLine, offset: number): LyricLine {
   const at = (ms: number) => Math.max(0, ms - offset);
+  const move = (w: LyricWord) => ({ ...w, start: at(w.start), ...(w.end !== undefined ? { end: at(w.end) } : {}) });
   return {
     ...line,
     start: at(line.start!),
-    ...(line.words
-      ? {
-          words: line.words.map((w) => ({
-            ...w,
-            start: at(w.start),
-            ...(w.end !== undefined ? { end: at(w.end) } : {}),
-          })),
-        }
-      : {}),
+    ...(line.words ? { words: line.words.map(move) } : {}),
+    ...(line.romanizationWords ? { romanizationWords: line.romanizationWords.map(move) } : {}),
   };
 }
 
@@ -123,7 +117,7 @@ function attachCompanions(lines: LyricLine[], companions: Partial<LyricLine>[]):
 
 function withCompanions(line: LyricLine, companion: unknown): LyricLine {
   if (!companion || typeof companion !== 'object') return line;
-  const value = companion as { translation?: unknown; romanization?: unknown; words?: LyricLine['words'] };
+  const value = companion as Partial<LyricLine>;
   const words = value.words;
   const exactWords = Array.isArray(words) && words.length > 0 && words.length <= 2000
     && words.every((word) => word && typeof word === 'object' && typeof word.value === 'string' && word.value.length <= 16000
@@ -133,7 +127,13 @@ function withCompanions(line: LyricLine, companion: unknown): LyricLine {
   return { ...line,
     ...(typeof value.translation === 'string' && value.translation.trim() ? { translation: value.translation } : {}),
     ...(typeof value.romanization === 'string' && value.romanization.trim() ? { romanization: value.romanization } : {}),
-    ...(exactWords ? { words: exactWords.map((word) => ({ value: word.value, start: word.start, ...(word.end === undefined ? {} : { end: word.end }) })) } : {}) };
+    ...(matchesReading(value.romanization, value.romanizationWords)
+      ? { romanizationWords: value.romanizationWords.map(copyWord) } : {}),
+    ...(exactWords ? { words: exactWords.map(copyWord) } : {}) };
+}
+
+function copyWord(word: LyricWord): LyricWord {
+  return { value: word.value, start: word.start, ...(word.end === undefined ? {} : { end: word.end }) };
 }
 
 /**
@@ -163,6 +163,7 @@ export function serializeLrc(lyrics: SongLyrics): string {
     ...(line.start !== undefined && lyrics.synced ? { start: Math.max(0, Math.round(line.start)) } : {}),
     ...(line.translation ? { translation: line.translation } : {}),
     ...(line.romanization ? { romanization: line.romanization } : {}),
+    ...(line.romanizationWords ? { romanizationWords: line.romanizationWords } : {}),
     // ELRC has one marker between words, so preserve separately supplied ends in metadata.
     ...(line.words?.some((word, index, words) => index < words.length - 1 && word.end !== undefined)
       ? { words: line.words } : {}),

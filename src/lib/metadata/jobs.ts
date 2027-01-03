@@ -1,10 +1,10 @@
 import type { Song } from '@/api/subsonic';
-import { metadataCheck, isMetadataCancelled, safeMetadataSong, type ScrapeCandidate, type ScrapeField, type ScrapeOperation } from './models';
+import { metadataCheck, isMetadataCancelled, validMetadataSettings, type MetadataSettings, safeMetadataSong, type ScrapeCandidate, type ScrapeField, type ScrapeOperation } from './models';
 
 export type MetadataItemState = 'pending' | 'done' | 'failed' | 'review' | 'skipped';
 export interface MetadataJobItem { song: Song; status: MetadataItemState; candidate?: ScrapeCandidate; intentId: string; issue?: string; }
 export interface MetadataJob { version: 1; id: string; title: string; status: 'paused' | 'running' | 'completed' | 'cancelled';
-  items: MetadataJobItem[]; fields: ScrapeField[]; overwrite: boolean; createdAt: number; updatedAt: number; }
+  settings?: MetadataSettings; items: MetadataJobItem[]; fields: ScrapeField[]; overwrite: boolean; createdAt: number; updatedAt: number; }
 export function createMetadataJob(songs: readonly Song[], title: string, fields: readonly ScrapeField[], overwrite: boolean,
   candidates?: ReadonlyMap<string, ScrapeCandidate>): MetadataJob {
   if (!songs.length || songs.length > 1000) throw new Error('Choose between 1 and 1000 songs');
@@ -23,7 +23,7 @@ export function metadataJobSummary(job: MetadataJob) {
 }
 export function validMetadataJob(value: unknown): value is MetadataJob {
   const job = value as MetadataJob;
-  return !!job && job.version === 1 && typeof job.id === 'string' && typeof job.title === 'string' && job.title.length <= 200
+  return !!job && (job.settings === undefined || validMetadataSettings(job.settings)) && job.version === 1 && typeof job.id === 'string' && typeof job.title === 'string' && job.title.length <= 200
     && ['paused', 'running', 'completed', 'cancelled'].includes(job.status) && Array.isArray(job.items) && job.items.length <= 1000
     && Array.isArray(job.fields) && job.fields.every((field) => ['title', 'artist', 'albumArtist', 'album', 'year', 'genres', 'track', 'discNumber', 'cover', 'lyrics', 'mediaKind'].includes(field))
     && job.items.every((item) => item && typeof item.song?.id === 'string' && typeof item.song.title === 'string'
@@ -35,7 +35,7 @@ export async function runMetadataJob(initial: MetadataJob, operation: ScrapeOper
   save(job: MetadataJob): Promise<void>;
   find(song: Song): Promise<ScrapeCandidate | undefined>;
   prepare?(song: Song, candidate: ScrapeCandidate): Promise<ScrapeCandidate>;
-  apply(item: MetadataJobItem, candidate: ScrapeCandidate): Promise<void>;
+  apply(item: MetadataJobItem, candidate: ScrapeCandidate): Promise<void | 'skipped'>;
   publish(job: MetadataJob): void;
 }): Promise<MetadataJob> {
   let job: MetadataJob = { ...initial, items: initial.items.map((item) => ({ ...item })), status: 'running', updatedAt: Date.now() };
@@ -47,7 +47,7 @@ export async function runMetadataJob(initial: MetadataJob, operation: ScrapeOper
       if (candidate && dependencies.prepare) { candidate = await dependencies.prepare(item.song, candidate); metadataCheck(operation); }
       if (!candidate) item.status = 'review';
       else { item.candidate = candidate; await dependencies.save({ ...job, updatedAt: Date.now() }); metadataCheck(operation);
-        await dependencies.apply(item, candidate); metadataCheck(operation); item.status = 'done'; }
+        const outcome = await dependencies.apply(item, candidate); metadataCheck(operation); item.status = outcome === 'skipped' ? 'skipped' : 'done'; }
     } catch (error) {
       if (isMetadataCancelled(error) || !operation.current() || operation.signal?.aborted) throw error;
       item.status = 'failed'; item.issue = error instanceof Error && error.message === 'Local metadata changed. Review again.' ? 'Local metadata changed. Review again.' : 'Could not complete this song';

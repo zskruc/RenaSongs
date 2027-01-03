@@ -7,6 +7,20 @@
  */
 import type { LyricLine, LyricWord } from '@/api/subsonic';
 
+/** Pronunciation is a separate voice. Never infer its segmentation from the main text. */
+export function matchesReading(text: unknown, words: unknown): words is LyricWord[] {
+  if (typeof text !== 'string' || !text.trim() || !Array.isArray(words) || !words.length || words.length > 2000) return false;
+  let previous = -1;
+  let length = 0;
+  for (const word of words) {
+    if (!word || typeof word.value !== 'string' || (length += word.value.length) > 16000
+      || !Number.isFinite(word.start) || word.start < 0 || word.start < previous
+      || (word.end !== undefined && (!Number.isFinite(word.end) || word.end < word.start))) return false;
+    previous = word.start;
+  }
+  return words.map((word) => word.value).join('').trim() === text.trim();
+}
+
 /** Where a word starts in its line (a string index) and when it is sung. */
 export interface WordMark {
   at: number;

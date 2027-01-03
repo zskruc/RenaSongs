@@ -17,7 +17,7 @@ function harness() {
   const pool = createSlots(4), files = new Map<string, number>(), rows = new Map<string, any>();
   const playbackGate = new PlaybackLoadGate();
   const registrations = new Map<string, string>(), downloads: string[] = [], timers: (() => void)[] = [];
-  const state = { owner: {}, offline: false, status: 200, mime: 'image/webp', size: 2200, paused: 0, failDb: false };
+  const state = { owner: {}, offline: false, status: 200, mime: 'image/webp', size: 2200, paused: 0, failDb: false, failDelete: false };
   const resolutions = new Map<string, number>();
   let smallGate: Promise<void> | undefined, fullGate: Promise<void> | undefined;
   const dependencies: Record<string, unknown> = {
@@ -25,7 +25,7 @@ function harness() {
       documentDirectory: 'file:///test/', makeDirectoryAsync: async () => {},
       readAsStringAsync: async () => { throw new Error('no legacy index'); },
       getInfoAsync: async (file: string) => files.has(file) ? { exists: true, size: files.get(file) } : { exists: false },
-      deleteAsync: async (file: string) => { files.delete(file); },
+      deleteAsync: async (file: string) => { if (state.failDelete) throw Error('unlink failed'); files.delete(file); },
       moveAsync: async ({ from, to }: { from: string; to: string }) => { files.set(to, files.get(from)!); files.delete(from); },
       downloadAsync: async (url: string, file: string) => {
         downloads.push('small:' + url); await smallGate; files.set(file, 600); return { status: 200 };
@@ -71,7 +71,7 @@ function harness() {
     smallGate: (gate: Promise<void>) => { smallGate = gate; }, fullGate: (gate: Promise<void>) => { fullGate = gate; },
     load: () => exported.loadMirrorCovers('one'),
     info: () => exported.mirrorCoversInfo('one') as Promise<{ bytes: number; count: number }>,
-    remove: () => exported.removeMirrorCovers('one') as Promise<void>,
+    remove: (onReady?: () => Promise<void>) => exported.removeMirrorCovers('one', onReady) as Promise<void>,
     keep: (size?: number) => exported.keepMirrorCovers('one', owner, size ? [{ from: 'cover', keys: ['cover', 'playlist'], size }] : ['cover'], current),
     keepWants: (wants: unknown[]) => exported.keepMirrorCovers('one', owner, wants, current),
     flush: async () => { for (const callback of timers.splice(0)) callback(); await tick(); },
@@ -79,6 +79,30 @@ function harness() {
       { from: 'cover', keys: ['cover', 'artist'], size: 1200 }, current, signal) as Promise<{ outcome: string; uri?: string }>,
   };
 }
+
+test('retirement drains pending writes and closes SQLite only after consuming the manifest', async () => {
+  const h = harness(), release = deferred<void>();
+  await h.load(); h.smallGate(release.promise); h.keep(); await h.flush();
+  let closed = false;
+  const deletion = h.remove(async () => {
+    assert.equal(h.files.size, 0); assert.equal(h.rows.size, 0); closed = true;
+  });
+  await tick(); assert.equal(closed, false);
+  await assert.rejects(h.full(), /busy/);
+  release.resolve(); await deletion; await tick();
+  assert.equal(closed, true); assert.equal(h.files.size, 0); assert.equal(h.rows.size, 0);
+});
+
+test('an unlink failure preserves the cover inventory and retry never touches another profile', async () => {
+  const h = harness();
+  await h.load(); await h.full();
+  const other = 'file:///test/library-mirror/covers/two_cover_s1200.jpg';
+  h.files.set(other, 123); h.state.failDelete = true;
+  await assert.rejects(h.remove(async () => assert.fail('manifest still required')), /unlink failed/);
+  assert.ok(h.rows.has('cover'));
+  h.state.failDelete = false; await h.remove();
+  assert.deepEqual([...h.files.keys()], [other]); assert.equal(h.rows.size, 0);
+});
 
 test('a full-size cache upgrade waits for the existing small write and is reused for every display role', async () => {
   const h = harness(), small = deferred<void>(); await h.load(); h.smallGate(small.promise);

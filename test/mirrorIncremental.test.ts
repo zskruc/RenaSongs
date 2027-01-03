@@ -4,6 +4,7 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
+import * as playlistIndex from '../src/lib/catalog/playlistIndex';
 
 const executable = ts.transpileModule(readFileSync(new URL('../src/lib/mirrorDb.ts', import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -15,7 +16,7 @@ test('mirror updates only changed song rows and detects membership changes insid
   const db = {
     execAsync: async (statement: string) => sql.exec(statement),
     getAllAsync: async (statement: string) => sql.prepare(statement).all(),
-    getFirstAsync: async (statement: string, params: SQLInputValue[]) => sql.prepare(statement).get(...params),
+    getFirstAsync: async (statement: string, params: SQLInputValue[] = []) => sql.prepare(statement).get(...params),
     runAsync: async (statement: string, params: SQLInputValue[]) => {
       const result = sql.prepare(statement).run(...params);
       if (statement.startsWith('INSERT INTO songs')) writes.push(Number(result.changes));
@@ -30,6 +31,7 @@ test('mirror updates only changed song rows and detects membership changes insid
   const api: Record<string, any> = {};
   const dependencies: Record<string, unknown> = {
     'expo-file-system/legacy': { makeDirectoryAsync: async () => {}, getInfoAsync: async () => ({ exists: false }) },
+    './catalog/playlistIndex': playlistIndex,
     'expo-sqlite': { openDatabaseAsync: async () => db },
     './navidromeRemap': {}, './perfLog': { timed: (_name: string, work: () => unknown) => work() },
   };

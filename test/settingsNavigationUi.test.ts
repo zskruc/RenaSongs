@@ -7,6 +7,9 @@ import * as JSX from 'react/jsx-runtime';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { create as createStore } from 'zustand';
 import ts from 'typescript';
+import { albumEditionPresentation } from '../src/lib/albumEdition';
+import { AMPP_DOCK } from '../src/lib/amppDock';
+import { TABS } from '../src/lib/tabOrigin';
 import { SETTINGS_CATEGORY_PAGES, SETTINGS_HOME_GROUPS, SETTINGS_MAINTENANCE_GROUP } from '../src/lib/settingsNavigation';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -23,6 +26,10 @@ function load(relative: string, imports: Record<string, unknown>) {
 function harness(route: string) {
   const changes: [string, unknown][] = [], pushes: unknown[] = [], toasts: string[] = [], buzz: string[] = [], accountCalls: unknown[][] = [];
   const initial = { language: 'zh-CN', appFont: 'system', themeMode: 'system',
+    bottomTabs: [{ key: 'index', enabled: true }, { key: 'search', enabled: true }, { key: 'library', enabled: true }],
+    listDensity: 'standard', showSongDuration: true, showListRating: true, showListArtwork: true, showExplicitTag: true,
+    showDiscHeaders: true, showGenreChips: true, showArtistPhoto: true, showPlaylistDescription: true,
+    appTextScale: 1, albumEditionDisplay: 'below',
     uiStyle: 'appleMusic', albumStyle: 'minidisc', playlistStyle: 'artist', coverCorners: 'rounded',
     alwaysShowTabs: true, showTabLabels: false, blurBars: true, defaultTab: 'library', swipeAction: 'next', swipeLeftAction: 'favorite', hapticsEnabled: false,
     showPlayingElsewhere: true, libraryShowsPlaylists: true, showFolderBrowser: false };
@@ -42,29 +49,44 @@ function harness(route: string) {
   }));
   const context = { params: {} as Record<string, string>, picked: null as Record<string, unknown> | null, pickFails: false, exportOk: true };
   const dependencies: Record<string, unknown> = {
-    react: React, 'react/jsx-runtime': JSX, 'react-native': { Text: 'Text', View: 'View', Pressable: 'Pressable' },
+    react: React, 'react/jsx-runtime': JSX, 'react-native': { Text: 'Text', View: 'View', Pressable: 'Pressable', StyleSheet: { absoluteFill: {}, hairlineWidth: 0.5 } },
     'expo-router': { useRouter: () => ({ push: (path: unknown) => pushes.push(path), replace: (path: unknown) => pushes.push(path) }),
       useLocalSearchParams: () => context.params, Redirect: 'Redirect' },
     '@/hooks/useScrollTopOnReselect': { useScrollTopOnReselect() {} },
+    'expo-linear-gradient': { LinearGradient: 'Gradient' },
+    'expo-font': { isLoaded: () => false }, 'expo-document-picker': {}, '@/lib/customFont': {},
+    'react-native-reanimated': { __esModule: true, default: { View: 'AnimatedView' } },
+    '@/components/Cover': { useCoverRadius: () => settings((s) => s.coverCorners === 'square' ? 0 : 6) },
+    '@/components/TrackSwipeable': { TrackSwipeable: 'Swipe' },
+    '@/components/glass': { FloatingGlassBackdrop: 'Backdrop' },
+    '@/components/volta/ArtistPagePalette': { useArtistPagePalette: () => undefined },
+    '@/lib/albumEdition': { albumEditionPresentation }, '@/lib/amppDock': { AMPP_DOCK }, '@/lib/tabOrigin': { TABS },
+    '@/theme/appleMusic': { appleMusicStyles: {} },
+    '@/store/glassTuning': { useGlassTuning: () => settings((s) => !!s.plus) },
     '@/components/DockScrollView': { DockScrollView: 'DockScrollView' },
     '@/components/SettingsDirectorySearch': { __esModule: true, default: ({ renderDirectory }: { renderDirectory: (recent: null) => React.ReactNode }) => renderDirectory(null) },
     '@/components/Dialog': { Dialog: 'Dialog' },
     '@/components/Icon': { __esModule: true, default: 'Icon' },
-    '@/components/BarBlur': { canBlurBars: true },
+    '@/components/BarBlur': { canBlurBars: true, useBarBlur: () => settings((s) => s.blurBars) },
     '@/components/SettingsUI': { ...ui, settingsStyles: style },
     '@/hooks/useLocalProfile': { useLocalProfile: () => auth.getState().offline && !auth.getState().auth },
     '@/i18n': { useT: () => (key: string, variables?: Record<string, string | number>) =>
       Object.entries(variables ?? {}).reduce((label, [name, value]) => label.replace(`{${name}}`, String(value)), key) },
     '@/lib/haptics': { haptic: (kind: string) => buzz.push(kind) },
     '@/lib/settingsFile': { shareSettingsFile: async () => { exports.push('export'); return context.exportOk; },
+      applySettingsFile: async (value: unknown) => settings.getState().importSettings(value),
       pickSettingsFile: async () => { if (context.pickFails) throw new Error('Unreadable'); return context.picked; } },
     '@/lib/settingsNavigation': { SETTINGS_CATEGORY_PAGES, SETTINGS_HOME_GROUPS, SETTINGS_MAINTENANCE_GROUP },
-    '@/store/settings': { useSettings: settings, LANGUAGE_NAMES: { 'zh-CN': '简体中文' }, APP_FONT_LABELS: { system: 'System font' } },
+    '@/store/settings': { useSettings: settings, LANGUAGE_NAMES: { 'zh-CN': '简体中文' }, APP_TEXT_SCALES: [1, 1.3], APP_FONT_LABELS: { system: 'System font', serif: 'Serif' } },
     '@/store/auth': { useAuthStore: auth },
     '@/store/downloads': { useDownloads: downloads, anyDownloads: () => true },
     '@/store/toast': { useToast: (selector: (state: unknown) => unknown) => selector({ show: (message: string) => toasts.push(message) }) },
-    '@/theme': { fontSize: {}, radius: {}, useTheme: () => ({}), themed: (fn: (palette: unknown) => unknown) => fn({}) },
+    '@/theme': { colors: { text: '#fff', accent: '#0f0' }, spacing: { lg: 16 }, TAB_BAR_HEIGHT: 62, fontSize: {}, radius: {}, useTheme: () => ({}), themed: (fn: (palette: unknown) => unknown) => fn({}) },
   };
+  if (['page-layouts', 'song-lists', 'font', 'interface'].includes(route)) {
+    dependencies['@/components/ExplicitBadge'] = load('components/ExplicitBadge', dependencies);
+    dependencies['@/components/AppearancePreviews'] = load('components/AppearancePreviews', dependencies);
+  }
   const category = load('components/SettingsCategoryPage', dependencies);
   dependencies['@/components/SettingsCategoryPage'] = category;
   const component = route === 'category' ? category.SettingsCategoryPage : load(`app/settings/${route}`, dependencies).default;
@@ -85,7 +107,13 @@ test('every new category destination exists and the grouped directory reaches al
   for (const item of all) {
     assert.ok(existsSync(new URL(`../src/app${item.route}.tsx`, import.meta.url)) || existsSync(new URL(`../src/app${item.route}/index.tsx`, import.meta.url)), item.route);
   }
-  assert.equal(new Set(home.map((row) => row.route)).size, 9);
+  assert.ok(home.some((row) => row.route === '/settings/car'));
+  assert.equal(new Set(home.map((row) => row.route)).size, home.length);
+  assert.deepEqual([...SETTINGS_HOME_GROUPS, SETTINGS_MAINTENANCE_GROUP].map((group) => group.title),
+    ['Library', 'Playback', 'Appearance', 'Sync & backup', 'Services & integrations', 'About']);
+  for (const slug of ['equalizer', 'lyrics', 'player', 'comments', 'page-layouts', 'personalization', 'download-manager']) {
+    assert.ok(home.some((row) => row.route === '/settings/' + slug && row.icon.endsWith('-outline')), slug);
+  }
 });
 
 test('category navigation keeps server-offline management visible and disabled, and local profiles keep only applicable destinations', async () => {
@@ -214,5 +242,80 @@ test('the settings home preserves the current account and original offline/profi
     assert.equal(h.rows('SettingRow', 'Download manager').length, 0);
     await act(async () => { h.rows('SettingRow', 'Exit local mode')[0].props.onPress(); });
     assert.deepEqual(h.accountCalls.at(-1), ['logout']);
+  } finally { await h.close(); }
+});
+
+test('page previews show album editions, active UI and cover corners before any real media loads', async () => {
+  const h = harness('page-layouts');
+  const text = () => h.rows('Text').map((item) => item.props.children);
+  const change = async (label: string, value: string) => act(async () => { h.rows('SelectList', label)[0].props.onChange(value); });
+  try {
+    await h.mount();
+    assert.ok(text().includes('Library') && text().includes('Deluxe · 2026'));
+    await change('Album version display', 'inline');
+    assert.ok(text().includes('Afterglow (Deluxe)'));
+    await change('Album version display', 'hidden');
+    assert.ok(!text().join(' ').includes('Deluxe'));
+    await change('UI style', 'spotify');
+    assert.ok(text().includes('Your library'));
+    await change('Album page style', 'artist');
+    await change('Playlist page style', 'primuse');
+    await change('Cover corners', 'square');
+    assert.equal(h.rows('View').filter((item) => item.props.style?.width === 36 && item.props.style.borderRadius === 0).length, 2);
+    assert.deepEqual(h.pushes, []);
+  } finally { await h.close(); }
+});
+
+test('song previews follow all eight switches and the real density artwork sizes', async () => {
+  const h = harness('song-lists');
+  const text = () => h.rows('Text').flatMap((item) => item.props.children);
+  const art = (size: number) => h.rows('View').filter((node) => node.props.style?.width === size).length;
+  try {
+    await h.mount();
+    assert.deepEqual(h.changes, []);
+    assert.equal(art(48), 2);
+    assert.equal(h.rows('Icon').filter((item) => item.props.name === 'star').length, 3);
+    for (const value of ['3:42', 'E', 'Disc 1', 'Instrumental', 'Piano and strings for the last train home.']) assert.ok(text().includes(value), value);
+    await act(async () => h.rows('SelectList', 'List density')[0].props.onChange('spacious'));
+    assert.equal(art(56), 2);
+    await act(async () => { for (const toggle of h.toggles()) toggle.onChange(false); });
+    assert.equal(h.changes.length, 9);
+    assert.equal(art(56), 0);
+    assert.ok(!h.rows('Icon').some((item) => ['star', 'person'].includes(item.props.name)));
+    for (const value of ['3:42', 'E', 'Disc 1', 'Instrumental', 'Piano and strings for the last train home.']) assert.ok(!text().includes(value), value);
+  } finally { await h.close(); }
+});
+
+test('navigation preview reflects enabled order, app startup fallback, labels, blur and swipe directions', async () => {
+  const h = harness('interface');
+  const label = () => h.rows('Text').map((item) => item.props.children);
+  const icons = () => h.rows('Icon').map((item) => item.props.name);
+  try {
+    await h.mount();
+    assert.deepEqual(icons().slice(0, 3), ['home-outline', 'library', 'search']);
+    assert.ok(!label().includes('Library'));
+    await act(async () => { h.settings.setState({ plus: true, alwaysShowTabs: false, blurBars: false, showTabLabels: true,
+      bottomTabs: [{ key: 'explore', enabled: true }, { key: 'index', enabled: true }, { key: 'library', enabled: false },
+        { key: 'search', enabled: true }], swipeAction: 'menu', swipeLeftAction: 'off' }); });
+    assert.deepEqual(icons().slice(0, 3), ['albums-outline', 'home', 'search-outline']);
+    assert.ok(label().includes('Tab pages only') && label().includes('Explore'));
+    assert.ok(h.rows('Backdrop').every((item) => item.props.blurred === false));
+    const swipe = h.rows('Swipe')[0].props;
+    assert.equal(swipe.allowRight, true); assert.equal(swipe.allowLeft, false);
+    assert.equal(swipe.renderAction(1).props.children.props.name, 'ellipsis-horizontal');
+    assert.deepEqual(h.buzz, []);
+    swipe.onSwipe(1);
+    assert.deepEqual(h.pushes, []); assert.deepEqual(h.changes, []);
+  } finally { await h.close(); }
+});
+
+test('font preview changes family label and scale without rescaling ordinary Text twice', async () => {
+  const h = harness('font');
+  try {
+    await h.mount();
+    await act(async () => { h.rows('SelectList', 'Text size')[0].props.onChange(1.3); h.rows('SelectList')[1].props.onChange('serif'); });
+    assert.ok(h.rows('Text').some((row) => row.props.children === 'Serif'));
+    assert.ok(h.rows('Text').some((row) => row.props.children?.[0] === 130));
+    assert.equal(h.rows('Text').find((row) => row.props.children === 'Aa 0123456789')?.props.style.fontSize, 26);
   } finally { await h.close(); }
 });

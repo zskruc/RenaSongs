@@ -36,7 +36,7 @@ export function SettingsCategoryPage({ title, groups }: {
     <DockScrollView contentContainerStyle={settingsStyles.content}>
       {groups.map((group) => {
         const rows = group.rows.filter((row) => !(local && row.serverOnly));
-        return <SettingsGroup compact key={group.title} title={t(group.title)} description={group.description ? t(group.description) : undefined}>
+        return <SettingsGroup compact iconInset key={group.title} title={t(group.title)} description={group.description ? t(group.description) : undefined}>
           {rows.map((item) => <SettingsDestinationRow key={item.route} item={item} />)}
         </SettingsGroup>;
       })}

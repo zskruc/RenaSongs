@@ -4,7 +4,7 @@ import { metadataImageHeader, validMetadataImageBounds } from './imageHeader';
 
 export interface MetadataArchive { version: 1; entries: { source: string; kind: 'settings' | 'provider' | 'insight'; id: string; value: unknown }[]; }
 export const MAX_METADATA_BACKUP_IMAGE = 16 * 1024 * 1024, MAX_METADATA_BACKUP_IMAGES_TOTAL = 32 * 1024 * 1024;
-export interface MetadataBackupAsset { source: string; kind: MetadataKind; id: string; mime: string; bytes: number; base64: string; }
+export interface MetadataBackupAsset { source: string; kind: MetadataKind; id: string; mime: string; bytes: number; base64: string; embedded?: true; }
 export interface MetadataBackupOmission { source: string; kind: MetadataKind; id: string; reason: 'image-limit' | 'backup-budget' | 'unreadable' | 'unsupported'; }
 export interface MetadataBackupSnapshot { version: 1; metadata: MetadataArchive; assets: MetadataBackupAsset[]; omitted: MetadataBackupOmission[]; }
 export const metadataBackupIdentity = (source: unknown, id: unknown) => typeof source === 'string' && /^(server|device|folder:[a-z0-9]{1,16})$/.test(source)
@@ -27,7 +27,7 @@ export function validateMetadataArchive(raw: unknown): MetadataArchive {
     }
     if (entry.kind === 'settings') {
       const settings = entry.value as import('./models').MetadataSettings;
-      return { source: entry.source, kind: entry.kind, id: entry.id, value: { version: 1, onlyMissing: settings.onlyMissing, enabled: [...settings.enabled], order: [...settings.order] } };
+      return { source: entry.source, kind: entry.kind, id: entry.id, value: { version: 1, onlyMissing: settings.onlyMissing, enabled: [...settings.enabled], order: [...settings.order], ...(settings.rules ? { rules: settings.rules } : {}) } };
     }
     const insight = entry.value as import('./models').MetadataInsight;
     return { source: entry.source, kind: entry.kind, id: entry.id, value: { source: insight.source, text: insight.text, url: insight.url, language: insight.language, fetchedAt: insight.fetchedAt } };
@@ -35,10 +35,11 @@ export function validateMetadataArchive(raw: unknown): MetadataArchive {
 }
 export function validateMetadataBackupSnapshot(raw: unknown): MetadataBackupSnapshot {
   const value = raw as MetadataBackupSnapshot;
-  if (!value || value.version !== 1 || !Array.isArray(value.assets) || value.assets.length > 1000 || !Array.isArray(value.omitted) || value.omitted.length > 1000) throw new Error('Invalid metadata artwork backup');
+  if (!value || value.version !== 1 || !Array.isArray(value.assets) || value.assets.length > 100000 || !Array.isArray(value.omitted) || value.omitted.length > 100000) throw new Error('Invalid metadata artwork backup');
   const metadata = validateMetadataArchive(value.metadata), seen = new Set<string>(); let total = 0;
   for (const asset of value.assets) {
     if (!asset || !metadataBackupIdentity(asset.source, asset.id) || !['song', 'album', 'artist'].includes(asset.kind) || !Number.isInteger(asset.bytes) || asset.bytes < 10 || asset.bytes > MAX_METADATA_BACKUP_IMAGE
+      || (asset.embedded !== undefined && (asset.embedded !== true || asset.kind === 'artist'))
       || typeof asset.base64 !== 'string' || asset.base64.length > Math.ceil(MAX_METADATA_BACKUP_IMAGE / 3) * 4 || !/^[a-z\d+/]*={0,2}$/i.test(asset.base64)) throw new Error('Invalid artwork asset');
     const actual = asset.base64.length / 4 * 3 - (asset.base64.endsWith('==') ? 2 : asset.base64.endsWith('=') ? 1 : 0);
     if (asset.base64.length % 4 || actual !== asset.bytes || (total += actual) > MAX_METADATA_BACKUP_IMAGES_TOTAL) throw new Error('Invalid artwork byte count');
@@ -49,6 +50,9 @@ export function validateMetadataBackupSnapshot(raw: unknown): MetadataBackupSnap
   }
   for (const entry of value.omitted) if (!entry || !metadataBackupIdentity(entry.source, entry.id) || !['song', 'album', 'artist'].includes(entry.kind)
     || !['image-limit', 'backup-budget', 'unreadable', 'unsupported'].includes(entry.reason)) throw new Error('Invalid artwork omission');
-  return { version: 1, metadata, assets: value.assets.map((asset) => ({ source: asset.source, kind: asset.kind, id: asset.id, mime: asset.mime, bytes: asset.bytes, base64: asset.base64 })),
+  return { version: 1, metadata, assets: value.assets.map((asset) => ({
+    source: asset.source, kind: asset.kind, id: asset.id, mime: asset.mime, bytes: asset.bytes, base64: asset.base64,
+    ...(asset.embedded ? { embedded: true } : {}),
+  })),
     omitted: value.omitted.map((entry) => ({ source: entry.source, kind: entry.kind, id: entry.id, reason: entry.reason })) };
 }

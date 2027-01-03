@@ -16,6 +16,7 @@ export function exportLyrics(document: SongLyrics, format: LyricsExportFormat, o
       : line.value}`).join('\n');
     const companions = shifted.lines.map((line) => ({ value: line.value.trim(), start: Math.round(line.start!),
       ...(line.translation ? { translation: line.translation } : {}), ...(line.romanization ? { romanization: line.romanization } : {}),
+      ...(line.romanizationWords ? { romanizationWords: line.romanizationWords } : {}),
       ...(line.words ? { words: line.words } : {}) }));
     return withLrcCompanionMetadata(body, companions);
   }

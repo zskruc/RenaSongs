@@ -96,10 +96,20 @@ const inFlight = new Map<string, { size: number }>();
 // same filename. Serialize each file so an older small download cannot finish
 // after its upgrade and replace it. Other pictures still run independently.
 const fileOperations = new Map<string, Promise<unknown>>();
+const retiring = new Set<string>();
+const revisions = new Map<string, number>();
+const readers = new Map<string, Set<Promise<unknown>>>();
+const revision = (profile: string) => revisions.get(profile) ?? 0;
+const writable = (profile: string, generation: number) => !retiring.has(profile) && revision(profile) === generation;
 function withCoverFile<T>(profile: string, id: string, work: () => Promise<T>): Promise<T> {
+  if (retiring.has(profile)) return Promise.reject(new Error('Cover storage busy'));
+  const generation = revision(profile);
   const key = `${profile}\0${id}`;
   const previous = fileOperations.get(key) ?? Promise.resolve();
-  const next = previous.catch(() => {}).then(work);
+  const next = previous.catch(() => {}).then(() => {
+    if (!writable(profile, generation)) throw new Error('Cover storage busy');
+    return work();
+  });
   fileOperations.set(key, next);
   void next.finally(() => { if (fileOperations.get(key) === next) fileOperations.delete(key); }).catch(() => {});
   return next;
@@ -129,7 +139,7 @@ function fileFor(profile: string, coverId: string, size = sizes.get(coverId) ?? 
  * statement per batch, and nothing already written is touched.
  */
 function persist(profile: string, rows: Db.CoverRow[]): void {
-  if (rows.length === 0) return;
+  if (rows.length === 0 || retiring.has(profile)) return;
   saving = saving.then(() => Db.putCovers(BASE, profile, rows).catch(() => {}));
 }
 
@@ -153,7 +163,7 @@ function parseIndex(raw: string): {
  * names each file answers to.
  */
 export async function loadMirrorCovers(profile: string): Promise<void> {
-  if (!profile) return;
+  if (!profile || retiring.has(profile)) return;
   if (loaded === profile) return loading?.profile === profile ? loading.work : undefined;
   const generation = ++loadGeneration;
   loaded = profile;
@@ -190,7 +200,28 @@ export async function loadMirrorCovers(profile: string): Promise<void> {
     if (loaded === profile && generation === loadGeneration) loaded = '';
   } })();
   loading = { profile, work };
-  try { await work; } finally { if (loading?.work === work) loading = undefined; }
+  const pending = readers.get(profile) ?? new Set<Promise<unknown>>();
+  readers.set(profile, pending); pending.add(work);
+  try { await work; } finally {
+    if (loading?.work === work) loading = undefined;
+    pending.delete(work); if (!pending.size) readers.delete(profile);
+  }
+}
+
+/** Diagnostics must never publish another profile's covers into the live UI. */
+export async function readMirrorCoverRows(profile: string): Promise<Db.CoverRow[]> {
+  const generation = revision(profile);
+  if (!profile || !writable(profile, generation)) throw new Error('Cover storage busy');
+  const reads = readers.get(profile) ?? new Set<Promise<unknown>>();
+  const task = Db.allCovers(BASE, profile);
+  readers.set(profile, reads); reads.add(task);
+  try {
+    const rows = await task;
+    if (!writable(profile, generation)) throw new Error('Cover index changed');
+    return rows;
+  } finally {
+    reads.delete(task); if (!reads.size) readers.delete(profile);
+  }
 }
 
 /**
@@ -259,7 +290,7 @@ export function keepMirrorCovers(
 ): void {
   // Online only: this is a download, and it goes through the file system rather
   // than the API, so the gate that refuses requests offline cannot see it.
-  if (!auth || !profile || isOfflineMode() || !stillOwner()) return;
+  if (!auth || !profile || retiring.has(profile) || isOfflineMode() || !stillOwner()) return;
   // Every fetch that touches the mirror ends up here, and a pull to refresh is
   // several at once: the favourites alone hand over the album of every
   // favourite song, so on a large library that is thousands of wants rebuilt,
@@ -268,7 +299,8 @@ export function keepMirrorCovers(
   // minutes. It is catch-up work, so it is gathered and run on a slow clock.
   // A batch belongs to one profile; another profile's wants start a new one.
   if (pendingFor?.profile !== profile || pendingFor.auth !== auth) pending = [];
-  pendingFor = { profile, auth, stillOwner };
+  const generation = revision(profile);
+  pendingFor = { profile, auth, stillOwner: () => writable(profile, generation) && stillOwner() };
   for (const want of ids) if (want) pending.push(want);
   if (runScheduled) return;
   runScheduled = true;
@@ -306,8 +338,8 @@ async function cacheManagedCoverFile(
   signal: AbortSignal,
   background = false,
 ): Promise<{ outcome: 'success' | 'cached' | 'missing'; uri?: string }> {
-  const current = () => !signal.aborted && !isOfflineMode() && stillOwner() && loaded === profile;
-  if (!stillOwner() || signal.aborted || isOfflineMode()) throw new Error('Media cache stopped');
+  const current = () => !retiring.has(profile) && !signal.aborted && !isOfflineMode() && stillOwner() && loaded === profile;
+  if (retiring.has(profile) || !stillOwner() || signal.aborted || isOfflineMode()) throw new Error('Media cache stopped');
   await loadMirrorCovers(profile);
   if (!current()) throw new Error('Media cache stopped');
   const id = request.from;
@@ -502,6 +534,7 @@ function runCovers(
                 }
                 return;
               }
+              if (thumbnailBudget?.profile === profile && thumbnailBudget.bytes > 0 && bytes >= thumbnailBudget.bytes) return;
               const url = coverArtUrl(auth, id, SIZE);
               if (!url) return;
               const file = fileFor(profile, id);
@@ -511,28 +544,30 @@ function runCovers(
                 if (playbackLoadGate.held) { blockedByPlayback = true; return false; }
                 return stillWanted();
               };
-              const fetched = await withSpeculativeSlot(canRequest, async () => {
+              const part = file + '.part';
+              const size = await withSpeculativeSlot(canRequest, async () => {
                 netTally('coverArt.view (mirror)');
-                const res = await FileSystem.downloadAsync(url, file);
-                // A server error body is not a valid cover on disk.
-                if (res.status !== 200) {
-                  await FileSystem.deleteAsync(file, { idempotent: true }).catch(() => {});
-                  bump('cover refused by server');
-                  return false;
+                let moved = false;
+                try {
+                  const res = await FileSystem.downloadAsync(url, part);
+                  if (res.status !== 200) { bump('cover refused by server'); return 0; }
+                  const info = await FileSystem.getInfoAsync(part);
+                  if (!info.exists || info.isDirectory || info.size <= 100 || !stillWanted()) return 0;
+                  await FileSystem.moveAsync({ from: part, to: file });
+                  moved = true;
+                  // Finish recording the moved file even if the owner changed
+                  // during the move. Removal waits on this same per-file lease.
+                  await Db.putCovers(BASE, profile, [{ id, aliasOf: null, bytes: info.size, size: SIZE }]);
+                  return info.size;
+                } catch (error) {
+                  if (moved) await FileSystem.deleteAsync(file, { idempotent: true }).catch(() => {});
+                  throw error;
+                } finally {
+                  if (!moved) await FileSystem.deleteAsync(part, { idempotent: true }).catch(() => {});
                 }
-                return true;
               });
-              if (!fetched && blockedByPlayback && stillWanted()) { retryAfterPlayback = true; return; }
-              if (!fetched || !stillWanted()) return;
-              // Counted as it is written: walking thousands of files to add up
-              // what they take is not something a settings screen should do.
-              const info = await FileSystem.getInfoAsync(file).catch(() => null);
-              if (!stillWanted()) return;
-              const size = info?.exists ? (info.size ?? 0) : 0;
-              // Commit the file's size before releasing its write lease; a later
-              // full-size upgrade must not be overwritten by a delayed batch row.
-              await Db.putCovers(BASE, profile, [{ id, aliasOf: null, bytes: size, size: SIZE }]);
-              if (!stillWanted()) return;
+              if (!size && blockedByPlayback && stillWanted()) { retryAfterPlayback = true; return; }
+              if (!size || !stillWanted()) return;
               bytes += size - (fileBytes.get(id) ?? 0);
               known.add(id); sizes.set(id, SIZE); fileBytes.set(id, size);
               registerCover(id, file, SIZE);
@@ -558,7 +593,7 @@ function runCovers(
       for (let i = 0; i < taking.length; i += FETCH_AT_ONCE) {
         await Promise.all(taking.slice(i, i + FETCH_AT_ONCE).map(fetchOne));
       }
-      persist(profile, written);
+      if (stillOwner() && loaded === profile) persist(profile, written);
     })();
   });
 }
@@ -594,6 +629,69 @@ export function coverSourceOf(id: string | undefined): string {
   return 'not saved here';
 }
 
+let thumbnailBudget: { profile: string; bytes: number } | undefined;
+
+/** Apply only to ordinary automatic requests. Explicit offline artwork
+ * and full-size upgrades must work even when previews fill the budget. */
+export function setThumbnailBudget(profile: string, limitMb: number) {
+  const value = { profile, bytes: limitMb * 1024 ** 2 };
+  thumbnailBudget = value;
+  return () => { if (thumbnailBudget === value) thumbnailBudget = undefined; };
+}
+
+/** Bounded, foreground-only trim of reproducible thumbnails. Never infer
+ * ownership from filenames. Skip legacy unknown tiers, managed full-* aliases,
+ * files with colliding paths, and images currently being written. */
+export async function trimMirrorCoverBudget(profile: string, limitMb: number, current: () => boolean) {
+  const limit = limitMb * 1024 ** 2;
+  const generation = revision(profile), load = loadGeneration;
+  const valid = () => current() && loaded === profile && load === loadGeneration &&
+    writable(profile, generation) && !isOfflineMode();
+  if (!Number.isSafeInteger(limit) || limit <= 0 || !valid() || bytes <= limit) return 0;
+  await saving;
+  if (!valid()) return 0;
+  const pinned = new Set<string>(), paths = new Set<string>(), collisions = new Set<string>();
+  const byId = new Map<string, string[]>();
+  for (const [key, id] of aliases) {
+    if (/^full-\d+\|/.test(key)) pinned.add(id);
+    const keys = byId.get(id) ?? [];
+    keys.push(key); byId.set(id, keys);
+  }
+  for (const id of known) {
+    const path = fileFor(profile, id, 0);
+    if (paths.has(path)) collisions.add(path);
+    paths.add(path);
+  }
+  let removed = 0;
+  for (const id of known) {
+    if (!valid() || bytes <= limit || removed >= 128) break;
+    const token = profile + '\0' + id;
+    const file = fileFor(profile, id);
+    if (pinned.has(id) || collisions.has(file) || sizes.get(id) !== SIZE || !fileBytes.get(id)
+      || inFlight.has(token) || fileOperations.has(token)) continue;
+    await withCoverFile(profile, id, async () => {
+      if (!valid() || bytes <= limit || !known.has(id) || sizes.get(id) !== SIZE || inFlight.has(token)
+        || aliases.has('full-' + SIZE + '|' + id)) return;
+      // An unlink failure leaves the row intact and eligible for retry.
+      await FileSystem.deleteAsync(file, { idempotent: true });
+      // The write lease prevents a full-resolution upgrade racing this
+      // removal. Complete the in-memory update only for the same index.
+      if (loaded === profile && load === loadGeneration && known.delete(id)) {
+        bytes -= fileBytes.get(id) ?? 0;
+        fileBytes.delete(id); sizes.delete(id);
+        if (localCoverUrl(id) === file) forgetCover(id);
+        for (const key of byId.get(id) ?? []) if (aliases.get(key) === id) {
+          aliases.delete(key);
+          if (localCoverUrl(key) === file) forgetCover(key);
+        }
+      }
+      await Db.dropCover(BASE, profile, id);
+      removed++;
+    });
+  }
+  return removed;
+}
+
 /**
  * Forgets one cover, so the next time its entry is written to the mirror it is
  * fetched again. For when the app itself changes it: a playlist's picture can
@@ -602,7 +700,7 @@ export function coverSourceOf(id: string | undefined): string {
  * download's cover.
  */
 export function forgetMirrorCover(profile: string, coverId: string | undefined): void {
-  if (!profile || !coverId || loaded !== profile) return;
+  if (!profile || !coverId || loaded !== profile || retiring.has(profile)) return;
   coverId = aliases.get(coverId) ?? coverId;
   if (!known.delete(coverId)) return;
   const file = fileFor(profile, coverId);
@@ -616,11 +714,12 @@ export function forgetMirrorCover(profile: string, coverId: string | undefined):
   }
   if (localCoverUrl(coverId) === file) forgetCover(coverId);
   const id = coverId;
-  saving = saving.then(() => withCoverFile(profile, id, async () => {
-    await Db.dropCover(BASE, profile, id);
-    await FileSystem.deleteAsync(file, { idempotent: true }).catch(() => {});
+  const generation = revision(profile);
+  saving = saving.then(() => !writable(profile, generation) ? undefined : withCoverFile(profile, id, async () => {
+    await FileSystem.deleteAsync(file, { idempotent: true });
     const legacy = fileFor(profile, id, 0);
-    if (legacy !== file) await FileSystem.deleteAsync(legacy, { idempotent: true }).catch(() => {});
+    if (legacy !== file) await FileSystem.deleteAsync(legacy, { idempotent: true });
+    await Db.dropCover(BASE, profile, id);
   }).catch(() => {}));
 }
 
@@ -629,15 +728,15 @@ export function forgetMirrorCover(profile: string, coverId: string | undefined):
  * share a folder with other profiles' (the name carries whose it is), so this
  * takes them one by one rather than deleting the folder.
  */
-export async function removeMirrorCovers(profile: string): Promise<void> {
-  let rows: Db.CoverRow[] = [];
-  try {
-    rows = (await Db.allCovers(BASE, profile)).filter((r) => !r.aliasOf);
-  } catch {
-    // No table yet: the files, if any, cannot be told apart from another
-    // profile's, and they are bounded and harmless.
-  }
+export async function removeMirrorCovers(profile: string, closeAndRemoveDatabase?: () => Promise<void>): Promise<void> {
+  if (!profile || retiring.has(profile)) throw new Error('Cover storage busy');
+  retiring.add(profile);
+  revisions.set(profile, revision(profile) + 1);
+  if (pendingFor?.profile === profile) { pendingFor = null; pending = []; }
   if (loaded === profile) {
+    for (const id of [...known, ...aliases.keys()]) {
+      if (localCoverUrl(id) === fileFor(profile, aliases.get(id) ?? id)) forgetCover(id);
+    }
     known = new Set();
     aliases = new Map();
     sizes = new Map();
@@ -646,14 +745,31 @@ export async function removeMirrorCovers(profile: string): Promise<void> {
     loaded = '';
     ++loadGeneration;
   }
-  for (const row of rows) {
-    await FileSystem.deleteAsync(fileFor(profile, row.id, row.size ?? 0), { idempotent: true }).catch(() => {});
-    if ((row.size ?? 0) > SIZE) await FileSystem.deleteAsync(fileFor(profile, row.id, 0), { idempotent: true }).catch(() => {});
-  }
-  await Db.dropCovers(BASE, profile).catch(() => {});
-  // The index this used to be kept in, for an install that never got as far as
-  // migrating it.
-  await FileSystem.deleteAsync(indexFile(profile), { idempotent: true }).catch(() => {});
+  try {
+    await Promise.allSettled([saving, ...(readers.get(profile) ?? []), ...[...fileOperations]
+      .filter(([key]) => key.startsWith(profile + '\0')).map(([, task]) => task)]);
+    // Keep the entire manifest until every removal succeeds. Missing files are
+    // idempotent on retry, whereas a lost manifest cannot be reconstructed.
+    const files = new Set<string>();
+    for (const row of await Db.allCovers(BASE, profile)) {
+      if (row.aliasOf) continue;
+      files.add(fileFor(profile, row.id, row.size ?? 0));
+      if ((row.size ?? 0) > SIZE) files.add(fileFor(profile, row.id, 0));
+    }
+    const index = indexFile(profile);
+    if ((await FileSystem.getInfoAsync(index)).exists) {
+      const { ids } = parseIndex(await FileSystem.readAsStringAsync(index));
+      for (const id of ids) files.add(fileFor(profile, id, 0));
+    }
+    for (const file of files) {
+      const info = await FileSystem.getInfoAsync(file);
+      if (info.exists && info.isDirectory) throw new Error('Invalid mirror cover file');
+      if (info.exists) await FileSystem.deleteAsync(file, { idempotent: true });
+    }
+    await FileSystem.deleteAsync(index, { idempotent: true });
+    await Db.dropCovers(BASE, profile);
+    await closeAndRemoveDatabase?.();
+  } finally { retiring.delete(profile); }
 }
 
 /** How many of this profile's covers there are and what they take, for
@@ -663,6 +779,8 @@ export async function mirrorCoversInfo(
 ): Promise<{ bytes: number; count: number }> {
   if (!profile) return { bytes: 0, count: 0 };
   await loadMirrorCovers(profile);
+  if (loaded !== profile || retiring.has(profile)) throw new Error('Cover index unavailable');
+  const generation = loadGeneration;
   if (bytes > 0 || known.size === 0) return { bytes, count: known.size };
   // Covers saved before the size was being counted, or an index that lost it.
   // Added up once, here: this is asked by a screen about sizes, which is the
@@ -674,6 +792,7 @@ export async function mirrorCoversInfo(
     const info = await FileSystem.getInfoAsync(fileFor(profile, id)).catch(() => null);
     const legacy = (sizes.get(id) ?? 0) > SIZE
       ? await FileSystem.getInfoAsync(fileFor(profile, id, 0)).catch(() => null) : null;
+    if (loaded !== profile || generation !== loadGeneration) throw new Error('Cover index changed');
     const size = (info?.exists ? info.size ?? 0 : 0) + (legacy?.exists ? legacy.size ?? 0 : 0);
     total += size;
     fileBytes.set(id, size);

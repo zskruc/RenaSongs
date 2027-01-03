@@ -79,7 +79,9 @@ test('local animated artwork keeps original GIF bytes, is owner-fenced and rejec
     readAsStringAsync: async (uri: string) => Buffer.from(files.get(uri)!).toString('base64'), makeDirectoryAsync: async () => {},
     copyAsync: async ({ from, to }: { from: string; to: string }) => { files.set(to, files.get(from)!.slice()); }, deleteAsync: async (uri: string) => { files.delete(uri); } },
     '@/lib/localLibrary': { hashKey: () => 'hash' }, '@/api/netGate': { isManualOffline: () => false }, './models': models,
-    './repository': { readMetadataRecord: async () => undefined, saveMetadataRecord: async (...args: any[]) => { models.metadataCheck(args[3]); saved.push(args); } }, './imageHeader': imageHeader });
+    './repository': { readMetadataRecord: async () => undefined, saveMetadataRecord: async (...args: any[]) => {
+      models.metadataCheck(args[3]); saved.push(args); args[4]?.didCommit?.();
+    } }, './imageHeader': imageHeader });
   const value = await api.savePickedMetadataArtwork('file:///picked.gif', 'artist', 'artist', { ...operation(), current: () => current });
   assert.match(value.uri, /\.gif$/); assert.deepEqual(files.get(value.uri), gif); assert.equal(value.mime, 'image/gif'); assert.equal(saved.length, 1);
   current = false; await assert.rejects(api.savePickedMetadataArtwork('file:///picked.gif', 'artist', 'artist', { ...operation(), current: () => current })); assert.equal(saved.length, 1);

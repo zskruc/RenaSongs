@@ -6,9 +6,12 @@ import { useSongMenu } from '@/store/songMenu';
 test('AMLL playback-mode menu actions remain opt-in and do not leak into later song-row or legacy-player sessions', () => {
   const song = { id: 'one', title: 'One' } as Song;
   const menu = useSongMenu.getState();
-  menu.open(song, undefined, { playbackModes: true, queue: true });
+  const onNativeOpen = () => {};
+  menu.open(song, undefined, { playbackModes: true, queue: true, onNativeOpen });
+  assert.equal(useSongMenu.getState().extras.onNativeOpen, onNativeOpen);
   assert.equal(useSongMenu.getState().extras.playbackModes, true);
   menu.open({ ...song, id: 'row' });
+  assert.equal(useSongMenu.getState().extras.onNativeOpen, undefined);
   assert.equal(useSongMenu.getState().extras.playbackModes, false);
   menu.open(song, undefined, { playbackModes: true });
   menu.close();

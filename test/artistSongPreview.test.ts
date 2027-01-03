@@ -9,7 +9,7 @@ import * as Query from '@tanstack/react-query';
 import { create as createStore } from 'zustand';
 import ts from 'typescript';
 import type { Album, Song } from '../src/api/subsonic';
-import { firstArtistSongs, loadArtistSongPreview, ARTIST_SONG_PREVIEW_ALBUM_BUDGET } from '../src/lib/artistSongPreview';
+import { favoriteArtistPreview, firstArtistSongs, loadArtistSongPreview, ARTIST_SONG_PREVIEW_ALBUM_BUDGET } from '../src/lib/artistSongPreview';
 import { songAlbumHref } from '../src/lib/albumHref';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -200,3 +200,10 @@ test('an offline album uses the originating download only when the requested id 
   assert.equal(songAlbumHref('album/#?', 'song+&'), '/album/album%2F%23%3F?song=song%2B%26');
 });
 import { defaultCustomizationBoundary } from './helpers/defaultCustomizationBoundary';
+
+test('artist favorite preview applies ownership and duplicate filtering before the seven-song cap', () => {
+  const favorites = Array.from({ length: 18 }, (_, i) => ({ ...song(String(i)), albumId: i < 10 ? 'other' : 'own' }));
+  favorites.splice(11, 0, favorites[10]);
+  assert.deepEqual(favoriteArtistPreview(favorites, albums('own')).map(s => s.id), ['10','11','12','13','14','15','16']);
+  assert.deepEqual(favoriteArtistPreview(favorites, []), []);
+});

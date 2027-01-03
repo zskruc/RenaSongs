@@ -1,3 +1,4 @@
+import { HomePartPreview } from '@/components/HomeFeed';
 /**
  * Settings › Greeting: whether to show the Home greeting and with what text.
  *
@@ -27,6 +28,7 @@ export default function GreetingSettings() {
       {/* `SettingsPage` renders its children as-is: the margin and spacing
           between cards are set by this ScrollView, like the rest of Settings. */}
       <DockScrollView contentContainerStyle={settingsStyles.content}>
+        <HomePartPreview part="heading" />
         <SettingsGroup>
           <SwitchList
             options={[

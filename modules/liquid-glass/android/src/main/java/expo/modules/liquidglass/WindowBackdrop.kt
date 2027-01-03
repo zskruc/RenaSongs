@@ -244,6 +244,7 @@ internal class WindowBackdrop(
     val source: WeakReference<View>, val owner: WeakReference<View>, val scrim: WeakReference<View>,
     val recordedAtUptime: Long)
   private var menuProgram: MenuProgram? = null
+  private var postedMenuRaster: Runnable? = null
   private var handoffPatchStatus = "not-requested"
   private var handoffPatchPreparationMs = 0L
   private var handoffPatchPixels = 0L
@@ -716,7 +717,7 @@ internal class WindowBackdrop(
     }
     val hasNativeMenuSource = recordedBridge.value?.content?.menuProgram == true
     if (isolatedSceneKnown && hasNativeMenuSource && !scrollDirty && !materialDirty && !sceneDirty)
-      trySubmitMenuRaster(visible, currentFrameTimeNanos)
+      postMenuRaster(visible, currentFrameTimeNanos)
     if (isolatedSceneKnown && (frame != null || hasNativeMenuSource) && !scrollDirty && !materialDirty && !sceneDirty) {
       // Foreground scrolling does not change the omitted card's background.
       // Do not leave the old 42ms idle request waking this otherwise static scene.
@@ -1323,6 +1324,26 @@ internal class WindowBackdrop(
     return false
   }
 
+  // HardwareRenderer shares RenderThread with the Modal and Activity. Keep its
+  // syncAndDraw behind both windows' traversal work, never ahead of their draws
+  // in pre-draw or the next animation callback. Direct replay remains live.
+  private fun postMenuRaster(targets: List<LiquidGlassView>, vsyncNanos: Long) {
+    if (!asynchronous || postedMenuRaster != null || targets.isEmpty() || inFlightTickets.isNotEmpty() ||
+      menuUnderlayPolicy.hasPending || menuUnderlayPolicy.hasCached || menuUnderlayPolicy.hasFailed) return
+    val program = menuProgram ?: return
+    val bridge = recordedBridge.value ?: return
+    val submit = Runnable {
+      postedMenuRaster = null
+      // The same RenderNode can be re-recorded even for a matching scene key.
+      // Delay acquiring a ticket or GPU resources until this exact replay is current.
+      if (closed || captureFailed || menuProgram !== program || recordedBridge.value !== bridge ||
+        !nativePage.policy.accepts(program.key.pageEpoch) || !program.node.hasDisplayList() ||
+        !root.isHardwareAccelerated || targets.none { isMaterialVisible(it, screenRect) }) return@Runnable
+      trySubmitMenuRaster(targets, vsyncNanos)
+    }
+    if (mainHandler.post(submit)) postedMenuRaster = submit
+  }
+
   /** One optional GPU raster, never a second root traversal or per-frame readback. */
   private fun trySubmitMenuRaster(targets: List<LiquidGlassView>, vsyncNanos: Long) {
     if (!asynchronous || closed || inFlightTickets.isNotEmpty() ||
@@ -1508,6 +1529,9 @@ internal class WindowBackdrop(
   private fun clearRecordedBackdrop(reason: String, notify: Boolean = false, ticket: PendingCapture? = null) {
     val previous = (if (ticket == null) recordedBridge.clear() else
       recordedBridge.clearIfMatches(ticket.pageEpoch, ticket.generation, ticket.recordSerial)) ?: return
+    // A replacement record, page change or release revokes even unsubmitted work.
+    postedMenuRaster?.let { mainHandler.removeCallbacks(it) }
+    postedMenuRaster = null
     // This reference borrows the producer node: do not discard its display list.
     if (!previous.content.direct || reason != "record")
       PlayerTransitionTrace.bridge("clear", previous.pageEpoch, previous.generation, previous.serial, reason)

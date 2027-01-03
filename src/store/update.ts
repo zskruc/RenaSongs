@@ -22,6 +22,7 @@ import {
   RELEASES_PAGE,
   type Release,
 } from '@/lib/appUpdate';
+import { useSettings } from './settings';
 import { useToast } from './toast';
 
 /**
@@ -71,7 +72,10 @@ export const useUpdate = create<UpdateState>((set, get) => ({
     if (get().checking) return { ok: false, release: null };
     set({ checking: true });
     try {
-      const release = await checkForUpdate(force);
+      const channel = useSettings.getState().updateChannel;
+      const release = await checkForUpdate(force, channel);
+      if (useSettings.getState().updateChannel !== channel || (!force && !useSettings.getState().updateCheck))
+        return { ok: true, release: null };
       // A download already running outranks the news that started it.
       if (release && get().phase === 'idle') set({ release, phase: 'offered' });
       return { ok: true, release };
@@ -149,12 +153,13 @@ async function download(
       useToast.getState().show(tg("Couldn't open the installer"));
       void Linking.openURL(release.pageUrl);
     }
-  } catch {
+  } catch (error) {
     if (!current()) return;
     set({ phase: 'idle', progress: 0 });
     // Cancelling comes through here too, and somebody who just pressed Cancel
     // does not need to be told what they did.
-    if (!signal.aborted) useToast.getState().show(tg("Couldn't download the update"));
+    if (!signal.aborted) useToast.getState().show(error instanceof Error && error.name === 'ApkVerificationError'
+      ? tg('Update verification failed. Nothing was installed.') : tg("Couldn't download the update"));
   } finally {
     if (abort === controller) abort = null;
   }

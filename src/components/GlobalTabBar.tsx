@@ -128,7 +128,7 @@ export function GlobalTabBar() {
   const t = useT();
   const segments = useSegments() as string[];
   const shown = useTabBarShown();
-  const queueCover = segments[0] === 'queue';
+  const queueCover = segments[0] === 'queue' || segments[0] === 'song-comments';
   const underlay = usePlayerDockUnderlay(shown);
   const underlayMaterial = usePlayerDockMaterialReady(underlay.reveal);
   // Opening the player resets the provider for its new route. Keep the last

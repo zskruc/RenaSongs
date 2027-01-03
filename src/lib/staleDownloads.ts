@@ -50,7 +50,7 @@ function parseCursor(raw: string | null): Cursor {
 
 /** Slow, read-only server discovery. Only high-confidence local rows can move. */
 export function fixStaleDownloads(auth: SubsonicAuth): Promise<void> {
-  if (auth.serverType !== 'navidrome' || !(auth.ndPassword ?? auth.password)
+  if (auth.serverType !== 'navidrome'
     || useAuthStore.getState().auth !== auth || useAuthStore.getState().offline) return Promise.resolve();
   const key = stampKey(auth);
   const pending = running.get(key);
@@ -62,9 +62,12 @@ export function fixStaleDownloads(auth: SubsonicAuth): Promise<void> {
   });
   const work = (async () => {
     const cursor = parseCursor(await getItem(key));
-    if (cursor.finishedAt && Date.now() - cursor.finishedAt < WEEK) return;
     if (job.cancelled) return;
-    if (!useDownloads.getState().hydrated || AppState.currentState !== 'active') return;
+    if (!useDownloads.getState().hydrated || !useDownloads.getState().catalogReady || AppState.currentState !== 'active') return;
+    const active = () => !job.cancelled && useAuthStore.getState().auth === auth && AppState.currentState === 'active'
+      && useDownloads.getState().catalogReady;
+    if (active()) await (await import('./relinkDownloads')).replayDownloadMoves(serverDir(auth), active);
+    if (!active() || !(auth.ndPassword ?? auth.password) || cursor.finishedAt && Date.now() - cursor.finishedAt < WEEK) return;
     await (await import('./navidromeRepair')).repairIfMigrated(auth);
     if (job.cancelled) return;
     const { files } = useDownloads.getState();
@@ -105,16 +108,17 @@ export function fixStaleDownloads(auth: SubsonicAuth): Promise<void> {
           const [old] = await albumsByIds(dir, [albumId]);
           const tracks = await albumSongs(dir, albumId);
           if (!current()) return;
-          if (!old || !tracks.length || tracks.length > MAX_TRACKS || tracks.some((track) => known.has(track.id))) {
+          if (!old || !tracks.length || tracks.length > MAX_TRACKS) {
             unresolved++; processed++; continue;
           }
           const results = await searchAlbums(auth, old.name, SEARCH_LIMIT);
           if (!current()) return;
-          const candidate = findStaleAlbum(old, results, SEARCH_LIMIT);
+          const candidate = findStaleAlbum(old, results, SEARCH_LIMIT, true);
           if (!candidate) { unresolved++; processed++; continue; }
           const { album, songs } = await getAlbum(auth, candidate.id);
           if (!current()) return;
-          const plan = album.id === candidate.id ? planStaleAlbum(old, tracks, album, songs, files) : undefined;
+          const affected = album.id === old.id ? tracks.filter(track => missing.includes(track.id)) : tracks;
+          const plan = album.id === candidate.id ? planStaleAlbum(old, affected, album, songs, files) : undefined;
           if (plan === 'duplicate') { duplicates++; processed++; continue; }
           if (!plan) { unresolved++; processed++; continue; }
           const confirmed = await songIdsInLibraries(auth, plan.songs.flatMap((track) => [track.from, track.to]), []);
@@ -138,7 +142,10 @@ export function fixStaleDownloads(auth: SubsonicAuth): Promise<void> {
       reports.set(key, `${moved} relinked tracks, ${duplicates} duplicate albums kept, ${unresolved} unresolved${remaining ? ' (scan continues next startup)' : ''}`);
       await setItemStrict(key, JSON.stringify(remaining ? { after: page[processed - 1] } : { finishedAt: Date.now() }));
     } finally {
-      if (moved && owns()) await useDownloads.getState().hydrate();
+      if (moved && owns()) {
+        await useDownloads.getState().hydrate();
+        if (active()) await (await import('./relinkDownloads')).replayDownloadMoves(dir, active);
+      }
     }
   })().catch(() => {
     if (!job.cancelled) reports.set(key, 'check interrupted; retained downloads');

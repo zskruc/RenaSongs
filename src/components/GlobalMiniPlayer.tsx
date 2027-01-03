@@ -67,6 +67,7 @@ export function GlobalMiniPlayer() {
     opacity: selecting ? 0 : underlay.reveal || underlay.returning ? 1 : opacity.get(),
   }), [expandedBottom, compactBottom, amPlus, selecting, underlay.reveal, underlay.returning]);
 
+  if (root === 'song-comments') return null;
   return (
     <PlayerDockUnderlay active={underlay.reveal} mini>
     <Animated.View

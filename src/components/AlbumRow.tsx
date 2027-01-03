@@ -17,6 +17,7 @@ import { appleMusicStyles } from '@/theme/appleMusic';
 import { haptic } from '@/lib/haptics';
 import { useMediaMenu } from '@/store/mediaMenu';
 import { useSettings } from '@/store/settings';
+import { artistNameLabel } from '@/lib/artistNameDisplay';
 import { fontSize, spacing, themed, useTheme } from '@/theme';
 import { bump } from '@/lib/perfLog';
 import { albumEditionPresentation } from '@/lib/albumEdition';
@@ -43,7 +44,8 @@ export function AlbumRow({ album, pinned, dimmed, downloaded }: Props) {
   const spacious = useSettings((s) => s.listDensity === 'spacious');
   const editionDisplay = useSettings((s) => s.albumEditionDisplay);
   const { title, edition } = albumEditionPresentation(album.name, album.version, editionDisplay);
-  const subtitle = edition && album.artist ? `${edition} · ${album.artist}` : edition ?? album.artist;
+  const artist = artistNameLabel(album.artist, useSettings(s => s.artistNameDisplay), album);
+  const subtitle = edition && artist ? `${edition} · ${artist}` : edition ?? artist;
 
   // The fade sits outside the Link: its child is handed to a `Slot`, which
   // refuses an array of styles, and an animated one cannot be flattened into

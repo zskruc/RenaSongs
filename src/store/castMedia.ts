@@ -13,6 +13,11 @@ const native = requireOptionalNativeModule('CastMedia');
 
 export const castMediaAvailable = !!native;
 
+/** Both Android media sessions read the current profile preference. */
+export function syncHeadsetMultiTap(enabled: boolean) {
+  native?.setHeadsetMultiTap?.(enabled);
+}
+
 export interface CastNowPlaying {
   title?: string;
   artist?: string;

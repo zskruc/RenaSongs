@@ -277,13 +277,13 @@ function exportCacheDir(): Directory {
  * 60 MB FLAC is exactly what somebody pressing that button means to get rid
  * of.
  */
-export function clearExportCache(): void {
+export function clearExportCache(): boolean {
   try {
     const dir = exportCacheDir();
     if (dir.exists) dir.delete();
+    return true;
   } catch {
-    // Nothing to do about it, and nothing depends on it: the next share
-    // overwrites the folder anyway.
+    return false;
   }
 }
 

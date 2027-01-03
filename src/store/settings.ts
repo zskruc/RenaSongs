@@ -1,3 +1,6 @@
+import { DEFAULT_PLAYER_CAROUSEL, normalizePlayerCarousel, type PlayerCarouselConfig } from '@/lib/playerCarousel';
+import { LYRIC_DEFAULTS, normalizeLyricAppearance, type LyricAppearance } from '@/lib/lyricAppearance';
+import { type CarHomeKey, type CarItem, type CarTabKey, DEFAULT_CAR_HOME, normalizeCarItems, normalizeCarTabs } from '@/lib/carLayout';
 import { DEFAULT_EXPLORE_SECTIONS, DEFAULT_LIBRARY_CHIPS, normalizeExploreSections, normalizeLibraryChips, type ExploreSection, type ExploreSectionKey, type LibraryChip, type LibraryChipKey } from '@/lib/browseChips';
 /** App settings (persisted): streaming quality and language. */
 import type { AudioQualityBadgeStyle } from '@/lib/audioQuality';
@@ -13,6 +16,8 @@ import { normalizeHomeTitle } from '@/lib/homeTitle';
 import { normalizeAccentSource, type AccentSource } from '@/lib/appAccent';
 import { normalizeAlbumStyle, normalizePlaylistStyle, normalizeUiStyle, type AlbumStyle, type PlaylistStyle, type UiStyle } from '@/lib/uiStyle';
 import { normalizeAlbumEditionDisplay, type AlbumEditionDisplay } from '@/lib/albumEdition';
+import { DEFAULT_ARTIST_NAME_DISPLAY, normalizeArtistNameDisplay, type ArtistNameDisplay } from '@/lib/artistNameDisplay';
+import { DEFAULT_PLAYER_LAYOUT, normalizePlayerLayout, type PlayerLayoutConfig } from '@/lib/playerControlLayout';
 import { setPerfEnabled } from '@/lib/perfLog';
 import { profileScopeGuard } from '@/lib/profileScope';
 import { queryClient } from '@/lib/query';
@@ -31,6 +36,59 @@ import {
   type ThemePreference,
 } from '@/theme';
 import { profileScopeId, useAuthStore } from './auth';
+import {
+  BITRATE_OPTIONS, normalizeDownloadConcurrency, type TranscodeFormat, TRANSCODE_FORMATS,
+  SONG_CACHE_LIMITS_GB, SCROBBLE_SECONDS_MAX, SCROBBLE_PERCENT_DEFAULT, SCROBBLE_SECONDS_DEFAULT,
+  type ReplayGainMode, clampReplayGainPreamp,
+} from '@/lib/preferences/playback';
+import {
+  type LibrarySort, type ListLayout, type GridSizeKey, GRID_DEFAULT_COLUMNS,
+  GRID_COLUMN_CHOICES, WIDE_COLUMN_CHOICES, type ShareExpiry, SHARE_EXPIRIES,
+  type ShareFormat, SHARE_FORMATS, GREETING_MAX, type AppFont,
+  type ScreenBackground, type PlayerPresentation, SEEK_BAR_STYLES, type SeekBarStyle,
+  type PlayerArtworkStyle, type CardBackground, type CoverTapAction, isCoverTapAction,
+  type CoverDoubleTapAction, type LyricsSource, type LyricsSize, LYRICS_SIZE_DEFAULT,
+  LYRICS_WORD_MOTIONS, type LyricsWordMotion, clampLyricsSize, clampLyricsSpacing,
+  LYRICS_WEIGHTS, type LyricsWeight, type LyricsAlign, type LyricFilePriority,
+  type MiniPlayerButtons, type CoverCorners, type PreferDownloads, type LibraryIconStyle,
+  type LikeSymbolStyle, normalizeLibraryIconStyle, normalizeLikeSymbolStyle, type DefaultTab,
+  type SongRadioSource, type CrossfadeMode, type HoldSeekMode, type PreviousButtonMode,
+  type SwipeAction,
+} from '@/lib/preferences/appearance';
+import {
+  type HomeSectionKey, type HomeSection, DEFAULT_HOME_SECTIONS, normalizeHomeSections,
+  type HomeChipKey, type HomeChip, DEFAULT_HOME_CHIPS, type BottomTab,
+  DEFAULT_BOTTOM_TABS, normalizeBottomTabs, type HomeButtonKey, type HomeButton,
+  DEFAULT_HOME_BUTTONS, type PlayerButtonKey, type PlayerButton, DEFAULT_PLAYER_BUTTONS,
+  type PlayerButtonsLayout, normalizePlayerButtons, normalizeHomeButtons, normalizeHomeChips,
+} from '@/lib/preferences/navigation';
+
+export {
+  BITRATE_OPTIONS, DOWNLOAD_CONCURRENCY_OPTIONS, normalizeDownloadConcurrency, type TranscodeFormat,
+  TRANSCODE_FORMATS, SONG_CACHE_LIMITS_GB, SCROBBLE_SECONDS_MAX, SCROBBLE_PERCENT_DEFAULT,
+  SCROBBLE_SECONDS_DEFAULT, scrobbleThresholdSec, type ReplayGainMode, REPLAY_GAIN_PREAMP_LIMIT,
+  clampReplayGainPreamp,
+} from '@/lib/preferences/playback';
+export {
+  type LibrarySort, type ListLayout, type GridKey, type GridSizeKey,
+  GRID_DEFAULT_COLUMNS, GRID_COLUMN_CHOICES, WIDE_COLUMN_CHOICES, type ShareExpiry,
+  SHARE_EXPIRIES, type ShareFormat, SHARE_FORMATS, GREETING_MAX,
+  type AppFont, type ScreenBackground, type PlayerPresentation, SEEK_BAR_STYLES,
+  type SeekBarStyle, type PlayerArtworkStyle, type CardBackground, COVER_TAP_ACTIONS,
+  type CoverTapAction, isCoverTapAction, type CoverDoubleTapAction, type LyricsSource,
+  type LyricsSize, LYRICS_SIZE_DEFAULT, LYRICS_SIZE_MIN, LYRICS_SIZE_MAX,
+  LYRICS_SPACING_MIN, LYRICS_SPACING_MAX, LYRICS_WORD_MOTIONS, type LyricsWordMotion,
+  clampLyricsSize, LYRICS_WEIGHTS, type LyricsWeight, type LyricsAlign,
+  type LyricFilePriority, type MiniPlayerButtons, type CoverCorners, type PreferDownloads,
+  type LibraryIconStyle, type LikeSymbolStyle, type DefaultTab, type SongRadioSource,
+  type CrossfadeMode, type HoldSeekMode, type PreviousButtonMode, type SwipeAction,
+} from '@/lib/preferences/appearance';
+export {
+  type HomeSectionKey, type HomeSection, DEFAULT_HOME_SECTIONS, type HomeChipKey,
+  type HomeChip, DEFAULT_HOME_CHIPS, type BottomTab, DEFAULT_BOTTOM_TABS,
+  type HomeButtonKey, type HomeButton, DEFAULT_HOME_BUTTONS, type PlayerButtonKey,
+  type PlayerButton, DEFAULT_PLAYER_BUTTONS, type PlayerButtonsLayout,
+} from '@/lib/preferences/navigation';
 
 // The field is named `color` (not `value`) on purpose: Reanimated warns
 // excessively when it sees any `.value` inside an inline style, even if it's
@@ -71,664 +129,14 @@ function settingsKey(): string {
   return `${STORAGE_KEY}.${hashKey(profileScopeId())}`;
 }
 
-/**
- * 0 = original quality (no transcoding); the rest is bitrate in kbps.
- *
- * `Original` is the only label that is a word rather than a number, so it is
- * the only one that needs translating; it stays in English here because that is
- * the translation key, and the screens run it through `t()`.
- */
-export const BITRATE_OPTIONS = [
-  { label: 'Original', value: 0 },
-  { label: '320 kbps', value: 320 },
-  { label: '256 kbps', value: 256 },
-  { label: '192 kbps', value: 192 },
-  { label: '160 kbps', value: 160 },
-  { label: '128 kbps', value: 128 },
-  { label: '96 kbps', value: 96 },
-  { label: '64 kbps', value: 64 },
-] as const;
-
-/**
- * How many songs may be downloading at once. Three was what the app did before
- * anybody could choose, and on a small server transcoding each one it was too
- * much; two still overlaps one transfer with the next.
- */
-export const DOWNLOAD_CONCURRENCY_OPTIONS = Array.from({ length: 20 }, (_, index) => index + 1);
-export function normalizeDownloadConcurrency(value: unknown): number {
-  return typeof value === 'number' && Number.isFinite(value) ? Math.max(1, Math.min(20, Math.round(value))) : 2;
-}
-
-/**
- * Codec to request for transcoding (Subsonic `format` parameter).
- * '' = the server's default transcoder (MP3 on Navidrome). Only relevant
- * when a bitrate is selected (with "Original" the raw file is served).
- */
-export type TranscodeFormat = '' | 'mp3' | 'opus' | 'aac';
-
-/** Codec selector options. Codec labels are proper names; the "default" one
- *  is translated on each screen with `t('Server default')`. */
-export const TRANSCODE_FORMATS: TranscodeFormat[] = ['', 'mp3', 'opus', 'aac'];
-
-/** Size limits offered for the cache of played songs, in GB (#180). */
-export const SONG_CACHE_LIMITS_GB = [1, 2, 4, 8, 16, 32, 64];
-
-/** Ceilings for the two scrobble rules, so the sliders and the stored values
- *  agree on what is a number somebody could have meant. */
-export const SCROBBLE_SECONDS_MAX = 600;
-
-/** What both services call a listen, and what the app did when that was the
- *  only thing it could do. Named because three places have to agree on them:
- *  the defaults, what a stored file falls back to, and the button that puts
- *  them back. */
-export const SCROBBLE_PERCENT_DEFAULT = 50;
-export const SCROBBLE_SECONDS_DEFAULT = 240;
-
-/**
- * How far into a song a listen counts, in seconds, or null for "never".
- *
- * Two rules, either of which can be off (0), and the earlier one wins: a share
- * of the song, which needs a duration to mean anything, and a flat time, which
- * does not. Off, or on with a duration nobody knows, a rule simply does not
- * apply; with neither applying there is nothing to cross and the song is not
- * scrobbled at all.
- *
- * The defaults (50% and 4 minutes) are what Last.fm and ListenBrainz call a
- * listen, and they are only defaults: neither service can check the rule from
- * its side, since what reaches them is the scrobble and never the position it
- * was sent at, so what this returns is the whole of what decides (#126).
- */
-export function scrobbleThresholdSec(
-  durationSec: number,
-  percent: number,
-  seconds: number,
-): number | null {
-  const rules: number[] = [];
-  if (percent > 0 && durationSec > 0) rules.push((durationSec * percent) / 100);
-  if (seconds > 0) rules.push(seconds);
-  return rules.length ? Math.min(...rules) : null;
-}
-
 // Languages live in a single place (`src/i18n/languages.ts`): adding one is
 // a single line there. Re-exported here to avoid breaking existing imports.
 export { isLanguage, LANGUAGE_NAMES };
 export type { Language };
 
-/** Library sort order, Spotify style. */
-export type LibrarySort = 'recent' | 'added' | 'alpha';
-
-/** Collection layout: list (rows) or grid (cards). */
-export type ListLayout = 'list' | 'grid';
-
-/**
- * Grids whose density can be chosen, one key per screen (#109).
- *
- * Per screen and not one number for the whole app, because the app does not
- * have one grid: Library and Artists have always been three across and the
- * rest two, and a single shared setting would have had to make one half of
- * them wrong on the day it arrived. What is shared is the machinery.
- */
-export type GridKey =
-  | 'genres'
-  | 'library'
-  | 'browseArtists'
-  | 'browseAlbums'
-  | 'browsePlaylists'
-  | 'browseSongs'
-  | 'discography'
-  | 'genre'
-  | 'audiobooks';
-
-/**
- * How a grid is remembered on a big screen, which is not the same answer.
- *
- * Three columns is a comfortable phone grid and a wall of stamps across a
- * tablet, and the number that is right there is right nowhere else, so the two
- * are stored apart: the choice made on a phone survives being taken to a
- * tablet and back (#131).
- */
-export type GridSizeKey = GridKey | `${GridKey}:wide`;
-
-/** Exactly what each grid looked like before it could be chosen, so nothing
- *  moves for anybody who never opens the menu. */
-export const GRID_DEFAULT_COLUMNS: Record<GridKey, number> = {
-  genres: 2,
-  library: 3,
-  browseArtists: 3,
-  browseAlbums: 2,
-  browsePlaylists: 2,
-  browseSongs: 2,
-  discography: 2,
-  genre: 2,
-  audiobooks: 2,
-};
-
-/** What the menu offers. Two is a poster, four is about as far as a cover can
- *  shrink on a phone and still be a picture of something. */
-export const GRID_COLUMN_CHOICES = [2, 3, 4];
-
-/** And on a tablet, where two columns are two covers the size of a hand. What
- *  it opens on is worked out from the width; these are the ways around it. */
-export const WIDE_COLUMN_CHOICES = [3, 4, 5, 6];
-
-/**
- * How long a shared link lives: `never`, or a span from the moment the link is
- * made. `never` is a date far enough away to mean it, because the API has no
- * way to say "no expiry" and every value it does understand that looks like one
- * (nothing, zero, a negative) is read as "use your default".
- *
- * Letting the server's own default through was an option here at first and is
- * gone: nobody but the person running the server knows what it is, and they
- * would have to remember. What the sheet offers now, it can also state.
- *
- * An exact date is not one of these: it is picked in the sheet and belongs to
- * that one link, so there is nothing worth remembering about it.
- */
-export type ShareExpiry = 'hour' | 'day' | 'week' | 'month' | 'never';
-
-/** The ones above, in the order the sheet offers them: the spans shortest
- *  first, and then the one that is not a span. */
-export const SHARE_EXPIRIES: ShareExpiry[] = ['hour', 'day', 'week', 'month', 'never'];
-
-/**
- * Codecs a shared link can be converted to (#276). No "server default" here:
- * Navidrome stores the format with the share and wants a real one.
- */
-export type ShareFormat = 'mp3' | 'opus' | 'aac';
-export const SHARE_FORMATS: ShareFormat[] = ['mp3', 'opus', 'aac'];
-
-/**
- * Maximum length of the Home custom greeting. It easily fits in one line next
- * to the right-side buttons; exceeding that would push them out. It's a sanity
- * cap, not a guarantee: the font is user-chosen and "WWWW" takes much more
- * space than "iiii", so the greeting also self-truncates (see Home).
- */
-export const GREETING_MAX = 15;
-
-/**
- * Volume normalization using ReplayGain tags from files.
- * `auto` = Spotify style: per album when listening to a full album (preserves
- * its internal dynamics) and per track in playlists/shuffle.
- */
-export type ReplayGainMode = 'off' | 'auto' | 'track' | 'album';
-
-/**
- * How far the ReplayGain pre-amp reaches, in dB either way. ReplayGain aims at
- * -18 LUFS and other players (Spotify and company) at -14, so whoever normalizes
- * ends up quieter than everything else on the phone; the pre-amp buys that
- * difference back. Ten dB is well past the four or five anyone actually needs
- * and short of the range where a slip leaves the music unusable.
- */
-export const REPLAY_GAIN_PREAMP_LIMIT = 10;
-
-/** Pre-amp inside its range, in tenths of a dB (the finest the pad moves). */
-export function clampReplayGainPreamp(db: number): number {
-  if (!Number.isFinite(db)) return 0;
-  const step = Math.round(db * 10) / 10;
-  return Math.min(Math.max(step, -REPLAY_GAIN_PREAMP_LIMIT), REPLAY_GAIN_PREAMP_LIMIT);
-}
-
-/**
- * UI font. On Android these are system font families (no packaging or download
- * cost); on iOS the equivalent built-in families are used. `system` leaves the
- * device's default font. `custom` loads a user-picked font
- * file at runtime.
- */
-export type AppFont = 'system' | 'condensed' | 'serif' | 'monospace' | 'casual' | 'custom';
-
-/**
- * Backdrop for the player and the lyrics screen: flat dark, tinted with the
- * cover's dominant color, or the cover art itself blurred behind everything.
- * They're mutually exclusive, which is why this replaced the old
- * `playerColorBackground` / `lyricsColorBackground` booleans.
- */
-export type ScreenBackground = 'none' | 'color' | 'cover';
-/** Presentation only; both layouts use the same audio engine and queue. */
-export type PlayerPresentation = 'amll' | 'resonus';
-
-/**
- * Backdrop for the lyrics card under the player controls. No 'cover' here: its
- * background doubles as the solid colour the synced lyrics fade into, which an
- * image can't provide.
- */
-export type CardBackground = 'none' | 'color';
-
-/**
- * What tapping the cover in the player does.
- *
- * One tap and two draw from the same list. Which action belongs on which is
- * nobody's business but the listener's: wanting play/pause on the single tap
- * and the lyrics on the double is as reasonable as the other way round, and
- * splitting the lists only made half of each unreachable.
- */
-export const COVER_TAP_ACTIONS = [
-  'none',
-  'screen',
-  'inline',
-  'playPause',
-  'favorite',
-  'album',
-] as const;
-
-/**
- * Derived from the list above rather than written out beside it, which is the
- * one thing that keeps the two from disagreeing.
- *
- * They did. The loader used to spell out which values it would accept, three
- * each and different threes, because the two settings once had separate lists
- * and those were the halves. Merging the lists left the loader with the old
- * ones, so a single tap saved as `album` was refused on the way back in and
- * came up as `screen`: pick "Go to album", reopen the app, and it says "Open
- * lyrics screen". The double tap had it worse and nobody noticed, since
- * everything but play/pause and favourite fell back to `none` and turned the
- * gesture off.
- */
-export type CoverTapAction = (typeof COVER_TAP_ACTIONS)[number];
-
-/** Whether a value off the disk is one of them. */
-export function isCoverTapAction(value: unknown): value is CoverTapAction {
-  return COVER_TAP_ACTIONS.includes(value as CoverTapAction);
-}
-
-/**
- * What tapping the cover twice does (#156). The same list as one tap.
- *
- * Off by default, and not only out of caution: with this on, a single tap has
- * to wait to find out whether a second one is coming, so the tap that is
- * already there gets slower for everybody who turns this on. That is a price
- * worth asking about rather than charging.
- */
-export type CoverDoubleTapAction = CoverTapAction;
-
-/**
- * Where lyrics come from:
- * - 'local':  prefer server / .lrc / USLT, fall back to LRCLIB online.
- * - 'online': prefer LRCLIB online search, fall back to local.
- * - 'off':    never search LRCLIB (local / server only).
- * 'local' and 'online' send the artist and title to an external service (LRCLIB).
- */
-export type LyricsSource = 'local' | 'online' | 'off';
-
-/** Adjustable type size shared by every lyrics surface. */
-export type LyricsSize = number;
-export const LYRICS_SIZE_MIN = 20;
-export const LYRICS_SIZE_DEFAULT = 28;
-export const LYRICS_SIZE_MAX = 40;
-
-/** Keep imported settings and programmatic callers inside the slider's range. */
-export function clampLyricsSize(value: number): LyricsSize {
-  if (!Number.isFinite(value)) return LYRICS_SIZE_DEFAULT;
-  return Math.min(LYRICS_SIZE_MAX, Math.max(LYRICS_SIZE_MIN, Math.round(value)));
-}
-
-/** Font weights Android and iOS can both synthesize consistently. */
-export const LYRICS_WEIGHTS = ['300', '400', '500', '600', '700'] as const;
-export type LyricsWeight = (typeof LYRICS_WEIGHTS)[number];
-export type LyricsAlign = 'left' | 'center';
-/** What sits next to play on the mini player. */
-export type MiniPlayerButtons = 'favorite' | 'next' | 'previousNext' | 'none';
-/** The corners of the cover art in the player. */
-export type CoverCorners = 'square' | 'rounded' | 'round';
-
-/**
- * When a song that is downloaded plays from the file instead of the server.
- *
- * 'always' is what the app always did, and what most people want: a download
- * exists so it does not have to be fetched again. The rest are for libraries
- * downloaded at a lower quality than they are served at, where the file is a
- * convenience rather than the best copy. Offline none of it applies: the file
- * is the only thing there is.
- */
-export type PreferDownloads = 'always' | 'cellular' | 'original' | 'never';
-
-/** Tab the app starts on (and returns to after being in the background for a
- *  while). Matches the `(tabs)` route names. */
-export type DefaultTab = 'index' | 'search' | 'library' | 'explore';
-
-/** "Previous" button behavior: restart the track after a few seconds (default,
- *  like Spotify) or always go to the previous track (like YouTube). */
-export type PreviousButtonMode = 'restart' | 'always';
-
-/** Action when swiping a song right in lists (customizable). */
-export type SwipeAction = 'off' | 'queue' | 'next' | 'favorite' | 'menu';
-
-/** Home section row. `recentlyPlayed` and `discover` are server-only; `discover`
- *  rediscovers albums played long ago; `randomAlbums`/`randomArtists`
- *  are purely random. `newReleases` is by the year on the tags, which is a
- *  different list from `recentlyAdded`: that one is when the server got it. */
-export type HomeSectionKey =
-  | 'dailyRecommendations'
-  | 'recentlyAdded'
-  | 'newReleases'
-  | 'recentlyPlayed'
-  | 'mostPlayed'
-  | 'mostPlayedSongs'
-  | 'recentSongs'
-  | 'randomSongs'
-  | 'discover'
-  | 'playlists'
-  | 'podcasts'
-  | 'nextPodcastEpisode'
-  | 'savedQueues'
-  | 'artistRadios'
-  | 'randomAlbums'
-  | 'randomArtists';
-
-/** Home section with its state (order is determined by its position in the list). */
-export interface HomeSection {
-  key: HomeSectionKey;
-  enabled: boolean;
-}
-
-const HOME_SECTION_KEYS: HomeSectionKey[] = [
-  'dailyRecommendations',
-  'recentlyAdded',
-  'newReleases',
-  'recentlyPlayed',
-  'mostPlayed',
-  'mostPlayedSongs',
-  'recentSongs',
-  'randomSongs',
-  'discover',
-  'playlists',
-  'podcasts',
-  'nextPodcastEpisode',
-  'savedQueues',
-  'artistRadios',
-  'randomAlbums',
-  'randomArtists',
-];
-
-/**
- * Default order and state: all of them on.
- *
- * Five of these used to start off, to keep Home short. It kept them secret
- * instead: a section nobody has seen is a section nobody knows to look for in
- * the settings, and the ones held back were the discoveries (random albums and
- * artists, new releases) rather than the obvious lists. Showing everything and
- * letting Home be scrolled is the way round somebody can act on, since turning
- * one off is a switch away and turning on a row you have never heard of is not.
- *
- * A section that is off is not drawn and asks the server nothing (see Home's
- * own `if (!s.enabled) return null`), so this is nine requests on a first run
- * where it used to be four. Which is also the only cost of it.
- */
-export const DEFAULT_HOME_SECTIONS: HomeSection[] = [
-  { key: 'dailyRecommendations', enabled: true },
-  { key: 'discover', enabled: true },
-  { key: 'playlists', enabled: true },
-  // Draws nothing without a subscription, so it costs nobody a row.
-  { key: 'podcasts', enabled: true },
-  { key: 'nextPodcastEpisode', enabled: true },
-  { key: 'savedQueues', enabled: true },
-  { key: 'recentlyAdded', enabled: true },
-  { key: 'newReleases', enabled: true },
-  { key: 'recentlyPlayed', enabled: true },
-  { key: 'mostPlayed', enabled: true },
-  { key: 'mostPlayedSongs', enabled: true },
-  { key: 'recentSongs', enabled: true },
-  { key: 'randomSongs', enabled: true },
-  { key: 'randomAlbums', enabled: true },
-  { key: 'randomArtists', enabled: true },
-  { key: 'artistRadios', enabled: false },
-];
-
-/**
- * Same as the Home chips: keeps the saved order and state, drops what it does
- * not know, and appends anything a later version added.
- *
- * A string where an entry should be is the shape this setting had before it
- * had switches, and it means on: somebody who ordered their chips keeps that
- * order and loses nothing by the upgrade.
- */
-
-/**
- * Sanitizes the saved list: preserves user order and state, discards unknown
- * keys, and appends new sections not present (so a future version with more
- * sections doesn't break existing config).
- */
-function normalizeHomeSections(raw: unknown): HomeSection[] {
-  if (!Array.isArray(raw)) return DEFAULT_HOME_SECTIONS.map((s) => ({ ...s }));
-  const seen = new Set<HomeSectionKey>();
-  const out: HomeSection[] = [];
-  for (const item of raw) {
-    const key = item?.key as HomeSectionKey;
-    if (HOME_SECTION_KEYS.includes(key) && !seen.has(key)) {
-      seen.add(key);
-      out.push({ key, enabled: typeof item.enabled === 'boolean' ? item.enabled : true });
-    }
-  }
-  for (const def of DEFAULT_HOME_SECTIONS) {
-    if (!seen.has(def.key)) out.push({ ...def });
-  }
-  return out;
-}
-
-/** One of the chips in the row at the top of Home. `genres` and `radio`
- *  are server-only; `podcasts` is the phone's own. */
-export type HomeChipKey =
-  | 'shuffle'
-  | 'favorites'
-  | 'albums'
-  | 'artists'
-  | 'songs'
-  | 'genres'
-  | 'podcasts'
-  | 'radio'
-  | 'history'
-  | 'audiobooks';
-
-/** Chip with its state (order is determined by its position in the list). */
-export interface HomeChip {
-  key: HomeChipKey;
-  enabled: boolean;
-}
-
-const HOME_CHIP_KEYS: HomeChipKey[] = [
-  'shuffle',
-  'favorites',
-  'albums',
-  'artists',
-  'songs',
-  'genres',
-  'podcasts',
-  'radio',
-  'history',
-  'audiobooks',
-];
-
-/** Default order and state: the usual ones, all hidden until
- *  someone turns them on. */
-export const DEFAULT_HOME_CHIPS: HomeChip[] = [
-  { key: 'shuffle', enabled: false },
-  { key: 'favorites', enabled: false },
-  { key: 'history', enabled: false },
-  { key: 'albums', enabled: false },
-  { key: 'artists', enabled: false },
-  { key: 'songs', enabled: false },
-  { key: 'genres', enabled: false },
-  { key: 'podcasts', enabled: false },
-  { key: 'radio', enabled: false },
-  { key: 'audiobooks', enabled: false },
-];
-
 export { DEFAULT_EXPLORE_SECTIONS, DEFAULT_LIBRARY_CHIPS } from '@/lib/browseChips';
 export type { ExploreSectionKey, ExploreSection, LibraryChipKey, LibraryChip } from '@/lib/browseChips';
 
-/**
- * The bar at the bottom: which tabs are on it and in what order.
- *
- * Same shape as the Home chips, and for the same reason — it is a list the
- * user rearranges — but with one rule they do not have: **Home cannot be
- * turned off**. The chips can all go and the row simply disappears; a bar with
- * nothing on it is an app with no way out of wherever you are standing.
- */
-export interface BottomTab {
-  key: TabSegment;
-  enabled: boolean;
-}
-
-const BOTTOM_TAB_KEYS: TabSegment[] = ['index', 'search', 'library', 'explore', 'options'];
-
-/**
- * The order they start in, all of them on.
- *
- * "Your library" goes last, behind Explore. It used to sit third, from when it
- * was the only way to a playlist; Explore now holds those as well as the rest
- * of the catalogue, so it is the one being reached for, and what is left over
- * there is the smaller, more personal half.
- */
-export const DEFAULT_BOTTOM_TABS: BottomTab[] = [
-  { key: 'index', enabled: true },
-  { key: 'search', enabled: true },
-  { key: 'explore', enabled: true },
-  { key: 'library', enabled: true },
-  // Settings, for whoever goes there often enough to want it one tap away. Off:
-  // the gear on Home already leads there.
-  { key: 'options', enabled: false },
-];
-
-/** The same sanitising the chips get, plus Home's exemption. */
-function normalizeBottomTabs(raw: unknown): BottomTab[] {
-  if (!Array.isArray(raw)) return DEFAULT_BOTTOM_TABS.map((t) => ({ ...t }));
-  const seen = new Set<TabSegment>();
-  const out: BottomTab[] = [];
-  for (const item of raw) {
-    const key = item?.key as TabSegment;
-    if (BOTTOM_TAB_KEYS.includes(key) && !seen.has(key)) {
-      seen.add(key);
-      out.push({
-        key,
-        enabled: key === 'index' ? true : typeof item.enabled === 'boolean' ? item.enabled : true,
-      });
-    }
-  }
-  // A tab added by a later version arrives on, at the end, rather than the
-  // update quietly hiding something new.
-  for (const def of DEFAULT_BOTTOM_TABS) {
-    if (!seen.has(def.key)) out.push({ ...def });
-  }
-  return out;
-}
-
-/**
- * The buttons at the top right of Home, in the order they sit there.
- *
- * A draggable list like the tabs and the chips, and with the tabs' exemption
- * rather than the chips' freedom: **the gear cannot be turned off**. Settings
- * is only reachable from there, so hiding it would leave no way back to this
- * very screen.
- */
-export type HomeButtonKey = 'queue' | 'search' | 'history' | 'settings';
-
-export interface HomeButton {
-  key: HomeButtonKey;
-  enabled: boolean;
-}
-
-const HOME_BUTTON_KEYS: HomeButtonKey[] = ['queue', 'search', 'history', 'settings'];
-
-/**
- * Left to right as they shipped.
- *
- * Search starts off. Searching already has a tab of its own at the bottom, and
- * a second way in at the top of Home is a duplicate for most people; it is
- * there for whoever takes that tab off the bar, or just prefers it up here.
- */
-export const DEFAULT_HOME_BUTTONS: HomeButton[] = [
-  // Off: the player and the mini player already lead there. For whoever hides
-  // the player's buttons and wants it a tap from Home (#248).
-  { key: 'queue', enabled: false },
-  { key: 'search', enabled: true },
-  { key: 'history', enabled: true },
-  { key: 'settings', enabled: true },
-];
-
-/** The row of buttons under the player's controls, in order. */
-export type PlayerButtonKey = 'devices' | 'lyrics' | 'speed' | 'sleep' | 'queue';
-
-export interface PlayerButton {
-  key: PlayerButtonKey;
-  enabled: boolean;
-}
-
-/**
- * Devices and queue on, the rest off: lyrics have their card and the ⋯ menu,
- * the sleep timer the ⋯ menu, and speed is for the few who turn it on.
- */
-export const DEFAULT_PLAYER_BUTTONS: PlayerButton[] = [
-  { key: 'devices', enabled: true },
-  { key: 'lyrics', enabled: false },
-  { key: 'speed', enabled: false },
-  { key: 'sleep', enabled: false },
-  { key: 'queue', enabled: true },
-];
-
-/** Grouped in the middle, or spread across the width with equal gaps. */
-export type PlayerButtonsLayout = 'centered' | 'spread';
-
-/** Saved order kept, unknown keys dropped, new ones added at the end. */
-function normalizePlayerButtons(raw: unknown): PlayerButton[] {
-  if (!Array.isArray(raw)) return DEFAULT_PLAYER_BUTTONS.map((b) => ({ ...b }));
-  const known = new Set(DEFAULT_PLAYER_BUTTONS.map((b) => b.key));
-  const seen = new Set<PlayerButtonKey>();
-  const out: PlayerButton[] = [];
-  for (const item of raw) {
-    const key = item?.key as PlayerButtonKey;
-    if (known.has(key) && !seen.has(key)) {
-      seen.add(key);
-      out.push({ key, enabled: typeof item.enabled === 'boolean' ? item.enabled : true });
-    }
-  }
-  for (const def of DEFAULT_PLAYER_BUTTONS) {
-    if (!seen.has(def.key)) out.push({ ...def });
-  }
-  return out;
-}
-
-/** The same sanitising as the tabs, with the gear in Home's place. */
-function normalizeHomeButtons(raw: unknown): HomeButton[] {
-  if (!Array.isArray(raw)) return DEFAULT_HOME_BUTTONS.map((b) => ({ ...b }));
-  const seen = new Set<HomeButtonKey>();
-  const out: HomeButton[] = [];
-  for (const item of raw) {
-    const key = item?.key as HomeButtonKey;
-    if (HOME_BUTTON_KEYS.includes(key) && !seen.has(key)) {
-      seen.add(key);
-      out.push({
-        key,
-        enabled:
-          key === 'settings' ? true : typeof item.enabled === 'boolean' ? item.enabled : true,
-      });
-    }
-  }
-  for (const def of DEFAULT_HOME_BUTTONS) {
-    if (!seen.has(def.key)) out.push({ ...def });
-  }
-  return out;
-}
-
-/**
- * Sanitizes the saved list: preserves user order and state, discards unknown
- * keys, and appends new chips not present (so a future version with more chips
- * doesn't break existing config).
- */
-function normalizeHomeChips(raw: unknown): HomeChip[] {
-  if (!Array.isArray(raw)) return DEFAULT_HOME_CHIPS.map((c) => ({ ...c }));
-  const seen = new Set<HomeChipKey>();
-  const out: HomeChip[] = [];
-  for (const item of raw) {
-    const key = item?.key as HomeChipKey;
-    if (HOME_CHIP_KEYS.includes(key) && !seen.has(key)) {
-      seen.add(key);
-      out.push({ key, enabled: typeof item.enabled === 'boolean' ? item.enabled : true });
-    }
-  }
-  for (const def of DEFAULT_HOME_CHIPS) {
-    if (!seen.has(def.key)) out.push({ ...def });
-  }
-  return out;
-}
 
 
 /** Font names; the system option is translated by the font picker. */
@@ -776,6 +184,8 @@ type Reshaped =
   | 'lyricsSize'
   | 'homeSections'
   | 'homeChips'
+  | 'carHome'
+  | 'carTabs'
   | 'exploreSections'
   | 'libraryChips'
   | 'bottomTabs'
@@ -795,6 +205,8 @@ type AutoSetters = {
 type CustomSetter =
   | 'setDiagnostics'
   | 'setLyricsSize'
+  | 'setLyricAppearance'
+  | 'setLyricsSpacing'
   | 'setHideUnavailableOffline'
   | 'setReplayGainPreampDb'
   | 'setCustomGreeting'
@@ -839,8 +251,13 @@ interface SettingsState extends Omit<AutoSetters, CustomSetter> {
   downloadLosslessOnly: boolean;
   /** Keep a copy of streamed songs on the phone, evicted by size (#180). */
   songCache: boolean;
+  /** -1 follows the active stream, 0 requests the original. */
+  songCacheBitRate: number;
+  songCacheFormat: TranscodeFormat;
   /** Ceiling of that cache, in GB. */
   songCacheLimitGb: number;
+  mirrorCacheLimitMb: number;
+  podcastCacheLimitMb: number;
   language: Language;
   languageSelected: boolean;
   /** Show format/bitrate/Hi-Res label (player only). */
@@ -894,6 +311,24 @@ interface SettingsState extends Omit<AutoSetters, CustomSetter> {
   showExplicitTag: boolean;
   /** When the queue ends, continue with similar songs (getSimilarSongs2). */
   autoplaySimilar: boolean;
+  songRadioSource: SongRadioSource;
+  crossfadeMode: CrossfadeMode;
+  gaplessEnabled: boolean;
+  autoplayOnLaunch: boolean;
+  rememberMusicPosition: boolean;
+  holdSeekMode: HoldSeekMode;
+  lockScreenFavorite: boolean;
+  applicationVolumeEnabled: boolean;
+  applicationVolume: number;
+  queueKeepsOrder: boolean;
+  preloadCount: number;
+  /** Zero follows the existing music speed / keeps the original transport buttons. */
+  spokenDefaultSpeed: number;
+  spokenSkipBackSec: number;
+  spokenSkipForwardSec: number;
+  spokenRewindLimitSec: number;
+  spokenEnhanceVoice: boolean;
+  spokenShortenSilence: boolean;
   /**
    * Whether the app measures itself (Settings › About → Diagnostics). On for
    * everybody, since a report from the phone with the problem is worth more
@@ -910,6 +345,7 @@ interface SettingsState extends Omit<AutoSetters, CustomSetter> {
    * to look, who are exactly the ones who did not need it.
    */
   updateCheck: boolean;
+  updateChannel: 'stable' | 'preview';
   /** Crossfade seconds between songs (0 = disabled). */
   crossfadeSec: number;
   /** Duration of the foreground pause and resume volume ramps. */
@@ -966,7 +402,16 @@ interface SettingsState extends Omit<AutoSetters, CustomSetter> {
    * disabled. Defaults to 'local' (local first, LRCLIB as fallback).
    */
   lyricsSource: LyricsSource;
+  lyricAppearance: LyricAppearance;
+  lyricFilePriority: LyricFilePriority;
+  lyricTranslationFrom: string;
+  lyricTranslationTo: string;
+  autoLyricTranslation: boolean;
+  checkLyricTiming: boolean;
+  exploreWordLyrics: boolean;
   lyricsSize: LyricsSize;
+  lyricsSpacing: number;
+  lyricsWordMotion: LyricsWordMotion;
   /** Thickness of lyric glyphs, from light (300) to bold (700). */
   lyricsWeight: LyricsWeight;
   lyricsAlign: LyricsAlign;
@@ -1005,6 +450,8 @@ interface SettingsState extends Omit<AutoSetters, CustomSetter> {
   /** Player background: flat, cover color, or blurred cover art. */
   playerBackground: ScreenBackground;
   playerPresentation: PlayerPresentation;
+  seekBarStyle: SeekBarStyle;
+  playerArtworkStyle: PlayerArtworkStyle;
   fullScreenArtwork: boolean;
   /**
    * When the cover art is animated (GIF, animated WebP, APNG), use it as
@@ -1034,8 +481,13 @@ interface SettingsState extends Omit<AutoSetters, CustomSetter> {
   /** The row under the player's controls: which buttons, in what order. */
   playerButtons: PlayerButton[];
   playerButtonsLayout: PlayerButtonsLayout;
+  playerLayout: PlayerLayoutConfig;
+  playerCarousel: PlayerCarouselConfig;
+  artistNameDisplay: ArtistNameDisplay;
   /** Seek ±N seconds buttons next to play (0 = hidden). Only 5/10/30: these are the numbered icons that exist in MaterialIcons. */
   seekButtonsSec: number;
+  /** Enable multi-tap on the wired headset hook button. */
+  headsetMultiTap: boolean;
   /** "Previous" button behavior (restart track or always go to previous). */
   previousButtonMode: PreviousButtonMode;
   /**
@@ -1074,16 +526,19 @@ interface SettingsState extends Omit<AutoSetters, CustomSetter> {
   /** Home explore chips, in order (each with its state). With none active, the
    *  row disappears: that replaces the old toggle. */
   homeChips: HomeChip[];
+  carTabs: CarItem<CarTabKey>[];
+  carHome: CarItem<CarHomeKey>[];
   /** The order of the pills at the top of Explore. */
   exploreSections: ExploreSection[];
   libraryChips: LibraryChip[];
+  libraryIconStyle: LibraryIconStyle;
+  likeSymbolStyle: LikeSymbolStyle;
   bottomTabs: BottomTab[];
   /** Whether those chips carry their icon, or are their name and nothing else. */
   homeChipIcons: boolean;
   /** "Folders" section in the Library (directory browsing; Subsonic). */
   showFolderBrowser: boolean;
-  /** The buttons at the top right of Home, in order (each with its state).
-   *  For those who prefer a minimal UI: all but the gear can go. */
+  /** Home toolbar order and visibility for this profile. */
   homeButtons: HomeButton[];
   /** App startup tab (Home/Search/Library). */
   defaultTab: DefaultTab;
@@ -1175,6 +630,8 @@ interface SettingsState extends Omit<AutoSetters, CustomSetter> {
   setLanguage: (language: Language) => void;
   setDiagnostics: (value: boolean) => void;
   setLyricsSize: (value: number) => void;
+  setLyricAppearance: (patch: Partial<LyricAppearance>) => void;
+  setLyricsSpacing: (value: number) => void;
   resetScrobbleRules: () => void;
   setHideUnavailableOffline: (value: boolean) => void;
   setReplayGainPreampDb: (value: number) => void;
@@ -1201,7 +658,7 @@ interface SettingsState extends Omit<AutoSetters, CustomSetter> {
   /** Resets to factory defaults (language is preserved). */
   resetToDefaults: () => void;
   /** Replaces every setting with an exported file's (#243). */
-  importSettings: (saved: unknown) => void;
+  importSettings: (saved: unknown, font?: { family: string; file: string } | null) => void;
   /** The saved settings have been read from disk. Until then everything is at
    *  its default, so anything that acts ON a setting must wait for this. */
   hydrated: boolean;
@@ -1210,12 +667,38 @@ interface SettingsState extends Omit<AutoSetters, CustomSetter> {
   hydrate: () => Promise<void>;
 }
 
+export const SPOKEN_SKIP_OPTIONS = [0, 5, 10, 15, 30, 45, 60, 90] as const;
+export const SPOKEN_REWIND_OPTIONS = [0, 15, 30, 60, 120, 300] as const;
+export const SPOKEN_SPEED_OPTIONS = [0, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 3] as const;
+
+// The same whitelist gates live edits, imported backups and cold starts.
+const playbackChoices = {
+  updateChannel: ['stable', 'preview'],
+  songRadioSource: ['automatic', 'serverFirst', 'serverOnly'],
+  crossfadeMode: ['fixed', 'smart'],
+  holdSeekMode: ['off', 'smooth', 'accelerate'],
+  spokenSkipBackSec: SPOKEN_SKIP_OPTIONS,
+  spokenSkipForwardSec: SPOKEN_SKIP_OPTIONS,
+  spokenRewindLimitSec: SPOKEN_REWIND_OPTIONS,
+  spokenDefaultSpeed: SPOKEN_SPEED_OPTIONS,
+  preloadCount: [1, 2, 3, 4, 5, 6, 7, 8],
+} as const;
+function validPlaybackChoice(key: keyof typeof playbackChoices, value: unknown) {
+  return playbackChoices[key].some((choice) => choice === value);
+}
+
 export const PAUSE_FADE_OPTIONS = [0, 180, 300, 600] as const;
 type PauseFadeMs = (typeof PAUSE_FADE_OPTIONS)[number];
 
+/** Zero keeps the existing count/age limits with no additional byte cap. */
+export const CACHE_LIMITS_MB = [0, 64, 128, 256, 512, 1024, 2048, 4096];
 export const APP_TEXT_SCALES = [0.9, 1, 1.1, 1.2, 1.3] as const;
 export type AppTextScale = (typeof APP_TEXT_SCALES)[number];
 export type ListDensity = 'standard' | 'spacious';
+
+function isApplicationVolume(value: unknown): value is number {
+  return typeof value === 'number' && value >= 0 && value <= 1;
+}
 
 function isPauseFadeMs(value: unknown): value is PauseFadeMs {
   return PAUSE_FADE_OPTIONS.some((option) => option === value);
@@ -1229,13 +712,36 @@ function isHexColor(value: unknown): value is string {
   return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
 }
 
+const pendingSettings = new Map<string, Set<Promise<void>>>();
+
 function persist(state: ReturnType<typeof snapshot>) {
   const key = settingsKey();
   // Never write one profile's settings under another's key, and never write
   // before hydrating: both save factory defaults over real preferences and the
   // next hydrate reads them back as good. See `profileScopeGuard`.
   if (!scope.owns(key)) return;
-  void setItem(key, JSON.stringify(state));
+  const pending = pendingSettings.get(key) ?? new Set<Promise<void>>();
+  const write = setItem(key, JSON.stringify(state));
+  pending.add(write);
+  pendingSettings.set(key, pending);
+  const settle = () => {
+    pending.delete(write);
+    if (!pending.size) pendingSettings.delete(key);
+  };
+  void write.then(settle, settle);
+}
+
+/** Keep the restore journal until the profile's actual stored bytes have
+ * round-tripped. Normal preferences use best-effort writes, even on failure. */
+export async function flushRestoredSettings() {
+  const key = settingsKey();
+  const valid = () => settingsKey() === key && scope.owns(key) && useSettings.getState().hydrated;
+  if (!valid()) throw Error('Settings profile unavailable');
+  const expected = JSON.stringify(snapshot(useSettings.getState));
+  await Promise.all(pendingSettings.get(key) ?? []);
+  if (!valid() || (await getItem(key)) !== expected || !valid()) {
+    throw Error('Could not verify restored preferences');
+  }
 }
 
 function snapshot(get: () => SettingsState): Persisted {
@@ -1261,7 +767,11 @@ const DEFAULTS = {
   streamLosslessOnly: false,
   downloadLosslessOnly: false,
   songCache: false,
+  songCacheBitRate: -1,
+  songCacheFormat: '' as TranscodeFormat,
   songCacheLimitGb: 4,
+  mirrorCacheLimitMb: 0,
+  podcastCacheLimitMb: 0,
   language: preferredSystemLanguage(),
   showAudioQuality: false,
   audioQualityBadgeStyle: 'text' as AudioQualityBadgeStyle,
@@ -1286,11 +796,29 @@ const DEFAULTS = {
   // nowhere, and where it does draw it is the tag the file was given.
   showExplicitTag: true,
   autoplaySimilar: true,
+  songRadioSource: 'automatic' as SongRadioSource,
+  crossfadeMode: 'fixed' as CrossfadeMode,
+  gaplessEnabled: true,
+  autoplayOnLaunch: false,
+  rememberMusicPosition: true,
+  holdSeekMode: 'off' as HoldSeekMode,
+  lockScreenFavorite: true,
+  applicationVolumeEnabled: false,
+  applicationVolume: 1,
+  queueKeepsOrder: false,
+  preloadCount: 5,
+  spokenDefaultSpeed: 0,
+  spokenSkipBackSec: 0,
+  spokenSkipForwardSec: 0,
+  spokenRewindLimitSec: 0,
+  spokenEnhanceVoice: false,
+  spokenShortenSilence: false,
   // Off: measuring is for somebody who is being asked to measure. Everyone
   // else was paying for a report they will never send.
   diagnostics: false,
   // On: see the note on the field. Nothing is downloaded by it.
   updateCheck: true,
+  updateChannel: 'stable' as 'stable' | 'preview',
   crossfadeSec: 0,
   pauseFadeMs: 180 as PauseFadeMs,
   saveSearchHistory: true,
@@ -1308,7 +836,16 @@ const DEFAULTS = {
   lyricsBackground: 'cover' as ScreenBackground,
   lyricsCardBackground: 'color' as CardBackground,
   lyricsSource: 'local' as LyricsSource,
+  lyricAppearance: LYRIC_DEFAULTS,
+  lyricFilePriority: 'auto' as LyricFilePriority,
+  lyricTranslationFrom: 'en',
+  lyricTranslationTo: 'zh',
+  autoLyricTranslation: false,
+  checkLyricTiming: true,
+  exploreWordLyrics: false,
   lyricsSize: LYRICS_SIZE_DEFAULT as LyricsSize,
+  lyricsSpacing: 0,
+  lyricsWordMotion: 'default' as LyricsWordMotion,
   lyricsWeight: '500' as LyricsWeight,
   lyricsAlign: 'left' as LyricsAlign,
   // Opt-in, matching Primuse: it changes the reading treatment substantially.
@@ -1325,6 +862,8 @@ const DEFAULTS = {
   batteryWarning: true,
   playerBackground: 'cover' as ScreenBackground,
   playerPresentation: 'amll' as PlayerPresentation,
+  seekBarStyle: 'default' as SeekBarStyle,
+  playerArtworkStyle: 'cover' as PlayerArtworkStyle,
   fullScreenArtwork: false,
   animatedCoverBackground: false,
   fitCoverArt: false,
@@ -1341,8 +880,12 @@ const DEFAULTS = {
   marqueeTitles: true,
   playerButtons: DEFAULT_PLAYER_BUTTONS.map((b) => ({ ...b })),
   playerButtonsLayout: 'spread' as PlayerButtonsLayout,
+  playerLayout: DEFAULT_PLAYER_LAYOUT,
+  playerCarousel: DEFAULT_PLAYER_CAROUSEL,
+  artistNameDisplay: DEFAULT_ARTIST_NAME_DISPLAY,
   seekButtonsSec: 0,
   previousButtonMode: 'restart' as PreviousButtonMode,
+  headsetMultiTap: false,
   keepPausedOnSkip: false,
   // By default, swiping right queues (previous behavior) and left does
   // nothing (opt-in).
@@ -1358,8 +901,12 @@ const DEFAULTS = {
   showGreeting: false,
   customGreeting: '',
   customHomeTitle: '',
+  carTabs: normalizeCarTabs(null),
+  carHome: normalizeCarItems(null, DEFAULT_CAR_HOME),
   homeChips: DEFAULT_HOME_CHIPS.map((c) => ({ ...c })),
   exploreSections: DEFAULT_EXPLORE_SECTIONS.map((s) => ({ ...s })),
+  libraryIconStyle: 'default' as LibraryIconStyle,
+  likeSymbolStyle: 'default' as LikeSymbolStyle,
   libraryChips: DEFAULT_LIBRARY_CHIPS.map((s) => ({ ...s })),
   bottomTabs: DEFAULT_BOTTOM_TABS.map((t) => ({ ...t })),
   homeChipIcons: true,
@@ -1440,12 +987,21 @@ function autoSetters(
   const out: Record<string, (value: unknown) => void> = {};
   for (const key of PERSISTED_KEYS) {
     out[`set${key[0].toUpperCase()}${key.slice(1)}`] = (value) => {
+      if ((key === 'mirrorCacheLimitMb' || key === 'podcastCacheLimitMb') && !CACHE_LIMITS_MB.includes(value as number)) return;
+      if (key === 'applicationVolume' && !isApplicationVolume(value)) return;
+      if (key in playbackChoices && !validPlaybackChoice(key as keyof typeof playbackChoices, value)) return;
       if (key === 'pauseFadeMs' && !isPauseFadeMs(value)) return;
       if (key === 'downloadConcurrency') value = normalizeDownloadConcurrency(value);
       if (key === 'audiobookContinueRewindSec') value = cleanAudiobookContinueRewindSec(typeof value === 'number' ? value : 10);
+      if (key === 'libraryIconStyle') value = normalizeLibraryIconStyle(value);
+      if (key === 'likeSymbolStyle') value = normalizeLikeSymbolStyle(value);
       if (key === 'albumStyle') value = normalizeAlbumStyle(value);
       if (key === 'albumEditionDisplay') value = normalizeAlbumEditionDisplay(value);
       if (key === 'playlistStyle') value = normalizePlaylistStyle(value);
+      if (key === 'playerCarousel') value = normalizePlayerCarousel(value);
+      if (key === 'homeButtons') value = normalizeHomeButtons(value);
+      if (key === 'playerLayout') value = normalizePlayerLayout(value);
+      if (key === 'artistNameDisplay') value = normalizeArtistNameDisplay(value);
       set({ [key]: value } as Partial<SettingsState>);
       persist(snapshot(get));
     };
@@ -1476,6 +1032,8 @@ function applySaved(raw: unknown, set: (partial: Partial<SettingsState>) => void
     showAudioQuality?: string | boolean;
     homeSections?: unknown;
     homeChips?: unknown;
+    carTabs?: unknown;
+    carHome?: unknown;
     exploreSections?: unknown;
     libraryChips?: unknown;
     bottomTabs?: unknown;
@@ -1501,6 +1059,9 @@ function applySaved(raw: unknown, set: (partial: Partial<SettingsState>) => void
     const value: unknown = parsed[key];
     if (typeof DEFAULTS[key] === 'boolean' && typeof value === 'boolean') flags[key] = value;
   }
+  for (const key of Object.keys(playbackChoices) as (keyof typeof playbackChoices)[]) {
+    if (validPlaybackChoice(key, parsed[key])) set({ [key]: parsed[key] });
+  }
   set(flags as Partial<SettingsState>);
   if (parsed.audiobookContinueRewindSec !== undefined) set({ audiobookContinueRewindSec: cleanAudiobookContinueRewindSec(parsed.audiobookContinueRewindSec) });
   if (parsed.audiobooksLayout === 'grid' || parsed.audiobooksLayout === 'list') set({ audiobooksLayout: parsed.audiobooksLayout });
@@ -1508,6 +1069,8 @@ function applySaved(raw: unknown, set: (partial: Partial<SettingsState>) => void
   set({ albumStyle: normalizeAlbumStyle(parsed.albumStyle) });
   set({ albumEditionDisplay: normalizeAlbumEditionDisplay(parsed.albumEditionDisplay) });
   set({ playlistStyle: normalizePlaylistStyle(parsed.playlistStyle) });
+  set({ playerLayout: normalizePlayerLayout(parsed.playerLayout), playerCarousel: normalizePlayerCarousel(parsed.playerCarousel) });
+  set({ artistNameDisplay: normalizeArtistNameDisplay(parsed.artistNameDisplay) });
   // One switch used to blur both bars.
   if (typeof parsed.blurMiniPlayer !== 'boolean' && typeof parsed.blurBars === 'boolean') {
     set({ blurMiniPlayer: parsed.blurBars });
@@ -1542,6 +1105,16 @@ function applySaved(raw: unknown, set: (partial: Partial<SettingsState>) => void
   if (TRANSCODE_FORMATS.includes(parsed.downloadFormat as TranscodeFormat)) {
     set({ downloadFormat: parsed.downloadFormat as TranscodeFormat });
   }
+  if (typeof parsed.songCacheBitRate === 'number' && (parsed.songCacheBitRate === -1 ||
+    BITRATE_OPTIONS.some((opt) => opt.value === parsed.songCacheBitRate))) {
+    set({ songCacheBitRate: parsed.songCacheBitRate });
+  }
+  if (TRANSCODE_FORMATS.includes(parsed.songCacheFormat as TranscodeFormat)) {
+    set({ songCacheFormat: parsed.songCacheFormat as TranscodeFormat });
+  }
+  for (const key of ['mirrorCacheLimitMb', 'podcastCacheLimitMb'] as const) {
+    if (CACHE_LIMITS_MB.includes(parsed[key] as number)) set({ [key]: parsed[key] as number });
+  }
   if (SONG_CACHE_LIMITS_GB.includes(parsed.songCacheLimitGb as number)) {
     set({ songCacheLimitGb: parsed.songCacheLimitGb as number });
   }
@@ -1558,8 +1131,9 @@ function applySaved(raw: unknown, set: (partial: Partial<SettingsState>) => void
   if (parsed.audioQualityBadgeStyle === 'text' || parsed.audioQualityBadgeStyle === 'icon' || parsed.audioQualityBadgeStyle === 'iconAndText') {
     set({ audioQualityBadgeStyle: parsed.audioQualityBadgeStyle });
   }
+  if (isApplicationVolume(parsed.applicationVolume)) set({ applicationVolume: parsed.applicationVolume });
   if (isPauseFadeMs(parsed.pauseFadeMs)) set({ pauseFadeMs: parsed.pauseFadeMs });
-  if (typeof parsed.crossfadeSec === 'number' && parsed.crossfadeSec >= 0) {
+  if (typeof parsed.crossfadeSec === 'number' && parsed.crossfadeSec >= 0 && parsed.crossfadeSec <= 12) {
     set({ crossfadeSec: parsed.crossfadeSec });
   }
   // Clamped rather than only checked: these two decide whether a listen
@@ -1620,7 +1194,18 @@ function applySaved(raw: unknown, set: (partial: Partial<SettingsState>) => void
   if (oneOf(parsed.lyricsWeight, LYRICS_WEIGHTS)) {
     set({ lyricsWeight: parsed.lyricsWeight });
   }
-  if (oneOf(parsed.lyricsAlign, ['left', 'center'] as const)) {
+  if (typeof parsed.lyricsSpacing === 'number') {
+    set({ lyricsSpacing: clampLyricsSpacing(parsed.lyricsSpacing) });
+  }
+  if (oneOf(parsed.lyricsWordMotion, LYRICS_WORD_MOTIONS)) {
+    set({ lyricsWordMotion: parsed.lyricsWordMotion });
+  }
+  if (parsed.lyricAppearance !== undefined) set({ lyricAppearance: normalizeLyricAppearance(parsed.lyricAppearance) });
+  if (oneOf(parsed.lyricFilePriority, ['auto', 'timing', 'embedded', 'lrc'] as const)) set({ lyricFilePriority: parsed.lyricFilePriority });
+  const languages = ['zh','en','ja','ko','fr','de','es','it','ru','pt','ar','pl','hi','tr','uk','vi','th'] as const;
+  if (oneOf(parsed.lyricTranslationFrom, languages)) set({ lyricTranslationFrom: parsed.lyricTranslationFrom });
+  if (oneOf(parsed.lyricTranslationTo, languages)) set({ lyricTranslationTo: parsed.lyricTranslationTo });
+  if (oneOf(parsed.lyricsAlign, ['left', 'center', 'right'] as const)) {
     set({ lyricsAlign: parsed.lyricsAlign });
   }
   if (oneOf(parsed.miniPlayerButtons, ['favorite', 'next', 'previousNext', 'none'] as const)) {
@@ -1639,6 +1224,10 @@ function applySaved(raw: unknown, set: (partial: Partial<SettingsState>) => void
   }
   if (parsed.playerPresentation === 'amll' || parsed.playerPresentation === 'resonus') {
     set({ playerPresentation: parsed.playerPresentation });
+  }
+  if (oneOf(parsed.seekBarStyle, SEEK_BAR_STYLES)) set({ seekBarStyle: parsed.seekBarStyle });
+  if (oneOf(parsed.playerArtworkStyle, ['cover', 'vinyl', 'coloredVinyl'] as const)) {
+    set({ playerArtworkStyle: parsed.playerArtworkStyle });
   }
   if (parsed.playerBackground === 'none' || parsed.playerBackground === 'color' || parsed.playerBackground === 'cover') {
     set({ playerBackground: parsed.playerBackground });
@@ -1706,6 +1295,8 @@ function applySaved(raw: unknown, set: (partial: Partial<SettingsState>) => void
   if (typeof chipIcons === 'boolean') {
     set({ homeChipIcons: chipIcons });
   }
+  if (parsed.carTabs) set({ carTabs: normalizeCarTabs(parsed.carTabs) });
+  if (parsed.carHome) set({ carHome: normalizeCarItems(parsed.carHome, DEFAULT_CAR_HOME) });
   const chips = parsed.homeChips ?? parsed.exploreChips;
   if (Array.isArray(chips)) {
     set({ homeChips: normalizeHomeChips(chips) });
@@ -1718,6 +1309,8 @@ function applySaved(raw: unknown, set: (partial: Partial<SettingsState>) => void
   if (Array.isArray(parsed.bottomTabs)) {
     set({ bottomTabs: normalizeBottomTabs(parsed.bottomTabs) });
   }
+  if (parsed.libraryIconStyle !== undefined) set({ libraryIconStyle: normalizeLibraryIconStyle(parsed.libraryIconStyle) });
+  if (parsed.likeSymbolStyle !== undefined) set({ likeSymbolStyle: normalizeLikeSymbolStyle(parsed.likeSymbolStyle) });
   if (Array.isArray(parsed.libraryChips)) {
     set({ libraryChips: normalizeLibraryChips(parsed.libraryChips) });
   }
@@ -1884,6 +1477,16 @@ export const useSettings = create<SettingsState>((set, get) => ({
     persist(snapshot(get));
   },
 
+  setLyricAppearance: (patch) => {
+    set({ lyricAppearance: normalizeLyricAppearance({ ...get().lyricAppearance, ...patch }) });
+    persist(snapshot(get));
+  },
+
+  setLyricsSpacing: (lyricsSpacing) => {
+    set({ lyricsSpacing: clampLyricsSpacing(lyricsSpacing) });
+    persist(snapshot(get));
+  },
+
   // Both at once, and one write: put back separately, the first of the two
   // spends a moment as a rule nobody chose next to the other one's old value.
   resetScrobbleRules: () => {
@@ -1955,9 +1558,6 @@ export const useSettings = create<SettingsState>((set, get) => ({
   },
 
   setHomeButton: (key, value) => {
-    // The gear's switch is not drawn, but a saved file could still say
-    // otherwise.
-    if (key === 'settings') return;
     set((s) => ({
       homeButtons: s.homeButtons.map((x) => (x.key === key ? { ...x, enabled: value } : x)),
     }));
@@ -2033,10 +1633,12 @@ export const useSettings = create<SettingsState>((set, get) => ({
     persist(snapshot(get));
   },
 
-  importSettings: (saved) => {
-    // The font file stays on the phone that picked it, so the one here is kept
-    // and a custom font this phone does not have falls back to the default.
-    const { language, customFontFamily, customFontUri } = get();
+  importSettings: (saved, font) => {
+    // Only locally imported font names are trusted. A plain settings import
+    // preserves this device’s font. An undo can explicitly clear it.
+    const { language } = get();
+    const customFontFamily = font === undefined ? get().customFontFamily : font?.family ?? null;
+    const customFontUri = font === undefined ? get().customFontUri : font?.file ?? null;
     set({ ...DEFAULTS, language, customFontFamily, customFontUri });
     applyFactoryLook();
     applySaved({ ...(saved as object), customFontFamily: null, customFontUri: null }, set);
@@ -2125,18 +1727,18 @@ export const useSettings = create<SettingsState>((set, get) => ({
 /** Restores the preview's visual options in one per-profile write. */
 export function resetPlayerAppearance(): void {
   const {
-    playerPresentation, playerBackground, fullScreenArtwork, playerArtworkPalette, playerSpectrum, showSystemVolume, showOutputDevice,
+    playerPresentation, playerArtworkStyle, seekBarStyle, playerBackground, fullScreenArtwork, playerArtworkPalette, playerSpectrum, showSystemVolume, showOutputDevice,
     showAlbumInfo, showAudioQuality, audioQualityBadgeStyle, audioQualityBadgeColors, showRating, marqueeTitles, showArtistCard,
     fitCoverArt, animatedCoverBackground, blurMiniPlayer, miniPlayerButtons, swapPlayerButtons,
-    playerButtonsLayout, showPlayedInQueue, lyricsSize, lyricsWeight, lyricsAlign, blurInactiveLyrics,
-    lyricsBackground, lyricsCardBackground, showLyricsCard,
+    playerButtonsLayout, playerLayout, playerCarousel, showPlayedInQueue, lyricsSize, lyricsSpacing, lyricsWordMotion, lyricsWeight, lyricsAlign, blurInactiveLyrics,
+    lyricAppearance, lyricsBackground, lyricsCardBackground, showLyricsCard,
   } = DEFAULTS;
   useSettings.setState({
-    playerPresentation, playerBackground, fullScreenArtwork, playerArtworkPalette, playerSpectrum, showSystemVolume, showOutputDevice,
+    playerPresentation, playerArtworkStyle, seekBarStyle, playerBackground, fullScreenArtwork, playerArtworkPalette, playerSpectrum, showSystemVolume, showOutputDevice,
     showAlbumInfo, showAudioQuality, audioQualityBadgeStyle, audioQualityBadgeColors, showRating, marqueeTitles, showArtistCard,
     fitCoverArt, animatedCoverBackground, blurMiniPlayer, miniPlayerButtons, swapPlayerButtons,
-    playerButtonsLayout, showPlayedInQueue, lyricsSize, lyricsWeight, lyricsAlign, blurInactiveLyrics,
-    lyricsBackground, lyricsCardBackground, showLyricsCard,
+    playerButtonsLayout, playerLayout, playerCarousel, showPlayedInQueue, lyricsSize, lyricsSpacing, lyricsWordMotion, lyricsWeight, lyricsAlign, blurInactiveLyrics,
+    lyricAppearance, lyricsBackground, lyricsCardBackground, showLyricsCard,
     playerButtons: DEFAULT_PLAYER_BUTTONS.map((button) => ({ ...button })),
   });
   persist(snapshot(useSettings.getState));

@@ -13,7 +13,7 @@ test('every media-cache connection disables Expo sweeping FTS-owned statements, 
     'expo-file-system/legacy': { documentDirectory: 'file:///private/', makeDirectoryAsync: async () => {} },
     'expo-sqlite': { openDatabaseAsync: async (name: string, options: Record<string, unknown>) => {
       const entry = { name, options, closed: 0 }; opened.push(entry);
-      return { execAsync: async () => {}, closeAsync: async () => { entry.closed++; } };
+      return { getFirstAsync: async () => null, execAsync: async () => {}, closeAsync: async () => { entry.closed++; } };
     } },
     './localLibrary': { hashKey: (value: string) => value }, './serverUrls': {}, './mediaCacheTypes': types,
   };

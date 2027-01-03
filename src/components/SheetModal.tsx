@@ -8,7 +8,7 @@
  * Every window uses the artist picker’s floating glass card. Existing detail
  * cards retain their own scrolling; legacy action sheets get a bounded body.
  */
-import { type MutableRefObject, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type MutableRefObject, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, ScrollView } from 'react-native';
 
 import { MenuGlassCardFrame } from '@/components/MenuGlassCard';
@@ -65,33 +65,41 @@ export function SheetModal({
   // Unmount the Modal only after its exit animation, for either presentation.
   // A next modal opens only after this surface is offscreen, avoiding a
   // background switch underneath two independently visible native windows.
-  const beginClose = (after?: () => void) => {
-    if (!lifecycle.owns(session) || closing.current) return false;
-    closing.current = true;
-    // React Native passes a PressEvent to handlers supplied as onPress={close}.
-    // Only explicit callbacks are actions to run after the card has left.
-    const callback = typeof after === 'function' ? after : undefined;
-    dismiss(() => closeNow(callback));
-    return true;
-  };
-  function close(after?: () => void) { beginClose(after); }
-  close.select = (action: () => void) => { if (typeof action === 'function' && beginClose()) action(); };
-  // The render prop receives deferred press handlers; it does not run them.
-  // eslint-disable-next-line react-hooks/refs
-  const content = children(close);
+  const close = useMemo(() => {
+    const beginClose = (after?: () => void) => {
+      if (!lifecycle.owns(session) || closing.current) return false;
+      closing.current = true;
+      // Pressable supplies an event to onPress={close}. Only an explicit
+      // callback can run after the card leaves.
+      const callback = typeof after === 'function' ? after : undefined;
+      dismiss(() => closeNow(callback));
+      return true;
+    };
+    function requestClose(after?: () => void) { beginClose(after); }
+    requestClose.select = (action: () => void) => { if (typeof action === 'function' && beginClose()) action(); };
+    return requestClose;
+  }, [lifecycle, session, dismiss, closeNow]);
+
+  // A motion update alone shouldn't rebuild all icons, handlers and row
+  // registrations. A new session or updated parent data still replaces them.
+  const content = useMemo(() => {
+    if (!open) return null;
+    // The render prop receives deferred press handlers and never reads the ref.
+    // eslint-disable-next-line react-hooks/refs
+    const body = children(close);
+    return presentation === 'card' ? body : (
+      <ScrollView style={{ flexShrink: 1, minHeight: 0 }} showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled">
+        {body}
+      </ScrollView>
+    );
+  }, [open, children, close, presentation]);
 
   return (
     <Modal onShow={onModalShow} transparent animationType="none" visible={open} onRequestClose={() => close()}>
       <MenuGlassCardFrame motion={motion} onClose={() => close()} backdropStyle={backdropStyle}
         cardStyle={sheetStyle} onLayout={onSheetLayout}>
-        {/* Detail cards already own their scroll view. Legacy short action
-            sheets share the same shell and gain a bounded scrolling body. */}
-        {presentation === 'card' ? content : (
-          <ScrollView style={{ flexShrink: 1, minHeight: 0 }} showsVerticalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled">
-            {content}
-          </ScrollView>
-        )}
+        {content}
       </MenuGlassCardFrame>
     </Modal>
   );

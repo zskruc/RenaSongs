@@ -16,6 +16,7 @@ import { useDownloads } from '@/store/downloads';
 import { usePlayerStore } from '@/store/player';
 import { useSongMenu, type SongMenuContext } from '@/store/songMenu';
 import { useSettings, type SwipeAction } from '@/store/settings';
+import { artistNameLabel } from '@/lib/artistNameDisplay';
 import { haptic } from '@/lib/haptics';
 import { useToast } from '@/store/toast';
 import { useT } from '@/i18n';
@@ -76,10 +77,9 @@ interface Props {
 }
 
 /** Swipe strip icon according to the configured action. */
-const SWIPE_ICON: Record<Exclude<SwipeAction, 'off'>, keyof typeof Icon.glyphMap> = {
+const SWIPE_ICON: Record<Exclude<SwipeAction, 'off' | 'favorite'>, keyof typeof Icon.glyphMap> = {
   queue: 'list',
   next: 'play-forward',
-  favorite: 'heart',
   menu: 'ellipsis-horizontal',
 };
 
@@ -111,7 +111,34 @@ function SwipeActionPanel({
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
-function TrackRowBase({
+/** A recycled list has one set of preferences, player actions and favorite
+ * query observer. A standalone row subscribes here on its own. The download
+ * and metadata subscriptions stay per track so one download only paints it. */
+export function useTrackRowPreferences(showFavorite = true) {
+  const appleMusic = useAppleMusicStyle();
+  const spacious = useSettings((s) => s.listDensity === 'spacious');
+  const showDuration = useSettings((s) => s.showSongDuration);
+  const likeGlyph = useSettings((s) => s.likeSymbolStyle === 'star' ? 'star' as const : 'heart' as const);
+  const showRating = useSettings((s) => s.showListRating);
+  const artistNameDisplay = useSettings((s) => s.artistNameDisplay);
+  const swipeAction = useSettings((s) => s.swipeAction);
+  const swipeLeftAction = useSettings((s) => s.swipeLeftAction);
+  const addToQueue = usePlayerStore((s) => s.addToQueue);
+  const playNext = usePlayerStore((s) => s.playNext);
+  const toast = useToast((s) => s.show);
+  const openMenu = useSongMenu((s) => s.open);
+  const favIds = useFavoriteIds(showFavorite);
+  const offline = useAuthStore((s) => s.offline);
+  return useMemo(() => ({
+    appleMusic, spacious, showDuration, showRating, likeGlyph, swipeAction, swipeLeftAction,
+    addToQueue, playNext, toast, openMenu, favIds, offline, artistNameDisplay,
+  }), [appleMusic, spacious, showDuration, showRating, likeGlyph, swipeAction, swipeLeftAction,
+    addToQueue, playNext, toast, openMenu, favIds, offline, artistNameDisplay]);
+}
+
+type RowPreferences = ReturnType<typeof useTrackRowPreferences>;
+
+function useTrackRow({
   song,
   rowOccurrenceKey,
   displayIndex,
@@ -131,13 +158,12 @@ function TrackRowBase({
   onLongPress,
   onPress,
   onPressIn,
-}: Props) {
+}: Props, preferences: RowPreferences) {
   const displayed = useDisplaySong(song);
   const artistCredit = pageArtist && displayed.artist === song.artist
     ? guestArtistCredit(song, pageArtist)
-    : displayed.artist;
+    : artistNameLabel(displayed.artist, preferences.artistNameDisplay, song);
   bump('render · TrackRow');
-  const openMenu = useSongMenu((s) => s.open);
   const t = useT();
   const rowIdentity = JSON.stringify([ownerScope, rowOccurrenceKey ?? song.id, displayIndex, serverIndex]);
   const binding = useMemo(() => ({ rowIdentity, song }), [rowIdentity, song]);
@@ -175,28 +201,14 @@ function TrackRowBase({
   // Memoized below, and with its own `propsEqual` at that: the list repainting
   // does not reach the rows, so each one asks for the appearance itself.
   useTheme();
-  const appleMusic = useAppleMusicStyle();
-  const spacious = useSettings((s) => s.listDensity === 'spacious');
+  const { appleMusic, spacious, showDuration, showRating, likeGlyph, swipeAction, swipeLeftAction,
+    addToQueue, playNext, toast, openMenu, favIds, offline } = preferences;
   const artworkSize = spacious ? 56 : 48;
   const pagePalette = useArtistPagePalette();
   const accent = pagePalette?.accent ?? colors.accent;
-  const showDuration = useSettings((s) => s.showSongDuration);
-  const showRating = useSettings((s) => s.showListRating);
-  const swipeAction = useSettings((s) => s.swipeAction);
-  const swipeLeftAction = useSettings((s) => s.swipeLeftAction);
-  const addToQueue = usePlayerStore((s) => s.addToQueue);
-  const playNext = usePlayerStore((s) => s.playNext);
-  const toast = useToast((s) => s.show);
-
-  // Favorite: the central favorites list (`favIds`) is the reliable source —
-  // it reflects mark/unmark upon invalidation. The song's `starred` (which
-  // getAlbum fetches but does NOT refresh) is only used as a fallback while that
-  // list is still loading; otherwise, unmarking on an album would keep the heart
-  // visible (the OR with `song.starred` never became false).
-  const favIds = useFavoriteIds(showFavorite);
+  // Only fall back to the detail response until the central list has loaded.
   const favorited = showFavorite && (favIds ? favIds.has(song.id) : !!song.starred);
   const downloaded = useDownloads((s) => !!s.files[song.id]);
-  const offline = useAuthStore((s) => s.offline);
   /**
    * Not playable without a connection: visible but grayed out and not playable.
    *
@@ -365,7 +377,7 @@ function TrackRowBase({
       </View>
 
       {favorited && !selecting && !unavailable ? (
-        <FavoriteButton id={song.id} resetKey={rowIdentity} starred undo size={20} />
+        <FavoriteButton id={song.id} resetKey={rowIdentity} starred undo size={20} glyph={likeGlyph} />
       ) : null}
       {showRating && song.userRating ? (
         <View style={styles.rating} accessibilityLabel={t('Rate {n} stars', { n: song.userRating })}>
@@ -414,7 +426,7 @@ function TrackRowBase({
       renderAction={(direction) => {
         const action = direction > 0 ? swipeAction : swipeLeftAction;
         return action === 'off' ? null : (
-          <SwipeActionPanel icon={SWIPE_ICON[action]} side={direction > 0 ? 'left' : 'right'} />
+          <SwipeActionPanel icon={action === 'favorite' ? likeGlyph : SWIPE_ICON[action]} side={direction > 0 ? 'left' : 'right'} />
         );
       }}
       onSwipe={(direction) => {
@@ -467,7 +479,14 @@ function propsEqual(a: Props, b: Props): boolean {
   );
 }
 
-export const TrackRow = memo(TrackRowBase, propsEqual);
+export const TrackRow = memo(function TrackRow(props: Props) {
+  const preferences = useTrackRowPreferences(props.showFavorite);
+  return useTrackRow(props, preferences);
+}, propsEqual);
+
+export const ListTrackRow = memo(function ListTrackRow(props: Props & { preferences: RowPreferences }) {
+  return useTrackRow(props, props.preferences);
+}, (a, b) => a.preferences === b.preferences && propsEqual(a, b));
 
 /** Its own component so only the playing row reads the cover corner. */
 function ArtworkPlaying({ size }: { size: number }) {

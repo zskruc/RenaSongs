@@ -15,22 +15,25 @@ const executable = ts.transpileModule(readFileSync(new URL('../src/lib/mirrorCov
 
 // Run the actual mirror batch against controlled file/DB/network boundaries.
 // Its deduplication, profile state, idle scheduling and policy are unchanged.
-function harness() {
+function harness(initial: Record<string, unknown>[] = []) {
   const pool = createSlots(4);
   const playbackGate = new PlaybackLoadGate();
-  const state = { offline: false, fail: false, auth: {} };
+  const state = { offline: false, fail: false, auth: {}, unlinkFails: false };
   const timers: (() => void)[] = [];
   const idle: (() => void)[] = [];
   let delayIdle = false;
-  const downloads: string[] = [];
+  const downloads: string[] = [], dropped: string[] = [];
   const registered: { id: string; file: string }[] = [];
   const exported: Record<string, any> = {};
   const dependencies: Record<string, unknown> = {
     'expo-file-system/legacy': {
       documentDirectory: 'file:///mirror-test/',
       readAsStringAsync: async () => { throw new Error('no legacy index'); },
-      deleteAsync: async () => {}, makeDirectoryAsync: async () => {},
-      getInfoAsync: async () => ({ exists: true, size: 100 }),
+      deleteAsync: async () => { if (state.unlinkFails) throw new Error('test unlink'); }, makeDirectoryAsync: async () => {},
+      getInfoAsync: async () => ({ exists: true, size: 600 }),
+      moveAsync: async ({ from, to }: { from: string; to: string }) => {
+        assert.equal(from, to + '.part');
+      },
       downloadAsync: async (url: string) => {
         downloads.push(url);
         if (state.fail) throw new Error('network failure');
@@ -46,12 +49,13 @@ function harness() {
     '@/lib/localLibrary': { hashKey: (id: string) => id, localCoverUrl: () => undefined,
       registerCover: (id: string, file: string) => registered.push({ id, file }),
       replaceCover: (id: string, file: string) => registered.push({ id, file }), forgetCover: () => {} },
-    './mirrorDb': { allCovers: async () => [], putCovers: async () => {} },
+    './mirrorDb': { allCovers: async () => initial, putCovers: async () => {},
+      dropCover: async (_dir: string, _profile: string, id: string) => { dropped.push(id); } },
   };
   runInNewContext(executable, { exports: exported, Date,
     setTimeout: (callback: () => void) => { timers.push(callback); return timers.length; },
     require(name: string) { assert.ok(Object.hasOwn(dependencies, name), name); return dependencies[name]; } });
-  return { pool, playbackGate, state, downloads, registered,
+  return { pool, playbackGate, state, downloads, registered, dropped, exported,
     load: (profile: string) => exported.loadMirrorCovers(profile) as Promise<void>,
     keep: (profile: string, id = 'same-cover') => {
       const owner = state.auth;
@@ -124,5 +128,32 @@ test('automatic mirror covers wait for playable audio and recheck offline after 
   h.state.offline = true; h.playbackGate.release(hold); await tick();
   assert.equal(h.downloads.length, 0);
   h.state.offline = false; h.keep('one'); await h.run();
+  assert.equal(h.downloads.length, 1);
+});
+
+test('byte budgets only trim known automatic thumbnails, leaving offline, upgraded and unclassified art alone', async () => {
+  const h = harness([
+    { id: 'bulk', size: 600, bytes: 800000 },
+    { id: 'full-600|bulk', aliasOf: 'bulk', bytes: 0 },
+    { id: 'large', size: 1200, bytes: 1000000 },
+    { id: 'old', size: 0, bytes: 2000000 },
+    { id: 'auto', size: 600, bytes: 600000 },
+  ]);
+  await h.load('one');
+  const trim = (mb = 1, profile = 'one', current = true) => h.exported.trimMirrorCoverBudget(profile, mb, () => current);
+  await trim(0); await trim(1, 'other'); await trim(1, 'one', false);
+  h.state.offline = true; await trim(); h.state.offline = false;
+  assert.equal(h.dropped.length, 0);
+  h.state.unlinkFails = true;
+  await assert.rejects(trim(), /test unlink/);
+  assert.equal(h.dropped.length, 0);
+  h.state.unlinkFails = false;
+  assert.equal(await trim(), 1);
+  assert.deepEqual(h.dropped, ['auto']);
+  assert.equal(await trim(), 0);
+  const release = h.exported.setThumbnailBudget('one', 1);
+  h.keep('one', 'fresh'); await h.run();
+  assert.equal(h.downloads.length, 0);
+  release(); h.keep('one', 'fresh'); await h.run();
   assert.equal(h.downloads.length, 1);
 });

@@ -64,7 +64,7 @@ function harness() {
       requests.push({ url, signal: options.signal });
       return { status: 200, ok: true, headers: { get: () => null }, text: async () => { await bodyGate; return xml; } };
     } },
-    './netGate': { isManualOffline: manual, OfflineError, assertCanRequest: (allow = false) => { if (manual() && !allow) throw new OfflineError(); } },
+    '@/store/networkType': { noNetwork: async () => false }, './netGate': { isManualOffline: manual, OfflineError, assertCanRequest: (allow = false) => { if (manual() && !allow) throw new OfflineError(); } },
     '@/store/auth': { profileScopeId: scope, useAuthStore: auth }, '@/lib/localLibrary': { hashKey: hash },
     '@/store/podcastDownloads': { usePodcastDownloads: { getState: () => ({ download: async () => {}, deleteShow: async () => {} }) } },
     '@/store/player': {}, '@/lib/podcastProgress': {}, '@/lib/episodeResume': {},
@@ -176,7 +176,7 @@ test('refresh-all stops the old batch after A to B to A instead of fetching its 
 });
 
 
-test('daily favorites and six-hour auto downloads share one serial due pass and keep other shows untouched', async () => {
+test('ordinary subscriptions, favorites and automatic downloads share a six-hour pass without upgrading previews', async () => {
   const h = harness();
   const favorite = await h.Api.subscribe('https://favorite.test/rss');
   const automatic = await h.Api.subscribe('https://automatic.test/rss');
@@ -184,22 +184,23 @@ test('daily favorites and six-hour auto downloads share one serial due pass and 
   await h.Db.toggleFavorite(h.profile, favorite.id, 'channel', favorite.id);
   await h.Db.toggleFavorite(h.profile, automatic.id, 'channel', automatic.id);
   await h.Db.setAutoDownload(h.profile, automatic.id, true);
-  for (const channel of [favorite, automatic, ordinary]) await h.Db.saveChannel(h.profile,
-    { ...channel, refreshedAt: Date.now() - 25 * 60 * 60 * 1000 });
+  const preview = await h.Api.refreshChannel('https://preview.test/rss');
+  for (const channel of [favorite, automatic, ordinary, preview]) await h.Db.saveChannel(h.profile,
+    { ...channel, refreshedAt: Date.now() - 7 * 60 * 60 * 1000 });
   const before = h.requests.length, gate = deferred(); h.body(gate.promise);
   const first = h.Api.refreshStaleFavoriteShows(), second = h.Api.refreshAutoDownloadShows();
   assert.equal(first, second, 'both policies share the same owned pass');
   await turn(); assert.equal(h.requests.length, before + 1, 'one host read at a time');
   gate.resolve(); await first;
   const urls = h.requests.slice(before).map((request) => request.url).sort();
-  assert.deepEqual(urls, ['https://automatic.test/rss', 'https://favorite.test/rss']);
-  await h.Api.refreshStaleFavoriteShows(); assert.equal(h.requests.length, before + 2, 'completed feeds are not fetched again');
+  assert.deepEqual(urls, ['https://automatic.test/rss', 'https://favorite.test/rss', 'https://ordinary.test/rss']);
+  await h.Api.refreshStaleFavoriteShows(); assert.equal(h.requests.length, before + 3, 'completed feeds are not fetched again');
   const stored = await h.Db.getChannel(h.profile, automatic.id);
   await h.Db.saveChannel(h.profile, { ...stored, refreshedAt: Date.now() - 7 * 60 * 60 * 1000 });
-  await h.Api.refreshStaleFavoriteShows(); assert.equal(h.requests.length, before + 3, 'automatic policy keeps its six-hour cadence');
+  await h.Api.refreshStaleFavoriteShows(); assert.equal(h.requests.length, before + 4, 'automatic policy keeps its six-hour cadence');
 });
 
-test('daily refresh stops on account ABA, cancellation and manual offline without reading the remaining favorites', async () => {
+test('subscription refresh stops on account ABA, cancellation and manual offline without reading the remaining favorites', async () => {
   for (const transition of ['account', 'cancel', 'offline']) {
     const h = harness();
     for (const url of ['https://one.test/rss', 'https://two.test/rss']) {
@@ -219,7 +220,7 @@ test('daily refresh stops on account ABA, cancellation and manual offline withou
   }
 });
 
-test('a dead favorite costs one attempt a day and does not block the other due favorites', async () => {
+test('a dead favorite costs one attempt per interval and does not block the other due favorites', async () => {
   const h = harness();
   for (const url of ['https://one.test/rss', 'https://two.test/rss']) {
     const channel = await h.Api.subscribe(url); await h.Db.toggleFavorite(h.profile, channel.id, 'channel', channel.id);
@@ -228,4 +229,15 @@ test('a dead favorite costs one attempt a day and does not block the other due f
   const before = h.requests.length; h.setXml('not an RSS feed');
   await h.Api.refreshStaleFavoriteShows(); assert.equal(h.requests.length, before + 2);
   await h.Api.refreshStaleFavoriteShows(); assert.equal(h.requests.length, before + 2);
+});
+
+test('cached Home feeds reject late reads after account round trips and never publish another profile', async () => {
+  const h = harness();
+  await h.Api.subscribe('https://normal.test/rss');
+  const gate = deferred(), read = h.Db.listRecentEpisodes;
+  h.Db.listRecentEpisodes = async (...args: any[]) => { await gate.promise; return read(...args); };
+  const old = assert.rejects(h.Api.listRecentEpisodes(1, 'A'));
+  h.switchTo('B'); h.switchTo('A'); gate.resolve(); await old;
+  h.switchTo('B'); await assert.rejects(h.Api.listRecentEpisodes(1, 'A'));
+  assert.equal((await h.Api.listRecentEpisodes(1, 'B')).length, 0);
 });

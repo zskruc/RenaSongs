@@ -59,6 +59,19 @@ export async function offLocalNetwork(): Promise<boolean> {
   }
 }
 
+/** Physical link only. An unreachable music server does not mean RSS is offline. */
+export async function noNetwork(): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const state = await Promise.race([
+      Network.getNetworkStateAsync(),
+      new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), 750); }),
+    ]);
+    return !!state && (state.isConnected === false || state.type === Network.NetworkStateType.NONE);
+  } catch { return false; }
+  finally { if (timer !== undefined) clearTimeout(timer); }
+}
+
 let started = false;
 
 /** Starts the watcher (idempotent; from the root layout). */

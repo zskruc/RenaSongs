@@ -25,7 +25,7 @@ import { deleteProfileData } from '@/lib/profileData';
 import { setOfflineMode } from '@/api/netGate';
 import { resolveServerUrl } from '@/api/serverAddress';
 import { clearProfileCache, queryClient } from '@/lib/query';
-import { deleteItem, getItem, setItem, setItemStrict } from '@/lib/storage';
+import { deleteItem, deleteItemStrict, getItem, setItem, setItemStrict } from '@/lib/storage';
 import { settleUndo } from './toast';
 
 const ACTIVE_KEY = 'resonus.auth';
@@ -38,6 +38,7 @@ let rehydrating: Promise<void> | undefined;
 let writingSession: Promise<unknown> = Promise.resolve();
 let sessionIntent = 0;
 let passwordOperation = false;
+const removingProfiles = new WeakSet<Profile>();
 
 function writeSession<T>(work: () => Promise<T>): Promise<T> {
   const write = writingSession.catch(() => {}).then(work);
@@ -410,6 +411,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   switchProfile: async (profile) => {
+    if (removingProfiles.has(profile)) throw new Error(tg('The active profile changed.'));
     const intent = ++sessionIntent;
     await settleUndo();
     if (intent !== sessionIntent) return get().offline ? 'offline' : 'online';
@@ -418,7 +420,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // The recents are not wiped on the way out any more: they are the leaving
     // profile's and they are filed under its own key, so it finds them again
     // when it comes back (see `store/lastPlayed`).
-    const reordered = () => [profile, ...get().profiles.filter((p) => !same(p, profile))];
+    const reordered = () => {
+      if (removingProfiles.has(profile)) throw new Error(tg('The active profile changed.'));
+      return [profile, ...get().profiles.filter((p) => !same(p, profile))];
+    };
     if (profile._type === 'offline') {
       await writeSession(async () => {
         if (intent !== sessionIntent) return;
@@ -477,19 +482,34 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   removeProfile: async (profile) => {
-    // Signed into the one being removed: leave it first, or its music would be
-    // deleted from under a session still playing it.
-    const { auth, offline, offlineSource } = get();
-    if (profile._type === 'server' ? sameAccount(auth, profile)
-      : !auth && offline && offlineSource && sameSource(profile.source, offlineSource)) {
-      await get().logout();
+    if (!get().profiles.includes(profile) || removingProfiles.has(profile)) throw new Error(tg('The active profile changed.'));
+    removingProfiles.add(profile);
+    try {
+      const active = () => {
+        const { auth, offline, offlineSource } = get();
+        return profile._type === 'server' ? sameAccount(auth, profile)
+          : !auth && offline && offlineSource && sameSource(profile.source, offlineSource);
+      };
+      if (active()) await get().logout();
+      // Serialise with sign-in and switching. A failed cleanup leaves an entry
+      // to retry, and a stale dialog cannot delete newly replaced credentials.
+      await writeSession(async () => {
+        if (!get().profiles.includes(profile) || active()) throw new Error(tg('The active profile changed.'));
+        if (profile._type === 'server') {
+          // Ordinary sign-out is best effort. Never delete files while a
+          // failed key-store write can still restore this account on restart.
+          const persisted = await getItem(ACTIVE_KEY);
+          if (persisted && sameAccount(JSON.parse(persisted), profile)) await deleteItemStrict(ACTIVE_KEY);
+          await deleteProfileData(profile);
+        }
+        const profiles = get().profiles.filter((p) => p !== profile);
+        await setItemStrict(PROFILES_KEY, JSON.stringify(profiles));
+        set({ profiles });
+      });
+    } catch (error) {
+      removingProfiles.delete(profile);
+      throw error;
     }
-    const profiles = get().profiles.filter((p) => !same(p, profile));
-    await setItem(PROFILES_KEY, JSON.stringify(profiles));
-    set({ profiles });
-    // Its downloads and its offline library go with it. The local profile owns
-    // none of that: it is the phone's own music.
-    if (profile._type === 'server') await deleteProfileData(profile);
   },
 
   setActiveUrl: async (url) => {

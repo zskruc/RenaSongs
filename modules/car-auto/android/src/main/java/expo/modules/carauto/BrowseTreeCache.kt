@@ -80,6 +80,21 @@ object BrowseTreeCache {
       if (!incoming.partial) file.writeText(json)
       // Nothing to lay this over, so what is on disk is another account's.
       else if (!sameAccount) file.delete()
+      else if (incoming.keep && incoming.profile != null && file.exists()) {
+        // Patch just the layout of our last complete tree. A partial push
+        // has no album tracks and must never overwrite that snapshot as-is.
+        val saved = JSONObject(file.readText())
+        if (saved.optString("profile") == incoming.profile) {
+          val snapshot = saved.getJSONObject("nodes")
+          val changes = JSONObject(json).getJSONObject("nodes")
+          for (id in listOf(ROOT_ID, "tab:home")) {
+            changes.optJSONArray(id)?.let { snapshot.put(id, it) }
+          }
+          val temp = File(context.filesDir, "$SNAPSHOT_FILE.tmp")
+          temp.writeText(saved.toString())
+          if (!temp.renameTo(file)) temp.delete()
+        }
+      }
     }
   }
 
@@ -270,6 +285,7 @@ object BrowseTreeCache {
   private data class Snapshot(
     val nodes: Map<String, List<BrowseNode>>,
     val partial: Boolean,
+    val keep: Boolean,
     val profile: String?,
   )
 
@@ -286,6 +302,7 @@ object BrowseTreeCache {
     Snapshot(
       nodes = map,
       partial = root.optBoolean("partial", false),
+      keep = root.optBoolean("keep", false),
       profile = root.optString("profile").takeIf { it.isNotEmpty() },
     )
   } catch (_: Throwable) {

@@ -54,7 +54,7 @@ export function PlaylistArtistHeader({ title, owner, onOwnerPress, description, 
       <View style={[styles.photoFrame, { width, height }]}>
         {!apple ? <>
           <Animated.View style={[StyleSheet.absoluteFill, imageStyle]}>
-            <Cover uri={uri} size={width} style={{ width, height, borderRadius: 0 }} transition={0} />
+            <Cover uri={uri} size={width} square style={{ height }} transition={0} />
           </Animated.View>
           <LinearGradient pointerEvents="none" colors={['#00000020', '#00000000', colors.background]}
             locations={[0, .3, 1]} style={StyleSheet.absoluteFill} />

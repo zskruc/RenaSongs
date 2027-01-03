@@ -24,6 +24,7 @@ import * as SQLite from 'expo-sqlite';
 import type { Album, Playlist, Song } from '@/api/subsonic';
 import type { Remap, RemapPair } from './navidromeRemap';
 import { planRemap, remapAlbum, remapSong } from './navidromeRemap';
+import { recoverAudio, coverFileOwned, musicFileOwned, lyricsOf, type PublishIntent } from './downloadFiles';
 import { timed } from './perfLog';
 import type { DownloadedAlbumMove } from './staleDownloadsPlan';
 
@@ -61,6 +62,7 @@ export interface DlArtist {
 }
 
 const SCHEMA = `
+PRAGMA auto_vacuum = INCREMENTAL;
 PRAGMA journal_mode = WAL;
 -- The write-ahead log is only truncated back down when a checkpoint is told
 -- what size to leave behind; without this it stays at its high water mark for
@@ -80,6 +82,16 @@ CREATE TABLE IF NOT EXISTS songs (
   data TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS songs_album ON songs(album_id);
+-- Persist the personal-store follow-up in the same commit as the ID change.
+-- No title-only association and no extra bridge write per remapped song.
+CREATE TABLE IF NOT EXISTS download_relinks(old_id TEXT PRIMARY KEY NOT NULL,target TEXT NOT NULL, snapshot TEXT NOT NULL);
+CREATE TRIGGER IF NOT EXISTS remember_download_move AFTER UPDATE OF id ON songs WHEN OLD.id<>NEW.id BEGIN
+  INSERT OR REPLACE INTO download_relinks(old_id,target,snapshot) VALUES(OLD.id,NEW.id,NEW.data);
+END;
+CREATE TRIGGER IF NOT EXISTS forget_download_move AFTER DELETE ON songs BEGIN
+  DELETE FROM download_relinks WHERE target=OLD.id;
+END;
+CREATE INDEX IF NOT EXISTS download_move_target ON download_relinks(target);
 CREATE TABLE IF NOT EXISTS albums (
   id TEXT PRIMARY KEY NOT NULL,
   name TEXT,
@@ -99,11 +111,25 @@ CREATE TABLE IF NOT EXISTS artists (
   cover_uri TEXT
 );
 CREATE INDEX IF NOT EXISTS artists_server ON artists(server_id);
+CREATE TABLE IF NOT EXISTS download_imports (name TEXT PRIMARY KEY NOT NULL);
+CREATE TABLE IF NOT EXISTS download_transfers (
+  id TEXT PRIMARY KEY NOT NULL, name TEXT UNIQUE NOT NULL, original INTEGER NOT NULL, data TEXT
+);
+CREATE TABLE IF NOT EXISTS download_deletes (uri TEXT PRIMARY KEY NOT NULL);
+CREATE INDEX IF NOT EXISTS songs_local_uri ON songs(local_uri);
 CREATE TABLE IF NOT EXISTS pending_downloads (id TEXT PRIMARY KEY NOT NULL, data TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS library_download_pages (
+  token TEXT NOT NULL, seq INTEGER NOT NULL, count INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (token, seq)
+);
 `;
 
 /** One handle per profile directory, opened once. */
 const open = new Map<string, Promise<SQLite.SQLiteDatabase>>();
+
+/** Idle maintenance never opens or creates a catalog on its own. */
+export function openedDownloadDb(dir: string): Promise<SQLite.SQLiteDatabase> | undefined {
+  return open.get(dir);
+}
 
 /** The directory already identifies the profile, so the name doesn't have to. */
 const DB_NAME = 'catalog.db';
@@ -114,9 +140,15 @@ async function openDb(dir: string): Promise<SQLite.SQLiteDatabase> {
   // directory and the name as plain text and hands the result to the native
   // open, which knows nothing about `file://`.
   const db = await SQLite.openDatabaseAsync(DB_NAME, {}, dir.replace(/^file:\/\//, ''));
-  await db.execAsync(SCHEMA);
-  await migrateFromJson(dir, db);
-  return db;
+  try {
+    await db.execAsync(SCHEMA);
+    await migrateFromJson(dir, db);
+    await recoverPublished(dir, db);
+    return db;
+  } catch (error) {
+    await db.closeAsync().catch(() => {});
+    throw error;
+  }
 }
 
 function catalogDb(dir: string): Promise<SQLite.SQLiteDatabase> {
@@ -169,12 +201,13 @@ function jsonFile(dir: string): string {
  */
 async function migrateFromJson(dir: string, db: SQLite.SQLiteDatabase): Promise<void> {
   const file = jsonFile(dir);
-  const info = await FileSystem.getInfoAsync(file).catch(() => null);
-  if (!info?.exists) return;
+  if (!(await FileSystem.getInfoAsync(file)).exists) return;
+  const complete = "INSERT OR IGNORE INTO download_imports (name) VALUES ('catalog.json')";
+  if (await db.getFirstAsync("SELECT 1 FROM download_imports WHERE name='catalog.json'")) return;
   // Anything already here means a previous run did this, or the app has been
   // writing to the database since. The file is the stale one.
   const existing = await db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM songs');
-  if ((existing?.n ?? 0) > 0) return;
+  if ((existing?.n ?? 0) > 0) { await db.runAsync(complete); return; }
 
   let parsed: { songs?: Song[]; albums?: DlAlbum[] } = {};
   try {
@@ -183,24 +216,28 @@ async function migrateFromJson(dir: string, db: SQLite.SQLiteDatabase): Promise<
     );
     parsed = JSON.parse(raw) as { songs?: Song[]; albums?: DlAlbum[] };
   } catch {
-    // Unreadable or not JSON: leave it exactly where it is and start empty.
-    return;
+    // Do not advertise a failed read as an empty library or let a new
+    // download silently shadow the previous catalog.
+    throw new Error('Legacy download catalog unavailable');
   }
-  const songs = parsed.songs ?? [];
-  const albums = parsed.albums ?? [];
-  if (songs.length === 0 && albums.length === 0) return;
+  const songs = parsed?.songs ?? [];
+  const albums = parsed?.albums ?? [];
+  if (!parsed || !Array.isArray(songs) || !Array.isArray(albums)
+    || (!Array.isArray(parsed.songs) && !Array.isArray(parsed.albums))) throw new Error('Invalid legacy download catalog');
 
   await timed('catalog migrate write', async () => {
-    await serialized(() =>
-      db.withTransactionAsync(async () => {
-        for (const s of songs) await insertSong(db, s);
-        for (const a of albums) await insertAlbum(db, a);
-      }),
-    );
+    // The catalog handle is not visible until openDb resolves. A caller
+    // opening it inside serialized() must never wait on itself.
+    await db.withTransactionAsync(async () => {
+      for (const s of songs) await insertSong(db, s);
+      for (const a of albums) await insertAlbum(db, a);
+      const after = await db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM songs');
+      if (after?.n !== songs.length) throw new Error('Incomplete download migration');
+      // Record success in the same transaction. A failed backup rename
+      // must not resurrect stale tracks after a user clears the library.
+      await db.runAsync(complete);
+    });
   });
-
-  const after = await db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM songs');
-  if ((after?.n ?? 0) < songs.length) return; // short: keep the file as it is
   await FileSystem.moveAsync({ from: file, to: `${file}.bak` }).catch(() => {});
 }
 
@@ -222,6 +259,11 @@ function serialized<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
+/** Barrier for profile teardown. Never opens an idle database. */
+export async function flushDownloadWrites(): Promise<void> {
+  await writeQueue;
+}
+
 export interface PendingDownload {
   key: string;
   songs: Song[];
@@ -231,19 +273,98 @@ export interface PendingDownload {
 
 const DOWNLOAD_PAUSE_KEY = '@paused';
 
-export async function pendingDownloads(dir: string): Promise<{ paused: boolean; jobs: PendingDownload[] }> {
+// Only a confirmed token is visible to recovery. Staging is disposable,
+// account-scoped, and never deserializes a full collection into JS.
+const LIBRARY_KEY = '@library';
+export interface LibraryDownload { token: string; total: number; completed: number }
+
+export async function stageLibraryPage(dir: string, token: string, seq: number, songs: Song[], current: () => boolean) {
+  return serialized(async () => {
+    if (!current()) return;
+    const db = await catalogDb(dir);
+    if (!current()) return;
+    if (!seq) {
+      // Remove unconfirmed pages left by killing the app during a preview.
+      const saved = await db.getFirstAsync('SELECT id FROM pending_downloads WHERE id = ?', [LIBRARY_KEY]);
+      if (saved) throw new Error('Already downloading this library');
+      await db.runAsync('DELETE FROM library_download_pages');
+    }
+    if (current()) await db.runAsync('INSERT INTO library_download_pages (token, seq, count, data) VALUES (?, ?, ?, ?)',
+      [token, seq, songs.length, JSON.stringify(songs)]);
+  });
+}
+
+export async function discardLibraryPreview(dir: string, token: string) {
+  return serialized(async () => {
+    const db = await catalogDb(dir);
+    await db.runAsync('DELETE FROM library_download_pages WHERE token = ? AND NOT EXISTS (SELECT 1 FROM pending_downloads WHERE id = ?)',
+      [token, LIBRARY_KEY]);
+  });
+}
+
+export async function confirmLibrary(dir: string, plan: LibraryDownload, current: () => boolean) {
+  return serialized(async () => {
+    if (!current()) return false;
+    const db = await catalogDb(dir);
+    const count = await db.getFirstAsync<{ n: number }>('SELECT SUM(count) AS n FROM library_download_pages WHERE token = ?', [plan.token]);
+    if (plan.total < 1 || plan.completed !== 0 || count?.n !== plan.total || !current()) return false;
+    const result = await db.runAsync('INSERT OR IGNORE INTO pending_downloads (id, data) VALUES (?, ?)', [LIBRARY_KEY, JSON.stringify(plan)]);
+    return result.changes === 1;
+  });
+}
+
+export async function nextLibraryPage(dir: string, token: string, after = -1) {
+  const db = await catalogDb(dir);
+  const row = await db.getFirstAsync<{ data: string; seq: number; count: number }>(
+    'SELECT seq, data, count FROM library_download_pages WHERE token = ? AND seq > ? ORDER BY seq LIMIT 1', [token, after]);
+  if (!row) return undefined;
+  const songs = JSON.parse(row.data) as Song[];
+  if (!Array.isArray(songs) || !songs.length || songs.length !== row.count ||
+    !songs.every((s) => typeof s?.id === 'string' && s.id && !s.url && !s.localUri && !s.podcastChannelId)) {
+    throw new Error('Invalid library page');
+  }
+  return { seq: row.seq, songs };
+}
+
+// A crash before this commit just replays the same page. The queue checks
+// the offline index before admission, so completed files never download twice.
+export async function finishLibraryPage(dir: string, plan: LibraryDownload, seq: number, current: () => boolean, retry: Song[] = []) {
+  return serialized(async () => {
+    if (!current()) return;
+    const db = await catalogDb(dir);
+    if (!current()) return;
+    await db.withTransactionAsync(async () => {
+      const row = retry.length
+        ? await db.runAsync('UPDATE library_download_pages SET count = ?, data = ? WHERE token = ? AND seq = ?',
+          [retry.length, JSON.stringify(retry), plan.token, seq])
+        : await db.runAsync('DELETE FROM library_download_pages WHERE token = ? AND seq = ?', [plan.token, seq]);
+      if (row.changes !== 1) throw new Error('Library page changed');
+      if (plan.completed === plan.total) await db.runAsync('DELETE FROM pending_downloads WHERE id = ?', [LIBRARY_KEY]);
+      else await db.runAsync('UPDATE pending_downloads SET data = ? WHERE id = ?', [JSON.stringify(plan), LIBRARY_KEY]);
+    });
+  });
+}
+
+export async function pendingDownloads(dir: string): Promise<{ paused: boolean; jobs: PendingDownload[]; library?: LibraryDownload }> {
   const db = await catalogDb(dir);
   const rows = await db.getAllAsync<{ id: string; data: string }>('SELECT id, data FROM pending_downloads ORDER BY rowid');
   const jobs: PendingDownload[] = [];
+  let library: LibraryDownload | undefined;
   for (const row of rows) {
     if (row.id === DOWNLOAD_PAUSE_KEY) continue;
     try {
+      if (row.id === LIBRARY_KEY) {
+        const plan = JSON.parse(row.data) as LibraryDownload;
+        if (typeof plan?.token === 'string' && plan.token && Number.isSafeInteger(plan.total)
+          && Number.isSafeInteger(plan.completed) && plan.completed >= 0 && plan.completed < plan.total) library = plan;
+        continue;
+      }
       const job = JSON.parse(row.data) as PendingDownload;
       if (job.key === row.id && Array.isArray(job.albums) && Array.isArray(job.songs)
         && job.songs.every((song) => typeof song?.id === 'string' && !!song.id && !song.url && !song.localUri)) jobs.push(job);
     } catch { /* The rest of a profile's valid jobs can be recovered. */ }
   }
-  return { paused: rows.some((row) => row.id === DOWNLOAD_PAUSE_KEY), jobs };
+  return { paused: rows.some((row) => row.id === DOWNLOAD_PAUSE_KEY), jobs, library };
 }
 
 export async function savePendingDownload(dir: string, job: PendingDownload, current: () => boolean): Promise<void> {
@@ -267,11 +388,85 @@ export async function setPendingDownloadsPaused(dir: string, paused: boolean, cu
 export async function removePendingDownload(dir: string, id: string | null): Promise<void> {
   return serialized(async () => {
     const db = await catalogDb(dir);
-    if (id === null) await db.runAsync('DELETE FROM pending_downloads');
+    if (id === null) await db.withTransactionAsync(async () => {
+      await db.runAsync('DELETE FROM pending_downloads');
+      await db.runAsync('DELETE FROM library_download_pages');
+      await db.runAsync('DELETE FROM download_transfers WHERE data IS NULL');
+    });
     else await db.runAsync('DELETE FROM pending_downloads WHERE id = ?', [id]);
   });
 }
 
+
+/** Persist a private temporary name only. The Android writer puts the validator
+ * next to those bytes, which avoids persisting expiring stream credentials. */
+export async function resumableParts(dir: string) {
+  const db = await catalogDb(dir);
+  const rows = await db.getAllAsync<{ id: string; name: string }>(
+    'SELECT id, name FROM download_transfers WHERE original=1 AND data IS NULL');
+  return new Map(rows.map(({ id, name }) => [id, name]));
+}
+
+export async function savedPart(dir: string, id: string) {
+  const db = await catalogDb(dir);
+  return (await db.getFirstAsync<{ name: string }>(
+    'SELECT name FROM download_transfers WHERE id=? AND original=1 AND data IS NULL', [id]))?.name;
+}
+
+export async function rememberPart(dir: string, id: string, part: string, original: boolean, current: () => boolean) {
+  const db = await catalogDb(dir);
+  await serialized(async () => {
+    if (!current()) return;
+    const saved = await db.runAsync(
+      `INSERT INTO download_transfers (id,name,original) VALUES(?,?,?)
+       ON CONFLICT(id) DO UPDATE SET name=excluded.name,original=excluded.original
+       WHERE download_transfers.data IS NULL`, [id, part.slice((dir + 'files/').length), original ? 1 : 0]);
+    if (saved.changes !== 1) throw new Error('Pending audio publish');
+  });
+}
+
+export async function prepareAudioPublish(dir: string, part: string, song: Song) {
+  const db = await catalogDb(dir);
+  await serialized(async () => {
+    const saved = await db.runAsync('UPDATE download_transfers SET data=? WHERE id=? AND name=?',
+      [JSON.stringify(song), song.id, part.slice((dir + 'files/').length)]);
+    if (saved.changes !== 1) throw new Error('Download owner changed');
+  });
+}
+
+export async function forgetPart(dir: string, id: string, part: string) {
+  const db = await catalogDb(dir);
+  await serialized(() => db.runAsync('DELETE FROM download_transfers WHERE id=? AND name=?',
+    [id, part.slice((dir + 'files/').length)]));
+}
+
+/** The DB is still opening: no other writer can race this replay and there
+ * is no nested acquisition of the shared serial write queue. */
+async function recoverPublished(dir: string, db: SQLite.SQLiteDatabase) {
+  const intents = await db.getAllAsync<PublishIntent>('SELECT id, name, data FROM download_transfers WHERE data IS NOT NULL');
+  for (const intent of intents) {
+    let song: Song | undefined;
+    try { song = await recoverAudio(FileSystem, dir, intent); }
+    catch {
+      // Keep the durable intent for another open. One inaccessible file
+      // must not take all other downloaded songs offline.
+      continue;
+    }
+    await db.withTransactionAsync(async () => {
+      if (song && !(await db.getFirstAsync('SELECT 1 FROM songs WHERE id=?', [song.id]))) await insertSong(db, song);
+      // A file that cannot be positively identified remains on disk for review.
+      // Its ordinary persisted queue entry may download a fresh copy.
+      await db.runAsync('DELETE FROM download_transfers WHERE id=? AND name=?', [intent.id, intent.name]);
+    });
+  }
+}
+
+export async function fileActivity(dir: string) {
+  const db = await catalogDb(dir);
+  const transfers = await db.getAllAsync<{ name: string }>('SELECT name FROM download_transfers');
+  const count = await db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM download_deletes');
+  return { protectedNames: new Set(transfers.map(t => t.name)), pendingDeletes: count?.n ?? 0 };
+}
 
 async function insertSong(db: SQLite.SQLiteDatabase, s: Song): Promise<void> {
   await db.runAsync(
@@ -314,13 +509,18 @@ async function insertAlbum(db: SQLite.SQLiteDatabase, a: DlAlbum): Promise<void>
 /** Adds songs and albums. What is already there is replaced, not duplicated. */
 export async function addToCatalog(
   dir: string,
-  changes: { songs?: Song[]; albums?: DlAlbum[] },
+  changes: { songs?: Song[]; albums?: DlAlbum[]; publishedPart?: string },
 ): Promise<void> {
   const { songs = [], albums = [] } = changes;
   if (songs.length === 0 && albums.length === 0) return;
   const db = await catalogDb(dir);
   await serialized(() =>
     db.withTransactionAsync(async () => {
+      if (changes.publishedPart) {
+        const done = await db.runAsync('DELETE FROM download_transfers WHERE id=? AND name=? AND data IS NOT NULL',
+          [songs[0].id, changes.publishedPart.slice((dir + 'files/').length)]);
+        if (done.changes !== 1) throw new Error('Download publication superseded');
+      }
       for (const s of songs) await insertSong(db, s);
       for (const a of albums) await insertAlbum(db, a);
     }),
@@ -435,51 +635,104 @@ function chunked<T>(items: T[], size = PARAM_CHUNK): T[][] {
   return out;
 }
 
-/** Removes songs, and any album left without them, but for the ones in `coming`:
- *  an album being downloaded has its row before its first song. Returns what
- *  was removed, so the caller can delete the files those rows pointed at. */
-export async function removeFromCatalog(
-  dir: string,
-  ids: string[],
-  coming: ReadonlySet<string> = new Set(),
-): Promise<{ songs: Song[]; albums: DlAlbum[] }> {
-  if (ids.length === 0) return { songs: [], albums: [] };
+/** Persist the exact app-owned paths in the same transaction as removing the
+ * catalog rows. Interrupted or failed unlinks can then be retried on startup. */
+async function retireFiles(db: SQLite.SQLiteDatabase, dir: string, audio: string[], covers: string[]) {
+  const paths = new Set<string>();
+  for (const uri of audio) if (musicFileOwned(dir, uri)) {
+    paths.add(uri);
+    paths.add(lyricsOf(uri));
+  }
+  for (const uri of covers) if (coverFileOwned(dir, uri)) paths.add(uri);
+  for (const batch of chunked([...paths])) {
+    await db.runAsync('INSERT OR IGNORE INTO download_deletes(uri) VALUES ' + batch.map(() => '(?)').join(','), batch);
+  }
+}
+
+/** Ignore unknown paths and check for a new owner before each cleanup batch.
+ * A track cover can be shared across albums. Keep failed deletes durable. */
+export async function retryFileDeletes(dir: string, current: () => boolean, max = Infinity) {
   const db = await catalogDb(dir);
-
-  const songs: Song[] = [];
-  for (const part of chunked(ids)) {
-    const marks = part.map(() => '?').join(',');
-    const rows = await db.getAllAsync<{ data: string }>(
-      `SELECT data FROM songs WHERE id IN (${marks})`,
-      part,
-    );
-    for (const r of rows) songs.push(JSON.parse(r.data) as Song);
-  }
-  if (songs.length === 0) return { songs: [], albums: [] };
-
-  await serialized(() =>
-    db.withTransactionAsync(async () => {
-      for (const part of chunked(ids)) {
-        const marks = part.map(() => '?').join(',');
-        await db.runAsync(`DELETE FROM songs WHERE id IN (${marks})`, part);
+  return serialized(async () => {
+    const rows = await db.getAllAsync<{ uri: string }>('SELECT uri FROM download_deletes ORDER BY rowid LIMIT ?',
+      [Number.isFinite(max) ? max : -1]);
+    if (!rows.length) return 0;
+    const live = new Set<string>();
+    const coversNeeded = rows.some(({ uri }) => coverFileOwned(dir, uri));
+    if (coversNeeded) {
+      for (const { cover_uri } of await db.getAllAsync<{ cover_uri: string }>(
+        'SELECT cover_uri FROM artists WHERE cover_uri IS NOT NULL UNION SELECT cover_uri FROM albums WHERE cover_uri IS NOT NULL')) live.add(cover_uri);
+      for (const row of await db.getAllAsync<{ data: string }>("SELECT data FROM albums WHERE data LIKE '%trackCovers%'")) {
+        const album = JSON.parse(row.data) as DlAlbum;
+        for (const uri of Object.values(album.trackCovers ?? {})) live.add(uri);
       }
-    }),
-  );
+    }
+    // A previous pass might have removed the audio and failed only on
+    // its sidecar. Probe each basename against the live URI index, including
+    // other audio formats which can share a legacy lyric file.
+    const stems = new Set(rows.filter(({ uri }) => musicFileOwned(dir, uri))
+      .map(row => row.uri.slice(0, row.uri.lastIndexOf('.'))));
+    for (const part of chunked([...stems])) {
+      const owned = await db.getAllAsync<{ local_uri: string }>(
+        'WITH paths(lo,hi) AS (VALUES ' + part.map(() => '(?,?)').join(',') +
+        ') SELECT local_uri FROM paths CROSS JOIN songs WHERE local_uri >= lo AND local_uri < hi',
+        part.flatMap(stem => [stem + '.', stem + '/']));
+      for (const row of owned) { live.add(row.local_uri); live.add(lyricsOf(row.local_uri)); }
+    }
+    let failed = 0;
+    for (let i = 0; i < rows.length; i += 24) {
+      if (!current()) throw new Error('Download owner changed');
+      const done: string[] = [];
+      await Promise.all(rows.slice(i, i + 24).map(async ({ uri }) => {
+        if (!live.has(uri) && (musicFileOwned(dir, uri) || coverFileOwned(dir, uri))) {
+          try { await FileSystem.deleteAsync(uri, { idempotent: true }); }
+          catch { failed++; return; }
+        }
+        done.push(uri);
+      }));
+      if (done.length) await db.runAsync('DELETE FROM download_deletes WHERE uri IN (' + done.map(() => '?').join(',') + ')', done);
+    }
+    return failed;
+  });
+}
 
-  // Now that they are gone, whichever albums are left with nothing. Asked
-  // after the fact rather than predicted, so it needs no parameters at all.
-  const empty = (
-    await db.getAllAsync<{ id: string; data: string }>(
-      `SELECT id, data FROM albums WHERE id NOT IN
-         (SELECT DISTINCT album_id FROM songs WHERE album_id IS NOT NULL)`,
-    )
-  ).filter((a) => !coming.has(a.id));
-  for (const part of chunked(empty.map((a) => a.id))) {
-    await serialized(() =>
-      db.runAsync(`DELETE FROM albums WHERE id IN (${part.map(() => '?').join(',')})`, part),
-    );
-  }
-  return { songs, albums: empty.map((r) => JSON.parse(r.data) as DlAlbum) };
+/** Removes songs and any album left without them, excluding albums being
+ * prepared for an incoming batch. No filesystem operation is inside this transaction. */
+export async function removeFromCatalog(
+  dir: string, ids: string[], coming: ReadonlySet<string> = new Set(), expected?: Readonly<Record<string, string>>,
+): Promise<{ songs: Pick<Song, 'id' | 'localUri'>[]; albums: DlAlbum[] }> {
+  if (!ids.length) return { songs: [], albums: [] };
+  const db = await catalogDb(dir);
+  const songs: Pick<Song, 'id' | 'localUri'>[] = [], albums: DlAlbum[] = [];
+  await serialized(() => db.withTransactionAsync(async () => {
+    for (const part of chunked(ids)) {
+      const marks = part.map(() => '?').join(',');
+      const rows = await db.getAllAsync<{ id: string; local_uri: string | null }>(
+        `SELECT id,local_uri FROM songs WHERE id IN (${marks})`, part);
+      for (const row of rows) {
+        if (expected && row.local_uri !== expected[row.id]) throw new Error('Downloaded track changed');
+        songs.push({ id: row.id, localUri: row.local_uri ?? undefined });
+      }
+      await db.runAsync(`DELETE FROM songs WHERE id IN (${marks})`, part);
+    }
+    if (!songs.length) return;
+    const empty = (await db.getAllAsync<{ id: string; data: string }>(
+      'SELECT id,data FROM albums WHERE id NOT IN (SELECT DISTINCT album_id FROM songs WHERE album_id IS NOT NULL)',
+    )).filter(a => !coming.has(a.id));
+    for (const row of empty) albums.push(JSON.parse(row.data) as DlAlbum);
+    for (const part of chunked(empty.map(a => a.id))) {
+      await db.runAsync(`DELETE FROM albums WHERE id IN (${part.map(() => '?').join(',')})`, part);
+    }
+    const artists = await db.getAllAsync<{ cover_uri: string | null }>(
+      'SELECT cover_uri FROM artists WHERE id NOT IN (SELECT DISTINCT artist_id FROM albums WHERE artist_id IS NOT NULL)');
+    if (artists.length) await db.runAsync(
+      'DELETE FROM artists WHERE id NOT IN (SELECT DISTINCT artist_id FROM albums WHERE artist_id IS NOT NULL)');
+    await retireFiles(db, dir, songs.map(s => s.localUri ?? ''), [
+      ...albums.flatMap(a => [a.coverUri ?? '', ...Object.values(a.trackCovers ?? {})]),
+      ...artists.map(a => a.cover_uri ?? ''),
+    ]);
+  }));
+  return { songs, albums };
 }
 
 // ── Reading ─────────────────────────────────────────────────────────────────
@@ -836,30 +1089,6 @@ export async function serverIdOfArtist(dir: string, id: string): Promise<string 
   return row?.server_id ?? undefined;
 }
 
-/**
- * Artists whose last album has just gone. Returned before they are deleted, so
- * the caller can take their picture off the disk as well.
- */
-export async function dropEmptyArtists(dir: string): Promise<DlArtist[]> {
-  const db = await catalogDb(dir);
-  const rows = await db.getAllAsync<{ id: string; name: string | null; cover_uri: string | null }>(
-    `SELECT id, name, cover_uri FROM artists WHERE id NOT IN
-       (SELECT DISTINCT artist_id FROM albums WHERE artist_id IS NOT NULL)`,
-  );
-  if (rows.length === 0) return [];
-  await serialized(() =>
-    db.runAsync(
-      `DELETE FROM artists WHERE id NOT IN
-         (SELECT DISTINCT artist_id FROM albums WHERE artist_id IS NOT NULL)`,
-    ),
-  );
-  return rows.map((r) => ({
-    id: r.id,
-    name: r.name ?? '',
-    coverUri: r.cover_uri ?? undefined,
-  }));
-}
-
 /** How many songs there are, without reading any of them. */
 export async function songCount(dir: string): Promise<number> {
   const db = await catalogDb(dir);
@@ -955,7 +1184,7 @@ export async function relocateDownloadedAlbum(dir: string, move: DownloadedAlbum
     const ids = new Map([[move.from, move.to], ...move.songs.map((song) => [song.from, song.to] as const)]);
     const remap = (id: string) => ids.get(id) ?? id;
     if (ids.size !== move.songs.length + 1 || new Set(ids.values()).size !== ids.size
-      || [...ids.values()].some((id) => ids.has(id))) return false;
+      || [...ids.values()].some((id) => ids.has(id) && !(move.from === move.to && id === move.to))) return false;
     const check = () => { if (!current()) throw new Error('Download owner changed'); };
     let moved = false;
     await db.withTransactionAsync(async () => {
@@ -963,7 +1192,9 @@ export async function relocateDownloadedAlbum(dir: string, move: DownloadedAlbum
       const album = await db.getFirstAsync<{ id: string; data: string }>('SELECT id, data FROM albums WHERE id IN (?, ?) ORDER BY id = ? DESC LIMIT 1', [move.from, move.to, move.to]);
       if (!album || album.id !== move.from) return;
       const rows = await db.getAllAsync<{ id: string; data: string; local_uri: string | null }>('SELECT id, data, local_uri FROM songs WHERE album_id = ?', [move.from]);
-      if (rows.length !== mappings.size || rows.some((row) => row.local_uri !== mappings.get(row.id)?.localUri)) return;
+      const changingAlbum = move.from !== move.to;
+      if ((changingAlbum && rows.length !== mappings.size)
+        || rows.filter(row => mappings.get(row.id)?.localUri === row.local_uri).length !== mappings.size) return;
       const targets = move.songs.map((song) => song.to);
       const conflict = await db.getFirstAsync<{ id: string }>(`SELECT id FROM songs WHERE id IN (${targets.map(() => '?').join(',')}) LIMIT 1`, targets);
       if (conflict) return;
@@ -973,6 +1204,7 @@ export async function relocateDownloadedAlbum(dir: string, move: DownloadedAlbum
       saved.coverArt = remapCover(saved.coverArt);
       if (saved.trackCovers) saved.trackCovers = Object.fromEntries(Object.entries(saved.trackCovers).map(([cover, file]) => [remap(cover), file]));
       for (const row of rows) {
+        if (!mappings.has(row.id)) continue;
         check();
         const song = remapSong(JSON.parse(row.data) as Song, remap);
         song.coverArt = remapCover(song.coverArt);
@@ -1088,4 +1320,25 @@ export async function remapCatalogIds(
   );
 
   return { songs: songUpdates.length, albums: albumUpdates.length };
+}
+
+
+/** Resume the cross-store portion of an already committed catalog repair.
+ * Neither a newly reused old ID nor a replaced download can inherit a move. */
+export async function pendingDownloadRelinks(dir: string) {
+  const db = await catalogDb(dir);
+  const rows = await db.getAllAsync<{ old_id: string; snapshot: string }>(
+    'SELECT r.old_id,r.snapshot FROM download_relinks r JOIN songs s ON s.id=r.target AND s.data=r.snapshot'
+    + ' WHERE NOT EXISTS (SELECT 1 FROM songs WHERE id=r.old_id) ORDER BY r.old_id LIMIT 100');
+  return rows.map(row => ({ from: row.old_id, song: JSON.parse(row.snapshot) as Song, snapshot: row.snapshot }));
+}
+
+export async function finishDownloadRelinks(dir: string, moves: Awaited<ReturnType<typeof pendingDownloadRelinks>>, current: () => boolean) {
+  const db = await catalogDb(dir);
+  await serialized(() => db.withTransactionAsync(async () => {
+    for (const move of moves) {
+      if (!current()) throw new Error('Download owner changed');
+      await db.runAsync('DELETE FROM download_relinks WHERE old_id=? AND snapshot=?', [move.from, move.snapshot]);
+    }
+  }));
 }

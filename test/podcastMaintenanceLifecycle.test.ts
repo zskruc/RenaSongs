@@ -27,6 +27,7 @@ function harness() {
   const finish: (() => void)[] = [];
   const hook = source('src/hooks/usePodcastStorageMaintenance.ts', { react: React, 'react-native': { AppState: app },
     '@/lib/podcastMaintenanceScheduler': scheduler,
+    '@/store/settings': { useSettings: { getState: () => ({ hydrated: true, podcastCacheLimitMb: 128 }) } },
     '@/lib/podcastStorage': { runPodcastMaintenance: (options: any) => {
       calls.push(options); return new Promise<void>((resolve) => finish.push(resolve));
     } },
@@ -149,4 +150,56 @@ test('actual visit hook fences pending and final-exit writes across account swit
     assert.equal(h.lease.protectedPodcastStorageChannels('hashed-B').has('show'), true);
     await h.show(undefined); assert.equal(h.lease.protectedPodcastStorageChannels('hashed-B').size, 0);
   } finally { await h.close(); }
+});
+
+test('subscription hook leaves startup alone, handles Home pulls and reconnects, and never scans in background or manual offline', async () => {
+  const a = { id: 'A' }, b = { id: 'B' };
+  const auth = createStore(() => ({ auth: a, offline: false, autoOffline: false }));
+  const network = createStore(() => ({ connected: true }));
+  const listeners = new Set<(value: string) => void>();
+  const app = { currentState: 'active', addEventListener: (_name: string, callback: (state: string) => void) => {
+    listeners.add(callback); return { remove: () => listeners.delete(callback) };
+  } };
+  const timers = new Map<number, { run: () => void; delay: number }>();
+  const calls: any[] = [];
+  let sequence = 0, release: (() => void) | undefined, block = false;
+  const hook = source('src/hooks/usePodcastAutoRefresh.ts', {
+    react: React, 'react-native': { AppState: app }, '@/store/networkType': { useNetworkType: network },
+    '@/store/auth': { useAuthStore: auth, profileScopeId: () => auth.getState().auth.id },
+    '@/api/podcasts': { refreshStaleFavoriteShows: async (options: any) => {
+      calls.push(options); if (block) await new Promise<void>(resolve => { release = resolve; });
+    } },
+  }, {
+    setTimeout(run: () => void, delay: number) { const id = ++sequence; timers.set(id, { run, delay }); return id; },
+    clearTimeout(id: number) { timers.delete(id); },
+  });
+  const fire = async () => act(async () => {
+    const next = timers.entries().next().value!; timers.delete(next[0]); next[1].run();
+  });
+  const state = (value: string) => { app.currentState = value; for (const listener of listeners) listener(value); };
+  const timer = () => { assert.equal(timers.size, 1); return [...timers.values()][0].delay; };
+  let root!: ReactTestRenderer;
+  function Component() { hook.usePodcastAutoRefresh(true); return null; }
+  try {
+    await act(async () => { root = create(React.createElement(Component)); });
+    assert.equal(calls.length, 0); assert.equal(timer(), 4000);
+    await fire(); assert.equal(calls[0].expectedProfile, 'A'); assert.equal(timer(), 30 * 60_000);
+    state('background'); assert.equal(timers.size, 0); hook.requestPodcastHomeRefresh(); assert.equal(calls.length, 1);
+    state('active'); assert.ok(timer() > 25 * 60_000, 'short foreground switches do not wake SQLite repeatedly');
+    await act(async () => { hook.requestPodcastHomeRefresh(); });
+    assert.equal(calls[1].home, true);
+    network.setState({ connected: false }); network.setState({ connected: true });
+    assert.equal(timer(), 1000);
+    block = true; await fire(); assert.equal(calls[2].current(), true);
+    state('background'); assert.equal(calls[2].signal.aborted, true);
+    release?.(); await act(async () => {}); assert.equal(timers.size, 0);
+    state('active'); await act(async () => { auth.setState({ auth: b }); });
+    assert.equal(timer(), 4000); await fire(); assert.equal(calls[3].expectedProfile, 'B');
+    await act(async () => { auth.setState({ offline: true }); release?.(); });
+    assert.equal(calls[3].signal.aborted, true); assert.equal(timers.size, 0);
+    hook.requestPodcastHomeRefresh(); assert.equal(calls.length, 4);
+    await act(async () => { auth.setState({ autoOffline: true }); });
+    assert.equal(timer(), 4000, 'an unreachable music server does not block public RSS');
+  } finally { await act(async () => { root.unmount(); release?.(); }); }
+  assert.equal(timers.size, 0); assert.equal(listeners.size, 0);
 });

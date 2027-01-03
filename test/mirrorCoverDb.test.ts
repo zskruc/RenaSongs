@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
+import * as playlistIndex from '../src/lib/catalog/playlistIndex';
 
 const executable = ts.transpileModule(readFileSync(new URL('../src/lib/mirrorDb.ts', import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -16,6 +17,7 @@ function harness() {
   const state = { failBatch: 0 };
   const statements: string[] = [];
   const db = {
+    getFirstAsync: async () => ({ present: 1 }),
     execAsync: async (sql: string) => {
       statements.push(sql);
       if (sql.startsWith('ALTER TABLE covers')) {
@@ -45,6 +47,7 @@ function harness() {
   };
   const dependencies: Record<string, unknown> = {
     'expo-file-system/legacy': { makeDirectoryAsync: async () => {}, getInfoAsync: async () => ({ exists: false }) },
+    './catalog/playlistIndex': playlistIndex,
     'expo-sqlite': { openDatabaseAsync: async () => db },
     './navidromeRemap': {}, './perfLog': { timed: (_name: string, work: () => unknown) => work() },
   };

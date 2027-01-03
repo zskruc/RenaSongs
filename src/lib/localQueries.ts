@@ -6,16 +6,18 @@ import * as FileSystem from 'expo-file-system/legacy';
 
 import { tg } from '@/i18n';
 import { profileScopeId, useAuthStore } from '@/store/auth';
-import { usePlayCounts } from '@/store/playCounts';
+import { relinkLocalPlayCounts, usePlayCounts } from '@/store/playCounts';
 import { usePlayHistory } from '@/store/playHistory';
 import { type Album, type Artist, type ArtistInfo, type FolderContents, type GuestAlbum, type MusicFolder, type Playlist, type SearchResult, type Song, type SongListSort, type StarType, type Starred } from '@/api/subsonic';
 import { byFolderName } from '@/lib/librarySort';
 import { albumEditionSearchText } from './albumEdition';
 import { queryClient } from '@/lib/query';
-import { deleteItem, getItem, setItem, setItemStrict } from '@/lib/storage';
+import { getItem, setItemStrict } from '@/lib/storage';
 import { activeServerDir, getDownloadShelf, getDownloadsCatalog } from '@/store/downloads';
 import * as Cat from './downloadsDb';
 import * as LocalCat from './localDb';
+import { appendPlaylistTrack, nativePlaylists, playlistDatabase, playlistRecords, relinkPlaylists, readImportMark, commitPlaylists,
+  type LocalPlaylistRec, type ImportMark } from './localPlaylistDb';
 import { createLocalRefreshScheduler } from './localRefreshScheduler';
 import {
   ensureScanned,
@@ -34,9 +36,9 @@ import {
   UNKNOWN_ALBUM,
   UNKNOWN_ARTIST,
 } from './localLibrary';
-import { baseOf, buildM3u, commonRoot, dirOf, folderTree, m3uMatcher, parseM3u, pathOfTree, pathOfUri, type FolderNode } from './localPaths';
+import { baseOf, buildM3u, dirOf, m3uMatcher, parseM3u, pathOfTree, pathOfUri } from './localPaths';
 
-// Local favorites and playlists are PER PROFILE (each account/profile has its
+// Local favorites and legacy playlists are PER PROFILE (each account/profile has its
 // own): stored under `<base>.<profile hash>`. The bare base key is the old
 // (shared) version; only the local profile inherits it (migration).
 const FAVS_KEY = 'resonus.localFavorites';
@@ -61,27 +63,25 @@ let favCacheKey: string | null = null;
 async function loadFavs(): Promise<LocalFavStore> {
   const key = favsKey();
   if (favCache && favCacheKey === key) return favCache;
-  favCacheKey = key;
-  try {
-    // The local profile inherits the favorites from the old (global) key until
-    // something changes; every other profile starts empty.
-    const raw =
-      (await getItem(key)) ??
-      (profileScopeId() === 'local' ? await getItem(FAVS_KEY) : null);
-    favCache = raw ? (JSON.parse(raw) as LocalFavStore) : { songs: [], albums: [], artists: [] };
-  } catch {
-    favCache = { songs: [], albums: [], artists: [] };
+  const epoch = sourceEpoch, local = profileScopeId() === 'local', before = favCache;
+  const raw = await getItem(key) ?? (local ? await getItem(FAVS_KEY) : null);
+  const value = raw === null ? { songs: [], albums: [], artists: [] } : JSON.parse(raw);
+  if (!['songs', 'albums', 'artists'].every(k => Array.isArray(value?.[k]) && value[k].every((id: unknown) => typeof id === 'string'))) {
+    throw new Error('Invalid local favorites');
   }
-  return favCache;
+  if (epoch !== sourceEpoch || key !== favsKey()) throw new Error('Favorites profile changed');
+  if (before !== favCache && favCache && favCacheKey === key) return favCache;
+  favCacheKey = key;
+  favCache = value;
+  return value as LocalFavStore;
 }
 
-async function saveFavs(favs: LocalFavStore) {
+async function saveFavs(favs: LocalFavStore, current: () => boolean) {
+  if (!current()) throw new Error('Favorites profile changed');
   const key = favsKey();
-  favCache = favs;
-  favCacheKey = key;
-  await setItem(key, JSON.stringify(favs));
-  // Migration: now that we write under the profile key, drop the inherited global one.
-  if (profileScopeId() === 'local') await deleteItem(FAVS_KEY);
+  await setItemStrict(key, JSON.stringify(favs));
+  if (current()) { favCache = favs; favCacheKey = key; }
+  else clearLocalFavs();
 }
 
 /**
@@ -96,32 +96,20 @@ async function saveFavs(favs: LocalFavStore) {
  */
 export async function starLocal(id: string, type?: StarType) {
   if (type === 'playlist') return;
-  const favs = await loadFavs();
-  if (type === 'album' || type === 'artist') {
-    const key = type === 'album' ? 'albums' : 'artists';
-    if (!favs[key].includes(id)) {
-      favs[key].push(id);
-      await saveFavs(favs);
-    }
-  } else {
-    if (!favs.songs.includes(id)) {
-      favs.songs.push(id);
-      await saveFavs(favs);
-    }
-  }
+  return withPlaylistWrite(async (_, current) => {
+    const favs = await loadFavs();
+    const key = type === 'album' ? 'albums' : type === 'artist' ? 'artists' : 'songs';
+    if (!favs[key].includes(id)) await saveFavs({ ...favs, [key]: [...favs[key], id] }, current);
+  });
 }
 
-/** See `starLocal`: a playlist is not one of the three lists here. */
 export async function unstarLocal(id: string, type?: StarType) {
   if (type === 'playlist') return;
-  const favs = await loadFavs();
-  if (type === 'album' || type === 'artist') {
-    const key = type === 'album' ? 'albums' : 'artists';
-    favs[key] = favs[key].filter((x) => x !== id);
-  } else {
-    favs.songs = favs.songs.filter((x) => x !== id);
-  }
-  await saveFavs(favs);
+  return withPlaylistWrite(async (_, current) => {
+    const favs = await loadFavs();
+    const key = type === 'album' ? 'albums' : type === 'artist' ? 'artists' : 'songs';
+    await saveFavs({ ...favs, [key]: favs[key].filter(x => x !== id) }, current);
+  });
 }
 
 /**
@@ -133,7 +121,6 @@ export function resetLocalLoading(): void {
   loadingPromise = null;
   scanning = null;
   sourceEpoch++;
-  tree = null;
 }
 
 /** Clears the favorites cache (on source change). */
@@ -310,10 +297,10 @@ export async function rescan(): Promise<void> {
     if (!src || !ticket.current()) return false;
     const changed = await refreshSource(ticket.mode, ticket.uris, true, ticket.current);
     if (!ticket.current()) return false;
-    tree = null;
+    const relinked = nativePlaylists && await repairLocalLinks(src, ticket.current);
     const imported = await importPlaylistFiles(src, localPlaylistFiles(ticket.mode, ticket.uris), ticket.current);
     if (ticket.current()) void queryClient.invalidateQueries();
-    return changed || imported;
+    return changed || imported || relinked;
   });
 }
 
@@ -326,10 +313,10 @@ export function refreshLocal(force = false): Promise<boolean> {
     if (!src || !ticket.current()) return false;
     const changed = await refreshSource(ticket.mode, ticket.uris, false, ticket.current);
     if (!ticket.current()) return false;
-    if (changed) tree = null;
+    const relinked = nativePlaylists && await repairLocalLinks(src, ticket.current);
     const imported = await importPlaylistFiles(src, localPlaylistFiles(ticket.mode, ticket.uris), ticket.current);
-    if (ticket.current() && (changed || imported)) void queryClient.invalidateQueries();
-    return ticket.current() && (changed || imported);
+    if (ticket.current() && (changed || imported || relinked)) void queryClient.invalidateQueries();
+    return ticket.current() && (changed || imported || relinked);
   });
 }
 
@@ -345,19 +332,6 @@ export async function localInfo(): Promise<{ songs: number; checkedAt: number } 
 
 // ── Folders ─────────────────────────────────────────────────────────────────
 
-/** The folders with music in them, worked out once per catalog: ids and paths
- *  only, never the songs. */
-let tree: { name: string; map: Map<string, FolderNode> } | null = null;
-
-async function localTree(src: LocalCat.Source, current: () => boolean): Promise<Map<string, FolderNode>> {
-  if (!current()) throw new Error('Local music source changed');
-  if (tree?.name === src.name) return tree.map;
-  const map = folderTree(await LocalCat.songUris(src));
-  if (!current()) throw new Error('Local music source changed');
-  tree = { name: src.name, map };
-  return map;
-}
-
 export async function getMusicFolders(): Promise<MusicFolder[]> {
   const ticket = sourceTicket();
   if (!ticket) return [];
@@ -367,25 +341,41 @@ export async function getMusicFolders(): Promise<MusicFolder[]> {
     return ticket.uris.map((uri) => ({ id: pathOfTree(uri), name: folderNameFromUri(uri) }))
       .sort((a, b) => byFolderName(a.name, b.name));
   }
-  const root = commonRoot(await localTree(src, ticket.current));
+  const root = await LocalCat.folderRoot(src);
   return ticket.current() ? [{ id: root, name: baseOf(root) || root }] : [];
 }
 
-export async function getMusicDirectory(id: string): Promise<FolderContents> {
+export async function getMusicDirectoryPage(id: string, offset: number, limit = 60): Promise<FolderContents & { nextOffset?: number }> {
   const ticket = sourceTicket();
   const empty = { id, name: baseOf(id), dirs: [], songs: [] };
   if (!ticket) return empty;
   const src = await localSrc();
   if (!src || !ticket.current()) return empty;
-  const map = await localTree(src, ticket.current), node = map.get(id);
-  if (!node) return empty;
-  const found = await LocalCat.songsByIds(src, node.songs);
-  if (!ticket.current()) return empty;
-  const songs = node.songs.map((songId) => found.get(songId)).filter((song): song is Song => !!song)
-    .sort((a, b) => (a.discNumber ?? 1) - (b.discNumber ?? 1) || (a.track ?? Infinity) - (b.track ?? Infinity) || a.title.localeCompare(b.title));
-  const dirs = [...node.dirs].map((path) => ({ id: path, name: baseOf(path), coverArt: map.get(path)?.albumId }))
-    .sort((a, b) => byFolderName(a.name, b.name));
-  return { id, name: baseOf(id), dirs, songs };
+  const page = await LocalCat.localFolderPage(src, id, offset, limit);
+  if (!ticket.current()) throw new Error('Local music source changed');
+  return { id, name: baseOf(id), ...page };
+}
+
+export async function getMusicDirectorySongs(id: string, descendants?: { count: number; offset: number }): Promise<Song[]> {
+  const ticket = sourceTicket();
+  if (!ticket) return [];
+  const src = await localSrc();
+  if (!src || !ticket.current()) return [];
+  const songs = descendants
+    ? await LocalCat.folderDescendantSongs(src, id, descendants.count, descendants.offset)
+    : await LocalCat.folderSongs(src, id);
+  if (!ticket.current()) throw new Error('Local music source changed');
+  return songs;
+}
+
+export async function getLocalSong(id: string): Promise<Song | undefined> {
+  const ticket = sourceTicket();
+  if (!ticket) return;
+  const src = await localSrc();
+  if (!src || !ticket.current()) return;
+  const song = (await LocalCat.songsByIds(src, [id])).get(id);
+  if (!ticket.current()) throw new Error('Local music source changed');
+  return song;
 }
 
 // An album and an artist with nothing to go by are grouped under a name that
@@ -988,35 +978,26 @@ function playlistsKey(): string {
   return `${PLAYLISTS_KEY}.${hashKey(profileScopeId())}`;
 }
 
-interface LocalPlaylistRec {
-  id: string;
-  name: string;
-  comment?: string;
-  songIds: string[];
-  createdAt: number;
-  /** Custom cover (file:// copied into PLAYLIST_COVERS_DIR). */
-  coverUri?: string;
-}
-
 // Cache tagged with the profile key: re-reads itself when the profile changes.
 let playlistCache: LocalPlaylistRec[] | null = null;
 let playlistCacheKey: string | null = null;
 
-async function loadPlaylists(): Promise<LocalPlaylistRec[]> {
+async function loadLegacyPlaylists(): Promise<LocalPlaylistRec[]> {
   const key = playlistsKey();
   const profile = profileScopeId();
   if (playlistCache && playlistCacheKey === key) return playlistCache;
-  let list: LocalPlaylistRec[];
-  try {
-    const raw = await getItem(key);
-    if (raw) list = JSON.parse(raw) as LocalPlaylistRec[];
-    else {
-      const legacy = await getItem(PLAYLISTS_KEY);
-      const all = legacy ? (JSON.parse(legacy) as LocalPlaylistRec[]) : [];
-      list = all.filter((playlist) => profile === 'local' ? playlist.id.startsWith('lp_') : playlist.id.startsWith('dl_'));
-    }
-  } catch { list = []; }
-  if (playlistsKey() === key) { playlistCache = list; playlistCacheKey = key; }
+  // Only an absent key means no playlists. A transient keystore failure or
+  // damaged entry must never authorize a write built on an empty list.
+  const before = playlistCache;
+  const saved = await getItem(key);
+  const raw = saved ?? await getItem(PLAYLISTS_KEY);
+  const all: LocalPlaylistRec[] = raw == null ? [] : JSON.parse(raw);
+  if (!Array.isArray(all) || !all.every(p => typeof p?.id === 'string' && Array.isArray(p.songIds)
+    && p.songIds.every(id => typeof id === 'string'))) throw new Error('Invalid playlist index');
+  const list = saved != null ? all : all.filter(p => p.id.startsWith(profile === 'local' ? 'lp_' : 'dl_'));
+  if (playlistsKey() !== key) throw new Error('Playlist profile changed');
+  if (playlistCache !== before && playlistCacheKey === key && playlistCache) return playlistCache;
+  if (!nativePlaylists) { playlistCache = list; playlistCacheKey = key; }
   return list;
 }
 
@@ -1032,8 +1013,40 @@ function withPlaylistWrite<T>(work: (key: string, current: () => boolean) => Pro
   void run.finally(() => { if (playlistWrites.get(key) === run) playlistWrites.delete(key); }).catch(() => {});
   return run;
 }
-async function savePlaylists(list: LocalPlaylistRec[], key: string, current: () => boolean) {
+function playlistsDb(current: () => boolean) {
+  return playlistDatabase(hashKey(profileScopeId()), loadLegacyPlaylists, current);
+}
+
+const playlistReads = new Map<string, Set<Promise<unknown>>>();
+async function loadPlaylists(id?: string): Promise<LocalPlaylistRec[]> {
+  if (!nativePlaylists) return loadLegacyPlaylists();
+  const key = playlistsKey(), epoch = sourceEpoch;
+  const current = () => epoch === sourceEpoch && playlistsKey() === key;
+  const reads = playlistReads.get(key) ?? new Set<Promise<unknown>>();
+  playlistReads.set(key, reads);
+  const read = playlistsDb(current).then(database => playlistRecords(database, current, id));
+  reads.add(read);
+  try { return await read; }
+  finally {
+    reads.delete(read);
+    if (!reads.size) playlistReads.delete(key);
+  }
+}
+
+/** Called after sign-out, before account database removal. Even a read can
+ * perform a first-run migration, so drain reads as well as manual edits. */
+export async function drainPersonalPlaylists(profile: string) {
+  const key = PLAYLISTS_KEY + '.' + hashKey(profile);
+  await Promise.allSettled([playlistWrites.get(key), ...(playlistReads.get(key) ?? [])]);
+}
+
+async function savePlaylists(list: LocalPlaylistRec[], key: string, current: () => boolean,
+  before: LocalPlaylistRec[], mark?: ImportMark) {
   if (!current()) throw new Error('Playlist profile changed');
+  if (nativePlaylists) {
+    await commitPlaylists(await playlistsDb(current), before, list, current, mark);
+    return;
+  }
   await setItemStrict(key, JSON.stringify(list));
   if (current()) { playlistCache = list; playlistCacheKey = key; }
 }
@@ -1102,26 +1115,25 @@ export async function playlistTracklists(): Promise<Map<string, string[]>> {
 /** Edits raw IDs so missing local files cannot shift a removal to another song. */
 export async function editPlaylistTracklist(id: string, edit: (ids: string[]) => string[], current: () => boolean): Promise<string[]> {
   return withPlaylistWrite(async (storageKey, owned) => {
-  const key = storageKey;
-  const list = await loadPlaylists();
-  if (!owned() || !current() || playlistsKey() !== key) throw new Error('Playlist profile changed');
-  const found = list.find((playlist) => playlist.id === id);
-  if (!found) throw new Error('Playlist changed. Reopen it and try again.');
-  const ids = edit([...found.songIds]);
-  const next = list.map((playlist) => playlist.id === id ? { ...playlist, songIds: ids } : playlist);
-  // Capture the storage key before the write. A profile switch during native
-  // persistence cannot write these IDs into the replacement account.
-  if (!owned()) throw new Error('Playlist profile changed');
-  await setItemStrict(key, JSON.stringify(next));
-  if (owned() && current() && playlistsKey() === key) { playlistCache = next; playlistCacheKey = key; }
-  return ids;
-
+    const key = storageKey;
+    const list = await loadPlaylists(id);
+    if (!owned() || !current() || playlistsKey() !== key) throw new Error('Playlist profile changed');
+    const found = list.find((playlist) => playlist.id === id);
+    if (!found) throw new Error('Playlist changed. Reopen it and try again.');
+    const ids = edit([...found.songIds]);
+    const next = list.map((playlist) => playlist.id === id ? { ...playlist, songIds: ids } : playlist);
+    // Capture the storage key before the write. A profile switch during native
+    // persistence cannot write these IDs into the replacement account.
+    if (!owned()) throw new Error('Playlist profile changed');
+    await savePlaylists(next, key, owned, list);
+    return ids;
   }, current);
 }
 
 /** The local playlists (in creation order, newest first). */
 export async function getPlaylists(): Promise<Playlist[]> {
-  const [list, byId] = await Promise.all([loadPlaylists(), playlistSongs()]);
+  const list = await loadPlaylists();
+  const byId = await playlistSongs([...new Set(list.flatMap(p => p.songIds))]);
   return list
     .slice()
     .sort((a, b) => b.createdAt - a.createdAt)
@@ -1129,7 +1141,7 @@ export async function getPlaylists(): Promise<Playlist[]> {
 }
 
 export async function getPlaylist(id: string): Promise<{ playlist: Playlist; songs: Song[] }> {
-  const list = await loadPlaylists();
+  const list = await loadPlaylists(id);
   const rec = list.find((p) => p.id === id);
   const byId = await playlistSongs(rec?.songIds ?? []);
   const songs = (rec?.songIds ?? []).map((sid) => byId.get(sid)).filter(Boolean) as Song[];
@@ -1141,55 +1153,50 @@ export async function getPlaylist(id: string): Promise<{ playlist: Playlist; son
 
 export async function createPlaylist(name: string): Promise<string> {
   return withPlaylistWrite(async (storageKey, owned) => {
-  const key = storageKey;
-  const list = await loadPlaylists();
-  if (playlistsKey() !== key) throw new Error('Playlist profile changed');
-  const id = newPlaylistId();
-  const next = [{ id, name, songIds: [], createdAt: Date.now() }, ...list];
-  if (!owned()) throw new Error('Playlist profile changed');
-  await setItemStrict(key, JSON.stringify(next));
-  if (playlistsKey() === key) { playlistCache = next; playlistCacheKey = key; }
-  return id;
-
+    const key = storageKey;
+    const list = nativePlaylists ? [] : await loadPlaylists();
+    if (playlistsKey() !== key) throw new Error('Playlist profile changed');
+    const id = newPlaylistId();
+    const next = [{ id, name, songIds: [], createdAt: Date.now() }, ...list];
+    if (!owned()) throw new Error('Playlist profile changed');
+    await savePlaylists(next, key, owned, list);
+    return id;
   });
 }
 
 export async function addToPlaylist(playlistId: string, songId: string): Promise<void> {
   return withPlaylistWrite(async (storageKey, owned) => {
-  const list = await loadPlaylists();
-  await savePlaylists(
-    list.map((p) => (p.id === playlistId ? { ...p, songIds: [...p.songIds, songId] } : p)),
-   storageKey, owned);
-
+    if (nativePlaylists) return appendPlaylistTrack(await playlistsDb(owned), playlistId, songId, owned);
+    const list = await loadPlaylists(playlistId);
+    await savePlaylists(
+      list.map((p) => (p.id === playlistId ? { ...p, songIds: [...p.songIds, songId] } : p)),
+      storageKey, owned, list);
   });
 }
 
 export async function removeFromPlaylist(id: string, index: number): Promise<void> {
   return withPlaylistWrite(async (storageKey, owned) => {
-  const list = await loadPlaylists();
-  await savePlaylists(
-    list.map((p) => (p.id === id ? { ...p, songIds: p.songIds.filter((_, i) => i !== index) } : p)),
-   storageKey, owned);
-
+    const list = await loadPlaylists(id);
+    await savePlaylists(
+      list.map((p) => (p.id === id ? { ...p, songIds: p.songIds.filter((_, i) => i !== index) } : p)),
+      storageKey, owned, list);
   });
 }
 
 /** Rewrites a local playlist's order with the new sequence of ids. */
 export async function reorderPlaylist(id: string, songIds: string[]): Promise<void> {
   return withPlaylistWrite(async (storageKey, owned) => {
-  const list = await loadPlaylists();
-  await savePlaylists(list.map((p) => (p.id === id ? { ...p, songIds } : p)), storageKey, owned);
-
+    const list = await loadPlaylists(id);
+    await savePlaylists(list.map((p) => (p.id === id ? { ...p, songIds } : p)), storageKey, owned, list);
   });
 }
 
 export async function deletePlaylist(id: string): Promise<void> {
   return withPlaylistWrite(async (storageKey, owned) => {
-  const list = await loadPlaylists();
-  const oldCover = list.find((p) => p.id === id)?.coverUri;
-  await savePlaylists(list.filter((p) => p.id !== id), storageKey, owned);
-  deleteCoverFile(oldCover);
-
+    const list = await loadPlaylists(id);
+    const oldCover = list.find((p) => p.id === id)?.coverUri;
+    await savePlaylists(list.filter((p) => p.id !== id), storageKey, owned, list);
+    deleteCoverFile(storageKey, id, oldCover);
   });
 }
 
@@ -1199,52 +1206,69 @@ export async function deletePlaylist(id: string): Promise<void> {
 // is not undone by the next look at the folder.
 const M3U_KEY = 'resonus.localM3u';
 
-async function importPlaylistFiles(src: LocalCat.Source, files: string[], current = () => true): Promise<boolean> {
-  return withPlaylistWrite(async (storageKey, owned) => {
-  if (files.length === 0) return false;
-  const key = `${M3U_KEY}.${hashKey(profileScopeId())}`;
-  const playlistKey = storageKey;
-  let seen: Record<string, string> = {};
-  try {
-    seen = JSON.parse((await getItem(key)) ?? '{}') as Record<string, string>;
-  } catch {
-    // Starts over: the worst case is importing them once more.
-  }
-  let match: ReturnType<typeof m3uMatcher> | null = null;
-  let imported = false;
-  let dirty = false;
-  for (const uri of files) {
-    if (!owned() || playlistsKey() !== playlistKey) return false;
-    let text: string;
-    try {
-      text = await FileSystem.readAsStringAsync(uri);
-    } catch {
-      continue;
-    }
-    if (!owned() || playlistsKey() !== playlistKey) return false;
-    const stamp = hashKey(text);
-    if (seen[uri] === stamp) continue;
-    match = match ?? m3uMatcher(await LocalCat.songUris(src));
-    const path = pathOfUri(uri);
-    const ids = parseM3u(text)
-      .map((entry) => match!(entry, dirOf(path)))
-      .filter((id): id is string => !!id);
-    if (ids.length === 0) continue;
-    if (!owned() || playlistsKey() !== playlistKey) return false;
-    const list = await loadPlaylists();
-    if (!owned() || playlistsKey() !== playlistKey) return false;
-    const id = `lp_m3u_${hashKey(uri)}`;
-    const rec: LocalPlaylistRec = { id, name: baseOf(path).replace(/\.m3u8?$/i, ''), songIds: ids, createdAt: Date.now() };
-    const next = list.some((p) => p.id === id) ? list.map((p) => p.id === id ? { ...p, songIds: ids } : p) : [rec, ...list];
-    await setItemStrict(playlistKey, JSON.stringify(next));
-    if (!owned() || playlistsKey() !== playlistKey) return false;
-    playlistCache = next; playlistCacheKey = playlistKey;
-    seen[uri] = stamp; dirty = true;
-    imported = true;
-  }
-  if (dirty && owned() && playlistsKey() === playlistKey) await setItemStrict(key, JSON.stringify(seen));
-  return imported;
+async function legacyImports(key: string): Promise<Record<string, string>> {
+  // A transient read error cannot stand in for permission to replace edits.
+  const value = JSON.parse((await getItem(key)) ?? '{}');
+  if (!value || typeof value !== 'object' || Array.isArray(value)
+    || Object.values(value).some(v => typeof v !== 'string')) throw new Error('Invalid M3U history');
+  return value;
+}
 
+async function importPlaylistFiles(src: LocalCat.Source, files: string[], current = () => true): Promise<boolean> {
+  if (!files.length) return false;
+  return withPlaylistWrite(async (storageKey, owned) => {
+    const key = `${M3U_KEY}.${hashKey(profileScopeId())}`;
+    const database = nativePlaylists ? await playlistsDb(owned) : null;
+    let seen: Record<string, string> | undefined;
+    let match: ReturnType<typeof m3uMatcher> | undefined;
+    let imported = false;
+    for (const uri of files) {
+      if (!owned()) return false;
+      const mark = database ? await readImportMark(database, uri) : undefined;
+      if (mark && !mark.managed) continue;
+      if (!mark) seen ??= await legacyImports(key);
+      if (!owned()) return false;
+      let text: string;
+      try { text = await FileSystem.readAsStringAsync(uri); } catch { continue; }
+      if (!owned()) return false;
+      const stamp = hashKey(text);
+      if (mark?.stamp === stamp && !mark.slots) continue;
+      const id = `lp_m3u_${hashKey(uri)}`;
+      const path = pathOfUri(uri);
+      const list = await loadPlaylists(id);
+      if (!owned()) return false;
+      const old = list.find(p => p.id === id);
+      // A legacy list with no management history might have been edited,
+      // deleted, or exported by the user. Never infer ownership from a name.
+      if (!mark && (seen?.[uri] !== undefined || old)) {
+        if (database) await commitPlaylists(database, [], [], owned, { uri, id, stamp, managed: false });
+        continue;
+      }
+      match ??= m3uMatcher(await LocalCat.songUris(src));
+      if (!owned()) return false;
+      const lines = parseM3u(text);
+      const slots = lines.map((line, i) => (mark?.stamp === stamp ? mark.slots?.[i] : undefined)
+        ?? match!(line, dirOf(path), true) ?? null);
+      const ids = slots.filter((value): value is string => !!value);
+      if (!ids.length) continue;
+      const partial = ids.length < slots.length;
+      // A changed file that cannot yet be fully resolved is not evidence that
+      // the previous playlist should shrink. Retry when more files are found.
+      if (old && mark?.stamp !== stamp && partial) continue;
+      if (old && mark?.stamp === stamp && old.songIds.length === ids.length) continue;
+      const rec = old ? { ...old, songIds: ids } : {
+        id, name: baseOf(path).replace(/\.m3u8?$/i, ''), songIds: ids, createdAt: Date.now(),
+      };
+      const next = old ? list.map(p => p.id === id ? rec : p) : [rec, ...list];
+      await savePlaylists(next, storageKey, owned, list, { uri, id, stamp, managed: true, slots: partial ? slots : undefined });
+      if (!owned()) return false;
+      if (!database && seen) {
+        seen[uri] = stamp;
+        await setItemStrict(key, JSON.stringify(seen));
+      }
+      imported = true;
+    }
+    return imported;
   }, current);
 }
 
@@ -1255,25 +1279,23 @@ async function importPlaylistFiles(src: LocalCat.Source, files: string[], curren
  */
 export async function exportPlaylistFile(id: string, folderUri: string): Promise<void> {
   return withPlaylistWrite(async (_storageKey, owned) => {
-  const ticket = sourceTicket();
-  if (!ticket) throw new Error('Only local playlists can be exported as paths');
-  const { playlist, songs } = await getPlaylist(id);
-  if (!owned() || !ticket.current()) throw new Error('Local music source changed');
-  const key = `${M3U_KEY}.${hashKey(profileScopeId())}`;
-  const text = buildM3u(songs);
-  const name = `${playlist.name.replace(/[\\/:*?"<>|]/g, '_')}.m3u8`;
-  const file = await writeTextToFolder(folderUri, name, 'audio/x-mpegurl', text);
-  if (!owned() || !ticket.current()) return;
-  let seen: Record<string, string> = {};
-  try {
-    seen = JSON.parse((await getItem(key)) ?? '{}') as Record<string, string>;
-  } catch {
-    // Starts over.
-  }
-  if (!owned() || !ticket.current()) return;
-  seen[file] = hashKey(text);
-  await setItemStrict(key, JSON.stringify(seen));
-
+    const ticket = sourceTicket();
+    if (!ticket) throw new Error('Only local playlists can be exported as paths');
+    const { playlist, songs } = await getPlaylist(id);
+    if (!owned() || !ticket.current()) throw new Error('Local music source changed');
+    const key = `${M3U_KEY}.${hashKey(profileScopeId())}`;
+    const text = buildM3u(songs);
+    const name = `${playlist.name.replace(/[\\/:*?"<>|]/g, '_')}.m3u8`;
+    const file = await writeTextToFolder(folderUri, name, 'audio/x-mpegurl', text);
+    if (!owned() || !ticket.current()) return;
+    if (nativePlaylists) {
+      await commitPlaylists(await playlistsDb(owned), [], [], owned, { uri: file, id, stamp: hashKey(text), managed: false });
+    } else {
+      const seen = await legacyImports(key);
+      if (!owned() || !ticket.current()) return;
+      seen[file] = hashKey(text);
+      await setItemStrict(key, JSON.stringify(seen));
+    }
   });
 }
 
@@ -1282,33 +1304,44 @@ export async function exportPlaylistFile(id: string, folderUri: string): Promise
 // which "Rescan" wipes entirely and would take the cover down with it.
 const PLAYLIST_COVERS_DIR = FileSystem.documentDirectory + 'playlist-covers/';
 
-function deleteCoverFile(uri?: string) {
-  if (uri) void FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
+function coverPrefix(key: string, id: string) {
+  return `${PLAYLIST_COVERS_DIR}v2-${hashKey(key)}-${hashKey(id)}-`;
+}
+
+function deleteCoverFile(key: string, id: string, uri?: string) {
+  // Legacy covers can belong to more than one profile. Preserve them.
+  const prefix = coverPrefix(key, id);
+  if (typeof uri === 'string' && uri.startsWith(prefix) && /^\d+-[a-z0-9]+\.jpg$/.test(uri.slice(prefix.length))) {
+    void FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
+  }
 }
 
 export async function setLocalPlaylistCover(id: string, srcUri: string): Promise<void> {
   return withPlaylistWrite(async (storageKey, owned) => {
-  await FileSystem.makeDirectoryAsync(PLAYLIST_COVERS_DIR, { intermediates: true }).catch(() => {});
-  // A new name on every change: reusing the same URI would leave expo-image
-  // showing the previous image it has cached.
-  const safe = id.replace(/[^a-zA-Z0-9_-]/g, '_');
-  const dest = `${PLAYLIST_COVERS_DIR}${safe}-${Date.now()}.jpg`;
-  await FileSystem.copyAsync({ from: srcUri, to: dest });
-  const list = await loadPlaylists();
-  const oldCover = list.find((p) => p.id === id)?.coverUri;
-  await savePlaylists(list.map((p) => (p.id === id ? { ...p, coverUri: dest } : p)), storageKey, owned);
-  deleteCoverFile(oldCover);
-
+    await FileSystem.makeDirectoryAsync(PLAYLIST_COVERS_DIR, { intermediates: true }).catch(() => {});
+    // A new name on every change: reusing the same URI would leave expo-image
+    // showing the previous image it has cached.
+    const list = await loadPlaylists(id);
+    const target = list.find(p => p.id === id);
+    if (!target || !owned()) throw new Error('Playlist profile changed');
+    const dest = `${coverPrefix(storageKey, id)}${Date.now()}-${Math.random().toString(36).slice(2, 10)}.jpg`;
+    try {
+      await FileSystem.copyAsync({ from: srcUri, to: dest });
+      await savePlaylists(list.map((p) => (p.id === id ? { ...p, coverUri: dest } : p)), storageKey, owned, list);
+    } catch (error) {
+      deleteCoverFile(storageKey, id, dest);
+      throw error;
+    }
+    deleteCoverFile(storageKey, id, target.coverUri);
   });
 }
 
 export async function removeLocalPlaylistCover(id: string): Promise<void> {
   return withPlaylistWrite(async (storageKey, owned) => {
-  const list = await loadPlaylists();
-  const oldCover = list.find((p) => p.id === id)?.coverUri;
-  await savePlaylists(list.map((p) => (p.id === id ? { ...p, coverUri: undefined } : p)), storageKey, owned);
-  deleteCoverFile(oldCover);
-
+    const list = await loadPlaylists(id);
+    const oldCover = list.find((p) => p.id === id)?.coverUri;
+    await savePlaylists(list.map((p) => (p.id === id ? { ...p, coverUri: undefined } : p)), storageKey, owned, list);
+    deleteCoverFile(storageKey, id, oldCover);
   });
 }
 
@@ -1320,24 +1353,22 @@ export async function upsertLocalPlaylist(
   comment?: string,
 ): Promise<void> {
   return withPlaylistWrite(async (storageKey, owned) => {
-  const list = await loadPlaylists();
-  if (list.some((p) => p.id === id)) {
-    await savePlaylists(list.map((p) => (p.id === id ? { ...p, name, comment, songIds } : p)), storageKey, owned);
-  } else {
-    await savePlaylists([{ id, name, comment, songIds, createdAt: Date.now() }, ...list], storageKey, owned);
-  }
-
+    const list = await loadPlaylists(id);
+    if (list.some((p) => p.id === id)) {
+      await savePlaylists(list.map((p) => (p.id === id ? { ...p, name, comment, songIds } : p)), storageKey, owned, list);
+    } else {
+      await savePlaylists([{ id, name, comment, songIds, createdAt: Date.now() }, ...list], storageKey, owned, list);
+    }
   });
 }
 
 /** Deletes the local playlists with that id prefix (downloads cleanup). */
 export async function deleteLocalPlaylistsByPrefix(prefix: string): Promise<void> {
   return withPlaylistWrite(async (storageKey, owned) => {
-  const list = await loadPlaylists();
-  const removed = list.filter((p) => p.id.startsWith(prefix));
-  await savePlaylists(list.filter((p) => !p.id.startsWith(prefix)), storageKey, owned);
-  for (const playlist of removed) deleteCoverFile(playlist.coverUri);
-
+    const list = await loadPlaylists();
+    const removed = list.filter((p) => p.id.startsWith(prefix));
+    await savePlaylists(list.filter((p) => !p.id.startsWith(prefix)), storageKey, owned, list);
+    for (const playlist of removed) deleteCoverFile(storageKey, playlist.id, playlist.coverUri);
   });
 }
 
@@ -1346,19 +1377,18 @@ export async function updatePlaylist(
   changes: { name?: string; comment?: string; public?: boolean },
 ): Promise<void> {
   return withPlaylistWrite(async (storageKey, owned) => {
-  const list = await loadPlaylists();
-  await savePlaylists(
-    list.map((p) =>
-      p.id === id
-        ? {
-            ...p,
-            ...(changes.name !== undefined ? { name: changes.name } : {}),
-            ...(changes.comment !== undefined ? { comment: changes.comment } : {}),
-          }
-        : p,
-    ),
-   storageKey, owned);
-
+    const list = await loadPlaylists(id);
+    await savePlaylists(
+      list.map((p) =>
+        p.id === id
+          ? {
+              ...p,
+              ...(changes.name !== undefined ? { name: changes.name } : {}),
+              ...(changes.comment !== undefined ? { comment: changes.comment } : {}),
+            }
+          : p,
+      ),
+      storageKey, owned, list);
   });
 }
 
@@ -1634,3 +1664,45 @@ export async function searchSongs(query: string, count = 50): Promise<Song[]> {
 }
 
 export { localCoverUrl as coverUrl } from './localLibrary';
+
+
+/** All operations are idempotent. Only acknowledge the originating catalog
+ * after all personal stores have committed under the same owner. */
+export async function reconnectPersonalSongs(moves: readonly { from: string; song: Song }[], current: () => boolean) {
+  if (!moves.length) return;
+  const ids = new Map(moves.map(m => [m.from, m.song.id]));
+  if (!nativePlaylists || ids.size !== moves.length || [...ids.values()].some(id => ids.has(id))
+    || new Set(ids.values()).size !== ids.size) throw new Error('Ambiguous personal song move');
+  await withPlaylistWrite(async (_, owned) => {
+    const scope = profileScopeId();
+    const database = await playlistsDb(owned);
+    await relinkPlaylists(database, ids, owned);
+    const favs = await loadFavs();
+    if (favs.songs.some(id => ids.has(id))) {
+      await saveFavs({ ...favs, songs: [...new Set(favs.songs.map(id => ids.get(id) ?? id))] }, owned);
+    }
+    await relinkLocalPlayCounts(scope, ids, owned);
+    const { relinkLyricOffsets } = await import('@/store/lyricOffsets');
+    await relinkLyricOffsets(scope, ids, owned);
+    const { relinkSelectedLyrics } = await import('./lyricLibraryDb');
+    await relinkSelectedLyrics(hashKey(scope), moves, owned);
+    const edits = await import('./localCustomizations');
+    const { lyricRecordingKey } = await import('./lyricDocuments');
+    const source = edits.customizationScope();
+    const active = edits.captureCustomizationOwner(source, owned);
+    for (const { from, song } of moves) {
+      const edit = await edits.readLocalCustomization<{ recording: string }>(source, 'lyric-edit', from, active);
+      if (edit?.recording !== lyricRecordingKey({ ...song, id: from })
+        || await edits.readLocalCustomization(source, 'lyric-edit', song.id, active)) continue;
+      await edits.writeLocalCustomization(source, 'lyric-edit', song.id, { ...edit, recording: lyricRecordingKey(song) }, active, { expected: null });
+    }
+  }, current);
+}
+
+async function repairLocalLinks(src: LocalCat.Source, current: () => boolean) {
+  const moves = await LocalCat.pendingLocalRelinks(src);
+  if (!moves.length || !current()) return false;
+  await reconnectPersonalSongs(moves, current);
+  await LocalCat.finishLocalRelinks(src, moves, current);
+  return true;
+}

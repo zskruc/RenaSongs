@@ -58,14 +58,39 @@ function harness(native = true, origin = [10, 20, 44, 44, 22, 77]) {
   runInNewContext(ts.transpileModule(readFileSync(new URL('../src/hooks/useBottomSheetAnim.ts', import.meta.url), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText, { exports: api, require(name: string) { assert.ok(Object.hasOwn(dependencies, name), name); return dependencies[name]; } });
-  function Probe({ open, identity = 1, onClose }: { open: boolean; identity?: number; onClose: () => void }) {
+  function Probe({ open, identity = 1, onClose, onNativeOpen }: {
+    open: boolean; identity?: number; onClose: () => void; onNativeOpen?: () => void;
+  }) {
     renders++;
-    hook = api.useBottomSheetAnim(open, onClose, 'card', identity);
+    hook = api.useBottomSheetAnim(open, onClose, 'card', identity, onNativeOpen);
     return React.createElement('Probe', { motion: hook.motion });
   }
   const event = (sessionId: number, open: boolean) => ({ nativeEvent: { sessionId, open } });
   return { Probe, callbacks, event, get hook() { return hook; }, get consumed() { return consumed; }, get renders() { return renders; } };
 }
+
+test('a trigger is handed off only on its own live opening native motion event', async () => {
+  for (const native of [true, false]) {
+    const h = harness(native);
+    let root!: ReactTestRenderer;
+    let acknowledged = 0;
+    try {
+      await act(async () => { root = create(React.createElement(h.Probe, {
+        open: true, onClose() {}, onNativeOpen: () => acknowledged++,
+      })); });
+      const { sessionId: id, onMotionStart } = h.hook.motion;
+      onMotionStart(h.event(id + 1, true));
+      onMotionStart(h.event(id, false));
+      assert.equal(acknowledged, 0);
+      onMotionStart(h.event(id, true));
+      assert.equal(acknowledged, native ? 1 : 0);
+      await act(async () => h.hook.dismiss());
+      onMotionStart(h.event(id, true));
+      onMotionStart(h.event(id, false));
+      assert.equal(acknowledged, native ? 1 : 0, 'close and delayed start cannot take ownership');
+    } finally { await act(async () => root?.unmount()); }
+  }
+});
 
 test('native card authorizes its first valid draw without a JS ready round trip and still owns completed exit', async () => {
   const h = harness(); let root!: ReactTestRenderer; let closes = 0;
@@ -74,6 +99,9 @@ test('native card authorizes its first valid draw without a JS ready round trip 
     const id = h.hook.motion.sessionId;
     const source = h.hook.motion.sourceRect;
     assert.equal(h.consumed, 1); assert.equal(h.hook.motion.ready, true);
+    assert.equal(h.hook.motion.fallbackStyle, undefined, 'the native surface needs no JS transform mapper');
+    assert.equal(h.hook.sheetStyle, undefined);
+    assert.ok(h.hook.backdropStyle, 'the live scrim still has its original animation');
     assert.equal(h.callbacks.length, 0, 'native open is not spent on a JS timer before Modal shows');
     const mountedRenders = h.renders;
     await act(async () => { h.hook.onModalShow(); h.hook.onSheetLayout({ nativeEvent: { layout: { height: 480 } } }); });

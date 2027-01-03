@@ -23,10 +23,12 @@ export function lyricClockPlan(
   isPlaying: boolean,
   speed: number,
   active = true,
+  endMs = Number.POSITIVE_INFINITY,
 ): LyricClockPlan | null {
   if (!active) return null;
-  const startMs = Math.max(0, Number.isFinite(positionSec) ? positionSec : 0) * 1000;
+  const positionMs = Math.max(0, Number.isFinite(positionSec) ? positionSec : 0) * 1000;
   const rate = Number.isFinite(speed) && speed > 0 ? speed : 1;
-  const durationMs = isPlaying ? 1200 : 0;
-  return { startMs, targetMs: startMs + durationMs * rate, durationMs };
+  const startMs = Math.min(endMs, positionMs);
+  const targetMs = isPlaying ? Math.min(endMs, startMs + 1200 * rate) : startMs;
+  return { startMs, targetMs, durationMs: (targetMs - startMs) / rate };
 }

@@ -52,7 +52,9 @@ internal class GlassForegroundPortal(density: Float) {
   private var activePortal = portal
   private var opacityInShader = false
   private var shaderOpacityDraws = 0L
-  private val texture = GlassFieldTexture()
+  // Same physical field as the lens, press light and highlight. One upload
+  // ring per presentation, including source-only and hidden-row frames.
+  val texture = GlassFieldTexture()
   private val foregroundNode = RenderNode("ResonusMenu.foreground")
   private val rowsNode = RenderNode("ResonusMenu.rows")
   private val sourceCompositeNode = RenderNode("RenaMenu.sourceAndRows")
@@ -125,7 +127,8 @@ internal class GlassForegroundPortal(density: Float) {
     rowsNode.setAlpha(if (opacityInShader) 1f else rowsOpacity)
     activePortal = if (opacityInShader) opacityPortal else portal
     generation++
-    // Invisible rows are skipped by GlassMenuSession before foreground draw.
+    if (hasSource || rowsVisible) texture.update(field)
+    // The material can still sample the field while both glyphs are hidden.
     if (!rowsVisible && !sourceVisible) return
     val shader = activePortal
     if (opacityInShader) shader.setFloatUniform("contentOpacity", rowsOpacity)
@@ -138,7 +141,6 @@ internal class GlassForegroundPortal(density: Float) {
     shader.setFloatUniform("secondaryHalfSize", secondary.width() / 2f, secondary.height() / 2f)
     shader.setFloatUniform("secondaryRadii", frame.sourceRadius, frame.sourceRadius)
     shader.setFloatUniform("smoothing", frame.smoothing)
-    texture.update(field)
     texture.bind(shader)
     shader.setFloatUniform("height", frame.lensHeight)
     shader.setFloatUniform("amount", frame.lensAmount)
@@ -272,7 +274,9 @@ internal class GlassForegroundPortal(density: Float) {
         if (rowsVisible) recording.drawRenderNode(rowsNode)
       } finally { sourceCompositeNode.endRecording() }
     }
-    if (!fused && (dimensionsChanged || !foregroundNode.hasDisplayList() || grouped || modeChanged)) {
+    // The single child RenderNode is stable even while its own display list
+    // and effects change. Rebuild the parent only on replacement or eviction.
+    if (!fused && (dimensionsChanged || !foregroundNode.hasDisplayList() || modeChanged)) {
       val recording = foregroundNode.beginRecording(width, height)
       try { recording.drawRenderNode(if (grouped) sourceCompositeNode else rowsNode) } finally { foregroundNode.endRecording() }
     }
@@ -283,8 +287,11 @@ internal class GlassForegroundPortal(density: Float) {
     // change a recording, intermediate clip, filter radius, sampling origin or
     // node capacity. Retain additional lens/Gaussian reach inside the output
     // clip so HWUI's filter culling has the same needed input neighbourhood.
-    // The source-and-rows path keeps its original drawing byte-for-byte.
-    if (!hasSource && !grouped && motionClip && prepareOutputClip(area, scale)) {
+    // A whole toolbar reserves a window-sized node even while the menu
+    // is a tiny capsule. Only scissor when this avoids substantial work.
+    // In particular, keep the full node and both independent blur tracks.
+    if ((grouped || (!hasSource && motionClip)) && prepareOutputClip(area, scale) &&
+      (!grouped || outputClip.width() * outputClip.height() < .65f * area.width() * area.height())) {
       val save = canvas.save()
       try {
         canvas.clipRect(outputClip)
@@ -390,19 +397,30 @@ internal class GlassForegroundPortal(density: Float) {
     lensDisplacement = abs(frame.lensAmount)
     val rx = abs(frame.radiusX); val ry = abs(frame.radiusY)
     if (!rx.isFinite() || !ry.isFinite() || !lensDisplacement.isFinite() || !frame.lensHeight.isFinite()) return
+    // smooth-min subtracts k*h*(1-h), where 0 <= k <= smoothing.
+    // Enlarge BOTH analytic lobes before undoing the axis scale. The full
+    // sampled field domain is included separately, even across a wide gap.
+    if (hasSource && (!frame.smoothing.isFinite() || !frame.sourceRadius.isFinite() ||
+      outgoing.width() < 0f || outgoing.height() < 0f)) return
+    val reach = 6f + if (hasSource) abs(frame.smoothing) * .25f else 0f
     val minimum = min(rx, ry)
     val growX: Float
     val growY: Float
     if (minimum <= .000001f) {
-      growX = 6f; growY = 6f
+      growX = reach; growY = reach
     } else {
       val radius = min(max(rx, .001f), max(ry, .001f))
       val expanded = radius * 1.5286649465560913f
-      growX = (.15f * expanded + 6f) * max(rx, .001f) / radius
-      growY = (.15f * expanded + 6f) * max(ry, .001f) / radius
+      growX = (.15f * expanded + reach) * max(rx, .001f) / radius
+      growY = (.15f * expanded + reach) * max(ry, .001f) / radius
     }
     samplingExtent.set(incoming.left - growX, incoming.top - growY,
       incoming.right + growX, incoming.bottom + growY)
+    if (hasSource) {
+      val pad = .15f * 1.5286649465560913f * max(abs(frame.sourceRadius), .001f) + reach
+      samplingExtent.set(min(samplingExtent.left, outgoing.left - pad), min(samplingExtent.top, outgoing.top - pad),
+        max(samplingExtent.right, outgoing.right + pad), max(samplingExtent.bottom, outgoing.bottom + pad))
+    }
     if (field != null) {
       if (!field.step.isFinite() || field.step <= 0f || field.width < 2 || field.height < 2 ||
         !field.originX.isFinite() || !field.originY.isFinite()) return

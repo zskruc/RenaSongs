@@ -3,7 +3,7 @@
  * play/pause button; tapping it opens the player.
  */
 import Icon from '@/components/Icon';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type ComponentProps, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, I18nManager, Pressable, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -69,8 +69,14 @@ interface MiniPlayerProps {
   dockEnabled?: boolean;
 }
 
-export function MiniPlayer(props: MiniPlayerProps = {}) {
+// Only the title clock responds to menu coverage. Rebuilding the dock,
+// gesture handlers and artwork measurement on every popup hits both edges.
+function MiniMarquee(props: ComponentProps<typeof MarqueeText>) {
   const menuActive = useMenuPresentationActive();
+  return <MarqueeText {...props} active={(props.active ?? true) && !menuActive} />;
+}
+
+export function MiniPlayer(props: MiniPlayerProps = {}) {
   const { width: screenW, height: screenH } = useScreenSize();
   const dock = useLiquidDock();
   const amPlus = dock.amPlus;
@@ -455,7 +461,7 @@ export function MiniPlayer(props: MiniPlayerProps = {}) {
           style={[styles.hitArea, { start: targetStart, width: targetWidth, height: miniHeight }]}>
           <Animated.View collapsable={false} style={styles.details}>
             <Animated.View collapsable={false}
-              style={[styles.artwork, { start: targetCoverStart, top: (miniHeight - 30) / 2 }, coverMotion]}>
+              style={[styles.artworkFrame, { start: targetCoverStart, top: (miniHeight - 30) / 2 }, coverMotion]}>
               <Animated.View ref={restingArtworkRef} collapsable={false}
                 onLayout={() => scheduleOnUI(recordArtwork)} style={{ width: 30, height: 30 }} />
             </Animated.View>
@@ -479,7 +485,7 @@ export function MiniPlayer(props: MiniPlayerProps = {}) {
             onPress={openPlayer}
           >
             <Animated.View pointerEvents="none" style={[styles.details, detailsStyle]}>
-              <Animated.View style={[styles.artwork, { start: targetCoverStart, top: (miniHeight - 30) / 2 }, coverMotion]}>
+              <Animated.View style={[styles.artworkFrame, styles.swipeClip, { start: targetCoverStart, top: (miniHeight - 30) / 2 }, coverMotion]}>
                 <Animated.View ref={artworkRef} collapsable={false} style={coverSwipeStyle}>
                   <Cover uri={cover} size={30} transition={0} autoplay={props.active ?? true} preferStatic={false}
                     style={styles.cover} placeholderIcon={song.url ? 'radio' : 'musical-notes'} />
@@ -487,11 +493,11 @@ export function MiniPlayer(props: MiniPlayerProps = {}) {
               </Animated.View>
               <Animated.View style={[styles.titleFrame, { start: targetInfoStart, width: targetInfoWidth, top: (miniHeight - 20) / 2 }, titleMotion]}>
                 <Animated.View style={[styles.titleContent, titleSwipeStyle]}>
-                  {marqueeTitles ? <MarqueeText
+                  {marqueeTitles ? <MiniMarquee
                     text={live?.title ?? displayed?.title ?? song.title}
                     style={[styles.title, { color: foreground }]}
                     enabled={expandedControls}
-                    active={(props.active ?? true) && !menuActive}
+                    active={props.active}
                   /> : <Text style={[styles.title, { color: foreground }]} numberOfLines={1}>
                     {live?.title ?? displayed?.title ?? song.title}
                   </Text>}
@@ -567,7 +573,8 @@ const styles = themed((colors) => ({
   // host is box-none, so compact navigation/search retain their own hit areas.
   hitArea: { position: 'absolute', top: 0, height: MINI_PLAYER_HEIGHT, borderRadius: MINI_PLAYER_HEIGHT / 2 },
   details: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0 },
-  artwork: { position: 'absolute', top: 9, width: 30, height: 30, borderRadius: 4, overflow: 'hidden' },
+  artworkFrame: { position: 'absolute', top: 9, width: 30, height: 30 },
+  swipeClip: { borderRadius: 4, overflow: 'hidden' },
   cover: { borderRadius: 4 },
   titleFrame: { position: 'absolute', top: (MINI_PLAYER_HEIGHT - 20) / 2, height: 20, overflow: 'hidden' },
   titleContent: { width: '100%', height: 20 },

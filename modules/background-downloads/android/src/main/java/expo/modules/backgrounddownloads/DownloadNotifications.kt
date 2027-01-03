@@ -50,6 +50,9 @@ internal class DownloadNotifications(context: Context) : ContextWrapper(context)
       .addAction(Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel,
         strings.getString(R.string.resonus_download_cancel), actionIntent(ACTION_CANCEL, session, 2)).build())
     packageManager.getLaunchIntentForPackage(packageName)?.let { launch ->
+      launch.resolveActivityInfo(packageManager, 0)?.let { info ->
+        info.targetActivity?.let { launch.setClassName(info.packageName, it) }
+      }
       launch.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
       builder.setContentIntent(PendingIntent.getActivity(this, 0, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
     }

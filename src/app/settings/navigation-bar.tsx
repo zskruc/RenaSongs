@@ -10,6 +10,7 @@
  * opens it, and the back arrow still knows where it came from. What goes is
  * the way in from the bar.
  */
+import { NavigationPreview } from '@/components/AppearancePreviews';
 import { useLiquidDockScrollHandler } from '@/hooks/useLiquidDock';
 import { GlassSwitch } from '@/components/glass';
 import { SettingsReorderItem, SettingsReorderRow } from '@/components/SettingsReorderItem';
@@ -74,6 +75,7 @@ export default function NavigationBarSettings() {
       <ReorderableList
         onScroll={dockScroll}
         data={bottomTabs}
+        ListHeaderComponent={<NavigationPreview />}
         shouldUpdateActiveItem
         keyExtractor={(item) => item.key}
         renderItem={({ item, index }) => (

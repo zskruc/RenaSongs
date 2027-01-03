@@ -20,8 +20,12 @@ export async function collectCatalogPages(
   page: (count: number, offset: number, source: number) => Promise<{ songs: Song[]; sourceCount: number }>,
   current: () => boolean,
   progress?: (count: number) => void,
+  // For large offline plans, retain only IDs between pages. Normal catalog
+  // consumers still receive the complete array with the last source's data.
+  writePage?: (songs: Song[]) => Promise<void>,
 ): Promise<Song[]> {
   const songs = new Map<string, Song>();
+  const written = new Set<string>();
   let sources = 1;
   let expectedSources: number | undefined;
   for (let source = 0; source < sources; source++) {
@@ -37,15 +41,19 @@ export async function collectCatalogPages(
       sources = result.sourceCount;
       if (result.songs.length === 0) break;
       let added = 0;
+      const batch: Song[] = [];
       for (const song of result.songs) {
         if (!song.id || seen.has(song.id)) continue;
-        seen.add(song.id); songs.set(song.id, song); added++;
+        seen.add(song.id); added++;
+        if (!writePage) songs.set(song.id, song);
+        else if (!written.has(song.id)) { batch.push(song); written.add(song.id); }
       }
       if (!added) throw new Error('The server repeated a catalogue page');
       offset += result.songs.length;
-      progress?.(songs.size);
+      if (batch.length && writePage) await writePage(batch);
+      progress?.(writePage ? written.size : songs.size);
       // Never silently publish a capped partial catalogue as complete.
-      if (songs.size > 250_000 || offset > 500_000) throw new Error('The catalogue is too large for this analysis');
+      if (songs.size > 250_000 || written.size > 500_000 || offset > 500_000) throw new Error('The catalogue is too large for this analysis');
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
     }
   }

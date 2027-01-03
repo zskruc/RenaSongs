@@ -11,6 +11,7 @@ import expo.modules.kotlin.modules.ModuleDefinition
 class LiquidGlassModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("ResonusLiquidGlass")
+    Constant("commentSheetGripSupported") { true }
     Constant("isSupported") { Build.VERSION.SDK_INT >= Build.VERSION_CODES.S }
     Constant("menuMorphSupported") { Build.VERSION.SDK_INT >= Build.VERSION_CODES.S }
     Constant("menuTriggerGroupSupported") { Build.VERSION.SDK_INT >= Build.VERSION_CODES.S }
@@ -179,6 +180,11 @@ class LiquidGlassModule : Module() {
       Events("onClipHostReady")
       Prop("initialOpacity") { view: PlayerSurfaceClipView, value: Double -> view.setInitialOpacity(value) }
       Prop("interactive") { view: PlayerSurfaceClipView, value: Boolean -> view.setInteractive(value) }
+    }
+
+    View(CommentSheetGripView::class) {
+      Name("CommentSheetGrip")
+      Prop("collapsed") { view: CommentSheetGripView, value: Boolean -> view.setCollapsed(value) }
     }
 
     View(MenuTriggerGroupView::class) {

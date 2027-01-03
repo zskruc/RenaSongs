@@ -78,6 +78,7 @@ import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
 import expo.modules.liquidglass.menumotion.GlassMorphFrame
 import expo.modules.liquidglass.menumotion.GlassGaussianField
+import expo.modules.liquidglass.menumotion.GlassFieldTexture
 
 /** Background-only host: all taps and accessibility remain with the RN control. */
 open class LiquidGlassView(context: Context, appContext: AppContext) : ExpoView(context, appContext), ReactPointerEventsView {
@@ -216,6 +217,19 @@ open class LiquidGlassView(context: Context, appContext: AppContext) : ExpoView(
   private var menuFieldShape by mutableStateOf<Shape?>(null)
   private var menuFieldVersion by mutableIntStateOf(0)
   private var menuFieldDirty = false
+  // The foreground portal has its own warp. For a single trigger, only
+  // the bounded material needs the live Gaussian contour. Keep the path
+  // in physical window coordinates until the committed raster draws it.
+  private val menuWindowClip = Path()
+  private val menuRasterClip = Path()
+  private val menuClipMatrix = android.graphics.Matrix()
+  private var menuClipVersion by mutableIntStateOf(0)
+  // Grouped toolbar transitions already install the exact physical contour
+  // as Backdrop's clipping shape. Use it once, inside the same raster layer.
+  internal val clipsToolbarMaterial get() = menuHasGroupedSource && menuFieldShape != null &&
+    menuMaterial.active && menuRaster.animationScale < 1f && isHardwareAccelerated
+  internal var clipsMenuMaterial by mutableStateOf(false)
+    private set
   private val menuFieldOptics by lazy { if (Build.VERSION.SDK_INT >= 33) MenuMorphFieldOptics() else null }
   private val menuFieldLocation = IntArray(2)
   private var menuCornerRadiusPx = Float.NaN
@@ -356,8 +370,11 @@ open class LiquidGlassView(context: Context, appContext: AppContext) : ExpoView(
     // entire screen here made small menus allocate full-window blur targets.
     val nextCapacity = IntSize(maxOf(menuMaterialCapacity.width, layerWidth.coerceAtLeast(1)),
       maxOf(menuMaterialCapacity.height, layerHeight.coerceAtLeast(1)))
+    val filteredCard = if (!hasGroupedSource && glassEnabled && blurRadius > 0f &&
+      isHardwareAccelerated && Build.VERSION.SDK_INT >= 33)
+      MenuLayerCapacity(nextCapacity.width, nextCapacity.height) else null
     menuRaster.reserve(menuMaterial.captureWidth, menuMaterial.captureHeight,
-      testSmallerMotionBudget && !hasGroupedSource)
+      testSmallerMotionBudget && !hasGroupedSource, filteredCard)
     val rasterChanged = menuRaster.setAnimating(true)
     if (!geometryChanged && nextCapacity == menuMaterialCapacity && !rasterChanged) return
     // A later async title/keyboard layout can grow a card. Never shrink the
@@ -426,7 +443,14 @@ open class LiquidGlassView(context: Context, appContext: AppContext) : ExpoView(
     getLocationOnScreen(sampleLocation)
     val geometryChanged = menuMaterial.update(screenLeft - sampleLocation[0], screenTop - sampleLocation[1],
       screenRight - sampleLocation[0], screenBottom - sampleLocation[1])
-    val rasterChanged = menuRaster.setAnimating(animated)
+    // A settled card still presents the same filtered backdrop. Switching its
+    // storage to screen size here used to recreate the effect/alpha layers and
+    // render the first closing path into the old, oversized display list.
+    // The radius is converted in physical sigma units by the epoch below.
+    // Unblurred material, software canvases and the diagnostic path stay native.
+    val retainFilteredLayer = menuMaterial.active && glassEnabled && blurRadius > 0f &&
+      isHardwareAccelerated && Build.VERSION.SDK_INT >= 33
+    val rasterChanged = menuRaster.setAnimating(animated, retainFilteredLayer)
     if (rasterChanged) menuRasterScale = menuRaster.scale
     // Both native hosts stay opaque/full-size. The one Compose cohort owns
     // alpha on its bounded raster child, alongside that child's inverse scale.
@@ -487,7 +511,16 @@ open class LiquidGlassView(context: Context, appContext: AppContext) : ExpoView(
 
   /** One physical field is shared by clip, background optics and foreground. */
   internal fun updateMenuField(frame: GlassMorphFrame, path: Path, fieldOriginX: Float,
-    fieldOriginY: Float, enabled: Boolean, field: GlassGaussianField?) {
+    fieldOriginY: Float, enabled: Boolean, field: GlassGaussianField?, texture: GlassFieldTexture?) {
+    val localClip = !enabled && field != null && menuMaterial.active &&
+      !menuHasGroupedSource && menuRaster.animationScale < 1f && isHardwareAccelerated
+    if (clipsMenuMaterial != localClip || localClip) {
+      clipsMenuMaterial = localClip
+      if (localClip) path.offset(fieldOriginX, fieldOriginY, menuWindowClip)
+      else menuWindowClip.rewind()
+      menuClipVersion++
+      menuFieldDirty = true
+    }
     if (!enabled) {
       if (menuFieldShape != null) {
         menuFieldShape = null; menuFieldVersion++; menuFieldDirty = true
@@ -498,7 +531,7 @@ open class LiquidGlassView(context: Context, appContext: AppContext) : ExpoView(
     val physical = Path(path)
     physical.offset(fieldOriginX, fieldOriginY)
     menuFieldShape = MenuMorphFieldShape(physical, resources.displayMetrics.density, ::menuCommittedOpticalOrigin)
-    menuFieldOptics?.update(frame, fieldOriginX, fieldOriginY, true, field)
+    if (texture != null) menuFieldOptics?.update(frame, fieldOriginX, fieldOriginY, true, field, texture)
     menuFieldVersion++
     menuFieldDirty = true
   }
@@ -516,6 +549,9 @@ open class LiquidGlassView(context: Context, appContext: AppContext) : ExpoView(
     composeView.scaleX = 1f
     composeView.scaleY = 1f
     menuMorphShape = null
+    clipsMenuMaterial = false
+    menuWindowClip.rewind()
+    menuRasterClip.rewind()
     menuFieldShape = null
     menuFieldOptics?.release()
     menuFieldOptics?.resetDiagnostics()
@@ -1048,9 +1084,7 @@ open class LiquidGlassView(context: Context, appContext: AppContext) : ExpoView(
         // the same current outline even after pixel dimensions stop changing.
         val glassShape: () -> Shape = { menuFieldShape ?: menuMorphShape ?: restingGlassShape }
         val decorationShape = ShapeProvider(glassShape)
-        val materialHighlight: () -> Highlight? = {
-          @Suppress("UNUSED_VARIABLE") val fieldVersion = menuFieldVersion
-          val highlight = when {
+        val baseHighlight = when {
             mediaMoreMenu -> null
             officialMaterial -> {
               val base = if (dialogMaterial) Highlight(style = HighlightStyle.Plain) else Highlight.Default
@@ -1061,6 +1095,11 @@ open class LiquidGlassView(context: Context, appContext: AppContext) : ExpoView(
             }
             else -> Highlight(width = glassHighlightWidth.dp, alpha = glassHighlightOpacity)
           }
+        fun drawsFieldStroke(): Boolean = menuFieldShape != null && epoch.scale < 1f &&
+          baseHighlight != null && menuFieldOptics?.supportsStroke(baseHighlight.style) == true
+        val materialHighlight: () -> Highlight? = {
+          @Suppress("UNUSED_VARIABLE") val fieldVersion = menuFieldVersion
+          val highlight = if (drawsFieldStroke()) null else baseHighlight
           if (highlight != null && menuFieldShape != null && menuFieldOptics != null)
             highlight.copy(style = menuFieldOptics!!.highlightStyle(highlight.style, epoch.scale, ::menuCommittedOpticalOrigin))
           else highlight
@@ -1140,6 +1179,12 @@ open class LiquidGlassView(context: Context, appContext: AppContext) : ExpoView(
                   }
                 }
               }
+              if (withHighlight && drawsFieldStroke()) {
+                drawIntoCanvas { canvas ->
+                  menuFieldOptics!!.drawStroke(canvas.nativeCanvas, size.width, size.height,
+                    epoch.scale, menuCommittedOpticalOrigin(), density, baseHighlight!!)
+                }
+              }
               if (amPlusButtonHighlight != null && dockRole == "mini") {
                 with(amPlusButtonHighlight) {
                   draw(buttonPressProgress,
@@ -1212,6 +1257,10 @@ open class LiquidGlassView(context: Context, appContext: AppContext) : ExpoView(
           transformOrigin = TransformOrigin(0f, 0f)
           scaleX = epoch.inverseScale
           scaleY = epoch.inverseScale
+          // Keep one backing even when the field becomes a plain round rect
+          // and alpha reaches 1. Releasing it then reallocates at next touch.
+          if (epoch.scale < 1f)
+            compositingStrategy = CompositingStrategy.Offscreen
           alpha = if (optimizeMenuEarlyFrames && !menuHasGroupedSource) 1f else menuGroupOpacity
         }
         menuRasterCommittedScale = epoch.scale
@@ -1286,7 +1335,24 @@ open class LiquidGlassView(context: Context, appContext: AppContext) : ExpoView(
         }
       }
     } else Modifier
-    Layout(content = content, modifier = Modifier.fillMaxSize().then(groupAlphaModifier)) { measurables, constraints ->
+    val contour = if (menuMaterialCapacity == IntSize.Zero || menuHasGroupedSource) Modifier
+    else Modifier.drawWithContent {
+      if (!clipsMenuMaterial) {
+        drawContent()
+      } else {
+        @Suppress("UNUSED_VARIABLE") val revision = menuClipVersion
+        composeView.getLocationOnScreen(menuFieldLocation)
+        menuClipMatrix.setTranslate(-menuFieldLocation[0].toFloat(), -menuFieldLocation[1].toFloat())
+        menuClipMatrix.postScale(epoch.scale, epoch.scale)
+        menuWindowClip.transform(menuClipMatrix, menuRasterClip)
+        val canvas = drawContext.canvas.nativeCanvas
+        val saved = canvas.save()
+        try {
+          if (canvas.clipPath(menuRasterClip)) drawContent()
+        } finally { canvas.restoreToCount(saved) }
+      }
+    }
+    Layout(content = content, modifier = Modifier.fillMaxSize().then(contour).then(groupAlphaModifier)) { measurables, constraints ->
       val fullWidth = constraints.maxWidth
       val fullHeight = constraints.maxHeight
       @Suppress("UNUSED_VARIABLE") val menuVersion = menuMaterialVersion

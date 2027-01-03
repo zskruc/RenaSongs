@@ -94,7 +94,9 @@ test('spoken preferences follow a show or book and keep parallel edits to intro 
   assert.equal(h.get('feed').speed, 1.5);
   await h.store.getState().update(book, { speed: 5, enhanceVoice: false });
   assert.equal(h.get(book).speed, undefined);
-  assert.equal(h.get(book).enhanceVoice, undefined);
+  assert.equal(h.get(book).enhanceVoice, false, 'explicit off must override an enabled global default');
+  await h.store.getState().update(book, { enhanceVoice: undefined });
+  assert.equal(h.get(book).enhanceVoice, undefined, 'reset inherits the global default');
   assert.equal(h.get(book).shortenSilence, true);
 });
 test('a suspended old load cannot revive a previous account snapshot after A-B-A', async () => {

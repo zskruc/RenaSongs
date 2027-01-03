@@ -25,6 +25,8 @@ class SubsonicRequestError extends Error { network = true; }
 function openSession(disk: Map<string, string>, ping = async () => {}, reachable = async () => true, options: {
   backend?: Record<string, unknown>;
   beforeWrite?: (key: string) => void;
+  cannotSignOut?: boolean;
+  deleteData?: () => Promise<void>;
   flush?: (auth: typeof a) => Promise<void>;
 } = {}) {
   const read: string[] = [], calls: string[] = [];
@@ -38,12 +40,16 @@ function openSession(disk: Map<string, string>, ping = async () => {}, reachable
     '@/lib/serverUrls': { primaryUrl },
     '@/lib/perfLog': { timed: (_label: string, job: () => unknown) => job(), bump() {} },
     '@/lib/localLibrary': { clearLocalCatalog() {}, folderSetKey: (uris: string[]) => [...uris].sort().join('|') },
-    '@/lib/profileData': { deleteProfileData: async () => {} },
+    '@/lib/profileData': { deleteProfileData: options.deleteData ?? (async () => {}) },
     '@/api/netGate': { setOfflineMode: (offline: boolean, automatic: boolean) => calls.push(`${offline}|${automatic}`) },
     '@/lib/query': { clearProfileCache() {}, queryClient: { invalidateQueries() {} } },
     '@/lib/storage': { setItem: write, setItemStrict: write,
       getItem: async (key: string) => { read.push(key); return disk.get(key) ?? null; },
-      deleteItem: async (key: string) => { disk.delete(key); } },
+      deleteItem: async (key: string) => { if (!options.cannotSignOut) disk.delete(key); },
+      deleteItemStrict: async (key: string) => {
+        if (options.cannotSignOut) throw new Error('key store unavailable');
+        disk.delete(key);
+      } },
     '@/api/data': { flushOfflineQueue: options.flush ?? (async () => {}), snapshotCachesToMirror: async () => {} },
     './player': { usePlayerStore: { getState: () => ({ reset: async () => {}, reloadCurrent() {} }) } },
   };
@@ -53,6 +59,40 @@ function openSession(disk: Map<string, string>, ping = async () => {}, reachable
   } });
   return { auth: api.useAuthStore, scope: api.profileScopeId, read, calls };
 }
+
+test('a failed credential removal cannot delete files under an account that would be restored on restart', async () => {
+  const disk = new Map([[PROFILES, JSON.stringify([a, b])], [KEY, JSON.stringify(a)]]);
+  let calls = 0;
+  const session = openSession(disk, undefined, undefined, {
+    cannotSignOut: true, deleteData: async () => { calls++; },
+  });
+  await session.auth.getState().hydrate();
+  await assert.rejects(session.auth.getState().removeProfile(session.auth.getState().profiles[0]), /key store unavailable/);
+  assert.equal(calls, 0);
+  assert.equal(session.auth.getState().profiles.length, 2);
+  assert.equal(disk.get(KEY), JSON.stringify(a));
+});
+
+test('a failed account cleanup can be retried without letting a stale profile delete a replacement', async () => {
+  const disk = new Map([[PROFILES, JSON.stringify([a, b])]]);
+  let failed = false, calls = 0;
+  const session = openSession(disk, undefined, undefined, { deleteData: async () => {
+    calls++;
+    if (!failed) { failed = true; throw Error('cover removal failed'); }
+  } });
+  await session.auth.getState().hydrate();
+  const [target, other] = session.auth.getState().profiles;
+  const remove = session.auth.getState().removeProfile;
+  await assert.rejects(remove(target), /cover removal failed/);
+  assert.equal(session.auth.getState().profiles.length, 2);
+  assert.equal(JSON.parse(disk.get(PROFILES)!).length, 2);
+  await assert.rejects(remove({ ...target }), /profile changed/);
+  await remove(target);
+  assert.equal(calls, 2);
+  assert.equal(session.auth.getState().profiles[0], other);
+  assert.equal(JSON.parse(disk.get(PROFILES)!).length, 1);
+  await assert.rejects(session.auth.getState().switchProfile(target), /profile changed/);
+});
 
 test('saving a rotated Jellyfin password keeps device ID, active address, scope, and offline mode', async () => {
   const owner = { ...a, serverUrl: 'https://active.test', scopeUrl: a.serverUrl, urls: [a.serverUrl, 'https://active.test'],
@@ -168,7 +208,8 @@ function downloads(session: ReturnType<typeof openSession>, lookup: (dir: string
   const serverDir = (owner: typeof a) => `${root}${owner.username}/`;
   runInNewContext(downloadCode, { exports: api, useAuthStore: session.auth, serverDir, hydrateRun: 0,
     removalEpoch: 0, protectionEpoch: 0, releaseProtection: async () => {}, groupRuns: new Map(),
-    queue: { sync() {}, removeProfile: async () => {} }, scope: (owner: typeof a) => owner.username,
+    libraryWorker: undefined, LIBRARY_GROUP: 'whole-library', restoredOwners: new WeakSet(),
+    queue: { sync() {}, cancelGroup() {}, removeProfile: async () => {} }, scope: (owner: typeof a) => owner.username,
     activeServerDir: () => session.auth.getState().auth ? serverDir(session.auth.getState().auth) : null,
     set: (patch: Partial<typeof state>) => Object.assign(state, patch),
     timed: (_label: string, job: () => unknown) => job(), setTimeout: () => {},

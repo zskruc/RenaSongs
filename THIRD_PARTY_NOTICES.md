@@ -87,6 +87,22 @@ Copyright (c) 2026 Welape. The [Primuse MIT notice](./licenses/PRIMUSE-MIT.txt)
 covers this reference. This adaptation uses TypeScript and RenaSongs' own
 artwork cache, theme settings and playback state.
 
+## Duplicate song review
+
+The metadata grouping, retention choices, and audition controls independently
+implement the behaviour of [Primuse's duplicate songs view](https://github.com/chenqi92/primuse/blob/74ad58d9dba33e92538ba3284cbdb6e942e28125/Primuse/Views/Settings/DuplicateSongsView.swift)
+by Welape. The Android app uses its own local visibility index and download
+catalogue. No Swift code or assets are bundled.
+
+## Primuse lyric preferences and playback
+
+The lyrics settings sections, current-line artwork tint, word timing estimates,
+interlude cues, syllable effects, word-level source discovery, and playback
+checks adapt [Primuse at 74ad58d9](https://github.com/chenqi92/primuse/tree/74ad58d9dba33e92538ba3284cbdb6e942e28125).
+Copyright (c) 2026 Welape. The [MIT notice](./licenses/PRIMUSE-MIT.txt) applies.
+The Android implementation uses RenaSongs' existing local storage, rendering,
+metadata and on-device translation services.
+
 ## Primuse lyric motion and depth effect
 
 The word-level lyric sweep and bounce in `src/components/KaraokeWords.tsx`,
@@ -369,6 +385,22 @@ No Minidisc image assets, screenshots, app icons, fonts or Swift binaries
 are bundled. Spotify pages, Volta album pages, playback presentation and saved
 glass parameters remain independently selectable.
 
+## Player layout editor
+
+The controls editor takes design cues from the
+[Primuse player controls editor](https://github.com/chenqi92/primuse/blob/74ad58d9dba33e92538ba3284cbdb6e942e28125/Primuse/Views/Settings/NowPlayingControlsEditorView.swift)
+(AGPL-3.0). The React Native preview, per-profile layouts, validation and
+actions are implemented in RenaSongs and use the existing AMLL-inspired controls.
+
+## Song comments
+
+The Android comment sheet uses
+[Primuse's iOS comments layout](https://github.com/chenqi92/primuse/blob/74ad58d9dba33e92538ba3284cbdb6e942e28125/Primuse/Views/NowPlaying/SongCommentsView.swift),
+its stream controls and comment rows as design references. The referenced
+revision of Primuse is licensed under AGPL-3.0. RenaSongs implements the sheet
+independently with React Native Screens, Reanimated and a local blurred artwork
+texture. No Primuse executable, account or comment service credentials are bundled.
+
 ## Optional library discovery and personal tools
 
 The optional discovery, personal-backup, lyric editing, metadata display correction,
@@ -416,3 +448,14 @@ remain Google's trademarks; their inclusion does not imply endorsement.
 Word alignment uses only a compatible endpoint configured by the user. Primuse's
 private relay, account authentication, paid service or App Attest identity is not
 bundled or reused.
+
+## Home editing and settings previews
+
+RenaSongs uses [Primuse's settings views](https://github.com/chenqi92/primuse/tree/2f4d2eea16c3bd385363341987a049f415324036/Primuse/Views/Settings)
+and its home editor, section arrangement sheet, hero carousel and
+[playback panel order](https://github.com/chenqi92/primuse/blob/2f4d2eea16c3bd385363341987a049f415324036/PrimuseKit/Sources/PrimuseKit/Interface/NowPlaying/NowPlayingCarouselPolicy.swift)
+as design references. The referenced Primuse revision identifies its license as
+AGPL-3.0-only. The editor and previews are implemented in React Native using
+RenaSongs' library, artwork, player settings and Android integrations. The
+launcher variants use the existing RenaSongs mark. No Primuse executable,
+artwork, account credentials or private services are included.

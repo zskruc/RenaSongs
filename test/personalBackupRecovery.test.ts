@@ -10,6 +10,7 @@ const one: Song = { id: 'one', title: 'One' }, two: Song = { id: 'two', title: '
 function fixture(fault: 'create-response' | 'insert-response' | 'manifest' | 'rename' | 'none') {
   const lists = new Map<string, { id: string; name: string; songs: Song[] }>(), journals = new Map<string, Record<string, unknown>>();
   const manifests = new Map<string, any>(), ledger = new Map<string, string>(), events: string[] = [];
+  const savedMarks: { marks: { rating?: number } }[] = [];
   let fail = fault, valid = true, next = 0;
   const check = () => { if (!valid) throw new Error('Library changed'); };
   const api = {
@@ -40,7 +41,7 @@ function fixture(fault: 'create-response' | 'insert-response' | 'manifest' | 're
       saveRecoveryJournal: async (key: string, value: Record<string, unknown>) => { events.push('journal'); journals.set(key, JSON.parse(JSON.stringify(value))); },
       deleteRecoveryJournal: async (key: string) => { events.push('complete'); journals.delete(key); },
     },
-    '@/store/pendingSongMarks': { validatePendingSongMarks: (value: unknown) => value, savePendingSongMarks: async () => {} },
+    '@/store/pendingSongMarks': { validatePendingSongMarks: (value: unknown) => value, savePendingSongMarks: async (items: typeof savedMarks) => { savedMarks.push(...items); } },
     './query': { queryClient: { invalidateQueries: async () => {} } },
   };
   const exports: Record<string, any> = {};
@@ -53,7 +54,7 @@ function fixture(fault: 'create-response' | 'insert-response' | 'manifest' | 're
       playlists: [{ key: 'original', name: 'Test playlist', entries: [{ key: 'first', track: one }, { key: 'second', track: two }] }] },
   } as unknown as PersonalRestorePreview;
   const apply = () => exports.applyPersonalRestore(preview, { personal: true, local: false, appearance: false, replaceRatings: false }, () => {});
-  return { lists, journals, manifests, ledger, events, apply, preview, invalidate: () => { valid = false; } };
+  return { lists, journals, manifests, ledger, events, apply, preview, savedMarks, invalidate: () => { valid = false; } };
 }
 for (const fault of ['create-response', 'insert-response', 'manifest', 'rename'] as const) test(`restore resumes ${fault} without duplicate playlists or tracks`, async () => {
   const f = fixture(fault);
@@ -69,4 +70,21 @@ test('a changed partial playlist or abandoned owner is never rewritten by restor
   const list = [...f.lists.values()][0]; list.songs.push({ id: 'added-elsewhere', title: 'User added' });
   await assert.rejects(f.apply(), /changed/); assert.equal(list.songs.at(-1)?.id, 'added-elsewhere'); assert.equal(f.lists.size, 1);
   const other = fixture('none'); other.invalidate(); await assert.rejects(other.apply(), /Library changed/); assert.equal(other.lists.size, 0);
+});
+
+test('over-capacity restores fail before any playlist or recovery write', async () => {
+  const h = fixture('none');
+  h.preview.backup.playlists = Array(5001).fill(h.preview.backup.playlists[0]);
+  await assert.rejects(h.apply(), /Recovery list limit/);
+  assert.equal(h.lists.size,0);
+  assert.deepEqual(h.events,[]);
+});
+
+test('local transfers preserve matched ratings even when the device has no rating writer', async () => {
+  const f = fixture('none');
+  f.preview.owner.source = 'device';
+  f.preview.ratingIndices.push(0);
+  f.preview.backup.ratings.push({ track: f.preview.tracks[0].track, value: 4 });
+  await f.apply();
+  assert.deepEqual(f.savedMarks.map(x => x.marks.rating), [4]);
 });

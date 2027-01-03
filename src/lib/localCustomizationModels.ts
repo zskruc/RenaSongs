@@ -8,7 +8,7 @@ export type MetadataField = typeof METADATA_FIELDS[number];
 /** The small legacy editor keeps its fields; the metadata centre adds structured genres/album artist. */
 export const METADATA_PATCH_FIELDS = [...METADATA_FIELDS, 'albumArtist', 'genres', 'mediaKind'] as const;
 export type SongMetadataPatch = Partial<Pick<Song, MetadataField | 'albumArtist' | 'genres' | 'mediaKind'>>;
-export interface LocalSongMetadata { version: 1; patch: SongMetadataPatch; original: SongMetadataPatch; albumId?: string; artistId?: string; }
+export interface LocalSongMetadata { version: 1; patch: SongMetadataPatch; original: SongMetadataPatch; embedded?: SongMetadataPatch; albumId?: string; artistId?: string; }
 export interface LocalArtistAlias { version: 1; artistId: string; canonical: string; aliases: string[]; }
 export const LYRIC_SCRIPTS = ['chinese', 'latin', 'japanese', 'korean'] as const;
 export type LyricScript = typeof LYRIC_SCRIPTS[number];
@@ -25,11 +25,12 @@ export function validMetadataPatch(raw: unknown): raw is SongMetadataPatch {
 export function validCustomizationValue(kind: CustomizationKind, raw: unknown): boolean {
   if (!object(raw) || raw.version !== 1) return false;
   const keys = kind === 'lyric-edit' ? ['version', 'recording', 'base', 'lyrics', 'updatedAt']
-    : kind === 'song-metadata' ? ['version', 'patch', 'original', 'albumId', 'artistId']
+    : kind === 'song-metadata' ? ['version', 'patch', 'original', 'embedded', 'albumId', 'artistId']
       : kind === 'artist-alias' ? ['version', 'artistId', 'canonical', 'aliases'] : ['version', 'fonts'];
   if (Object.keys(raw).some((key) => !keys.includes(key))) return false;
   if (kind === 'lyric-edit') return text(raw.recording, 8000) && validLyricDocument(raw.base) && validLyricDocument(raw.lyrics) && typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt);
   if (kind === 'song-metadata') return validMetadataPatch(raw.patch) && validMetadataPatch(raw.original)
+    && (raw.embedded === undefined || validMetadataPatch(raw.embedded))
     && (raw.albumId === undefined || text(raw.albumId)) && (raw.artistId === undefined || text(raw.artistId));
   if (kind === 'artist-alias') return text(raw.artistId) && text(raw.canonical) && !!raw.canonical.trim() && Array.isArray(raw.aliases)
     && raw.aliases.length <= 50 && raw.aliases.every((name) => text(name) && !!name.trim());

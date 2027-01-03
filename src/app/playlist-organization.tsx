@@ -13,6 +13,7 @@ import { organizePlaylist, usePlaylistOrganization } from '@/store/playlistOrgan
 import { useScreenBottomPadding } from '@/hooks/useScreenBottomPadding';
 import { useT } from '@/i18n';
 import { assignedPlaylistGroup, type PlaylistOrganizationChange } from '@/lib/playlistOrganization';
+import { MAX_PINS, usePins } from '@/store/pins';
 import { profileScopeId } from '@/store/auth';
 import { useToast } from '@/store/toast';
 import { colors, spacing, useTheme } from '@/theme';
@@ -38,6 +39,7 @@ export default function PlaylistOrganizationScreen() {
   const dockScroll = useLiquidDockScrollHandler();
   const bottom = useScreenBottomPadding();
   const group = data.groups.find((item) => item.id === params.groupId);
+  const groupPinned = usePins((state) => !!group && !!state.pins[`folder:${group.id}`]);
   const playlist = playlists.find((item) => item.id === params.playlistId);
   const groupId = playlist ? assignedPlaylistGroup(data, playlist.id) : undefined;
   const playlistGroup = data.groups.find((item) => item.id === groupId);
@@ -97,6 +99,11 @@ export default function PlaylistOrganizationScreen() {
           </SettingsGroup>
         ) : group ? (
           <SettingsGroup>
+            <SettingRow label={t(groupPinned ? 'Unpin' : 'Pin to top')} icon={groupPinned ? 'pin' : 'pin-outline'} disabled={busy}
+              onPress={() => {
+                if (profileScopeId() === profile && !usePins.getState().toggle(`folder:${group.id}`))
+                  toast(t('You can pin up to {n} items.', { n: MAX_PINS }));
+              }} />
             <SettingRow label={t('Rename playlist group')} icon="create-outline" onPress={() => setEditingName(true)} disabled={busy} />
             <SettingRow label={t(group.hidden ? 'Restore playlist group' : 'Hide playlist group')}
               icon={group.hidden ? 'eye-outline' : 'eye-off-outline'} disabled={busy}

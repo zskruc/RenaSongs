@@ -37,7 +37,7 @@ const hook = registerHooks({ resolve(specifier, context, next) {
   const stub = specifier === './auth' && context.parentURL?.endsWith('/store/settings.ts') ? auth : stubs.get(specifier);
   return stub ? { url: `data:text/javascript,${encodeURIComponent(stub)}`, shortCircuit: true } : next(specifier, context);
 } });
-const { useSettings, exportedSettings } = await import('@/store/settings');
+const { useSettings, exportedSettings, flushRestoredSettings } = await import('@/store/settings');
 hook.deregister();
 
 const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value));
@@ -174,15 +174,17 @@ function find(node: Element | Element[], type: string): Element | undefined {
 }
 function settingsScreen(name: 'library-chips' | 'explore-sections') {
   const toasts: string[] = [], scroll = {}, dragged: string[] = [];
-  const colors = { text: '#fff', textSecondary: '#aaa', accent: '#0f0', control: '#222', knob: '#fff' };
+  const colors = { text: '#fff', textSecondary: '#aaa', onAccent: '#111', accent: '#0f0', control: '#222', knob: '#fff' };
   const dependencies: Record<string, unknown> = {
     'react/jsx-runtime': { jsx, jsxs: jsx },
-    'react-native': { Text: 'Text', Pressable: 'Pressable' },
+    'react-native': { Text: 'Text', Pressable: 'Pressable', View: 'View', StyleSheet: { hairlineWidth: 0.5 } },
+    'expo-linear-gradient': { LinearGradient: 'Gradient' },
+    './Cover': { useCoverRadius: () => 8 },
     'react-native-reorderable-list': { __esModule: true, default: 'ReorderableList', useReorderableDrag: () => () => dragged.push('drag') },
     '@/components/Icon': { __esModule: true, default: 'Icon' },
     '@/components/glass': { GlassSurface: 'GlassSurface', GlassSwitch: 'GlassSwitch' },
     '@/components/SettingsReorderItem': { SettingsReorderItem: 'SettingsReorderItem', SettingsReorderRow: 'SettingsReorderRow' },
-    '@/components/SettingsUI': { SETTINGS_ROW_LAYOUT: { minHeight: 48 }, ScreenHeader: 'ScreenHeader', SettingsSafeArea: 'SettingsSafeArea' },
+    '@/components/SettingsUI': { SettingsGroup: 'Group', SelectList: 'Select', SETTINGS_ROW_LAYOUT: { minHeight: 48 }, ScreenHeader: 'ScreenHeader', SettingsSafeArea: 'SettingsSafeArea' },
     '@/hooks/useLiquidDock': { useLiquidDockScrollHandler: () => scroll },
     '@/hooks/useScreenBottomPadding': { useScreenBottomPadding: () => 240 },
     '@/hooks/useScreenSize': { centredPadding: () => 24, useScreenSize: () => ({ width: 400 }) },
@@ -193,13 +195,68 @@ function settingsScreen(name: 'library-chips' | 'explore-sections') {
     '@/theme': { colors, fontSize: {}, radius: {}, spacing: {}, SCREEN_BOTTOM_PADDING: 0,
       themed: (factory: (value: typeof colors) => unknown) => factory(colors), useTheme: () => colors },
   };
-  const exports: Record<string, any> = {};
-  runInNewContext(ts.transpileModule(readFileSync(new URL(`../src/app/settings/${name}.tsx`, import.meta.url), 'utf8'), {
-    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
-  }).outputText, { exports, require(id: string) { assert.ok(Object.hasOwn(dependencies, id), id); return dependencies[id]; } });
+  function load(file: string) {
+    const exports: Record<string, any> = {};
+    runInNewContext(ts.transpileModule(readFileSync(new URL(`../src/${file}.tsx`, import.meta.url), 'utf8'), {
+      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
+    }).outputText, { exports, require(id: string) { assert.ok(Object.hasOwn(dependencies, id), id); return dependencies[id]; } });
+    return exports;
+  }
+  if (name === 'library-chips') {
+    for (const component of ['FavoritesArt', 'LibraryCategoryIcon', 'LibraryIconSettings']) {
+      dependencies[`@/components/${component}`] = load(`components/${component}`);
+    }
+  }
+  const exports = load(`app/settings/${name}`);
   const render = () => find(exports.default(), 'ReorderableList')!;
-  return { render, toasts, scroll, dragged };
+  return { render, toasts, scroll, dragged, load };
 }
+
+test('library icon menus update both real preview symbols, survive profile changes and sanitize invalid values', async () => {
+  const h = settingsScreen('library-chips');
+  const controls = () => find(h.render().props.ListHeaderComponent, 'Group')!.props.children;
+  const [preview, categories, favorite] = controls();
+  const tree = () => preview.type(preview.props).props.children;
+  const category = (item: Element) => item.type(item.props);
+  const symbols = () => {
+    const row = tree()[1].props.children;
+    return [find(category(row[0]), 'Icon')!.props.name, find(category(row[2]), 'Icon')!.props.name];
+  };
+  assert.equal(categories.props.value, 'default');
+  assert.equal(favorite.props.value, 'default');
+  assert.deepEqual(symbols(), ['star-outline', 'heart']);
+  categories.props.onChange('colorful');
+  favorite.props.onChange('heart');
+  assert.equal(controls()[1].props.value, 'colorful');
+  assert.deepEqual(symbols(), ['heart', 'heart']);
+  const cells = tree()[0].props.children;
+  const first = category(cells[0].props.children[0]), second = category(cells[1].props.children[0]);
+  assert.equal(first.type, 'Gradient');
+  assert.notDeepEqual(first.props.colors, second.props.colors);
+  assert.equal(find(first, 'Icon')!.props.color, '#fff');
+  assert.equal(readSaved().libraryIconStyle, 'colorful');
+  assert.equal(exportedSettings().likeSymbolStyle, 'heart');
+  disk.profile = 'two';
+  disk.items.set('resonus.settings.two', JSON.stringify({ libraryIconStyle: 7, likeSymbolStyle: 'moon' }));
+  await state().hydrate();
+  assert.deepEqual(symbols(), ['star-outline', 'heart']);
+  assert.equal(state().libraryIconStyle, 'default');
+  categories.props.onChange('simple');
+  favorite.props.onChange('star');
+  assert.deepEqual(symbols(), ['star', 'star']);
+  const { LibraryCategoryIcon } = h.load('components/LibraryCategoryIcon');
+  const active = LibraryCategoryIcon({ category: 'albums', compact: true, active: true });
+  assert.equal(active.props.color, '#111');
+  assert.equal(active.props.name, 'albums');
+  const { FavoriteFilterToggle } = h.load('components/FavoriteFilterToggle');
+  assert.equal(find(FavoriteFilterToggle({ enabled: false }), 'Icon')!.props.name, 'star-outline');
+  disk.profile = 'one';
+  await state().hydrate();
+  assert.deepEqual(symbols(), ['heart', 'heart']);
+  assert.equal(state().libraryIconStyle, 'colorful');
+  categories.props.onChange('default');
+  assert.equal(LibraryCategoryIcon({ category: 'playlists', compact: true }), null);
+});
 
 test('the actual library settings applies drag order and switches to this profile using the existing dock scroll path', () => {
   const h = settingsScreen('library-chips'), list = h.render();
@@ -232,4 +289,18 @@ test('the actual Explore settings does not let Downloaded stand in for the last 
   toggle('artists', true); toggle('albums', false);
   assert.equal(state().exploreSections.find((item) => item.key === 'albums')!.enabled, false);
   assert.equal(state().exploreSections.find((item) => item.key === 'artists')!.enabled, true);
+});
+
+test('restore only confirms the exact persisted snapshot, under the same owner', async () => {
+  const clean = exportedSettings();
+  state().importSettings(clean, { family: 'Imported', file: 'my.ttf' });
+  await flushRestoredSettings();
+  assert.equal(readSaved().customFontUri, 'my.ttf');
+  state().importSettings(clean, null);
+  await flushRestoredSettings();
+  assert.equal(readSaved().customFontUri, null);
+  disk.items.set('resonus.settings.one', '{}');
+  await assert.rejects(flushRestoredSettings(), /verify/);
+  disk.profile = 'two';
+  await assert.rejects(flushRestoredSettings(), /profile/);
 });

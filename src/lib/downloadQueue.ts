@@ -212,8 +212,12 @@ export function createDownloadQueue(options: Options) {
   return {
     sync: kick,
     getActivity: activity,
-    add(song: Song, group: string, run: Entry['run'], defer = false, cleanup?: Entry['cleanup'], permitted?: Entry['permitted']): Promise<DownloadOutcome> {
-      sync(); const auth = options.owner();
+    add(song: Song, group: string, run: Entry['run'], defer = false, cleanup?: Entry['cleanup'], permitted?: Entry['permitted'],
+      initial?: Pick<DownloadQueueItem, 'bytesWritten' | 'bytesTotal'>): Promise<DownloadOutcome> {
+      // A bulk caller will sync or pause the entire batch before dispatch.
+      // Avoid rescanning every earlier entry for each subsequent song.
+      if (!defer || owner !== options.owner() || !options.allowed()) sync();
+      const auth = options.owner();
       if (draining || !auth || !options.allowed()) return Promise.resolve('cancelled');
       const scope = options.profile(auth), key = `${scope}|${song.id}`;
       // Offline/policy sync can mark an empty profile paused. A later explicit
@@ -233,7 +237,8 @@ export function createDownloadQueue(options: Options) {
       let resolve!: Entry['resolve'];
       const promise = new Promise<DownloadOutcome>((yes) => { resolve = yes; });
       const entry: Entry = { profile: scope, run, promise, resolve, cleanup, permitted,
-        item: { key, song, status: paused.has(scope) ? 'paused' : 'queued', bytesWritten: 0, bytesTotal: 0, groups: [group] } };
+        item: { key, song, status: paused.has(scope) ? 'paused' : 'queued',
+          bytesWritten: initial?.bytesWritten ?? 0, bytesTotal: initial?.bytesTotal ?? 0, groups: [group] } };
       if (old?.running || old?.interrupting || old?.blocked) {
         const blocked = hold(scope, Promise.all([old.running, old.interrupting, old.blocked]).then(() => {}));
         entry.blocked = blocked;
@@ -270,6 +275,15 @@ export function createDownloadQueue(options: Options) {
         if (!entry.item.groups.length) void interrupt(entry, true);
       }
       publish(); kick();
+    },
+    // A large library need not pin every completed song and native callback
+    // in the queue. Keep any row also belonging to an ordinary user action.
+    compactCompleted(group: string) {
+      const current = profile();
+      for (const [key, { item, profile: scope }] of entries) {
+        if (scope === current && item.status === 'completed' && item.groups.length === 1 && item.groups[0] === group) entries.delete(key);
+      }
+      publish();
     },
     forget(ids: string[]) {
       preparationEpoch++;

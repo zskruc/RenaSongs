@@ -91,8 +91,8 @@ fun main() {
     "Group shader bytes changed or inherited the nongroup scalar")
   expect(shader(foreground.effect)?.floats?.containsKey("contentOpacity") == false,
     "Group received the nongroup content-opacity uniform")
-  expect(groupCanvas.clips.isEmpty() && groupCanvas.saves == 0 && groupCanvas.restores == 0,
-    "Whole-toolbar path inherited the nongroup output clip")
+  expect(groupCanvas.clips.size == 1 && groupCanvas.saves == 1 && groupCanvas.restores == 1,
+    "Whole-toolbar final clip did not preserve canvas state")
   expect(rows.actualScaleX == 1f && rows.actualScaleY == 1f &&
     rows.actualTranslationX == 0f && rows.actualTranslationY == 0f,
     "Group reused an optimized node transform")
@@ -170,9 +170,36 @@ fun main() {
   val candidateGroup = isolated(true, true, true, true)
   expect(candidateGroup.second.recordingWidth == defaultGroup.second.recordingWidth &&
     candidateGroup.second.recordingHeight == defaultGroup.second.recordingHeight &&
-    candidateGroup.second.alphaValue == .4f && candidateGroup.third.clips.isEmpty() &&
+    candidateGroup.second.alphaValue == .4f && candidateGroup.third.clips.size == 1 &&
     shader(node("ResonusMenu.foreground").effect)?.source == GlassForegroundPortalShader,
     "Isolated flags changed the grouped source raster, shader, alpha or output clip")
+  fun edges(canvas: Canvas) = canvas.clips.single().let { listOf(it.left, it.top, it.right, it.bottom) }
+  expect(edges(defaultGroup.third) == edges(candidateGroup.third), "Flags changed grouped output clip")
+  // The target and toolbar can be far apart. Exercise opening, reversal and
+  // closing, including the state when only the source is visible.
+  val group = defaultGroup.first
+  frame.sourceLobe.set(1080f, 160f, 1420f, 290f)
+  frame.smoothing = 180f
+  for (opacity in listOf(0f, .4f, 1f, .4f, 0f)) {
+    frame.rowsOpacity = opacity
+    group.update(frame, 0f, 0f, true, null)
+    val output = Canvas()
+    group.draw(output, limits, true, {}, {})
+    val clip = output.clips.single()
+    expect(clip.left < 449f && clip.top < 109f && clip.right > 1471f && clip.bottom > 771f,
+      "Smoothed source, bridge or incoming lobe cropped")
+    expect(output.saves == output.restores && clip.height() < limits.height() * .5f,
+      "Missing final scissor or unbalanced state")
+  }
+  for (bad in listOf(Float.NaN, Float.POSITIVE_INFINITY, 100000f)) {
+    frame.smoothing = bad
+    group.update(frame, 0f, 0f, true, null)
+    val output = Canvas()
+    group.draw(output, limits, true, {}, {})
+    expect(output.clips.isEmpty(), "Uncertain or window-sized grouped support was clipped")
+  }
+  frame.rowsOpacity = .4f; frame.smoothing = 0f
+  frame.sourceLobe.set(500f, 600f, 560f, 660f)
   val physical = RectF(0f, 0f, 1600f, 2600f)
   val defaultRaster = GlassPortalRaster(1f).apply { reserve(700f, 1400f, physical.width(), physical.height()) }
   for (invalid in listOf(Float.NaN, Float.POSITIVE_INFINITY, 0f, -1f)) {

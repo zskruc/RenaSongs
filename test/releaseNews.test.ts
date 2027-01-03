@@ -45,6 +45,7 @@ function updater() {
       downloadApk: (_release: unknown, progress: (value: number) => void, signal: AbortSignal) => {
         const result = deferred<string>(); downloads.push({ progress, signal, result }); return result.promise;
       }, installApk: (uri: string) => { installed.push(uri); return true; } },
+    './settings': { useSettings: { getState: () => ({ updateChannel: 'stable', updateCheck: true }) } },
     './toast': { useToast: { getState: () => ({ show: (message: string) => notices.push(message) }) } },
   };
   runInNewContext(ts.transpileModule(readFileSync(new URL('../src/store/update.ts', import.meta.url), 'utf8'), {

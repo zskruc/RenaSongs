@@ -90,3 +90,55 @@ test('title hydration remains isolated between profiles', async () => {
   await useSettings.getState().hydrate();
   assert.equal(useSettings.getState().customHomeTitle, 'Profile one');
 });
+
+test('older Home settings keep existing order and visibility, with server status first', async () => {
+  const buttons = [
+    { key: 'settings', enabled: true },
+    { key: 'history', enabled: false },
+    { key: 'queue', enabled: true },
+    { key: 'search', enabled: false },
+  ];
+  storage.items.set('resonus.settings.one', JSON.stringify({ homeButtons: buttons }));
+  await useSettings.getState().hydrate();
+  assert.deepEqual(useSettings.getState().homeButtons, [{ key: 'connection', enabled: true }, ...buttons]);
+  storage.items.set('resonus.settings.one', JSON.stringify({ showHistoryButton: false }));
+  await useSettings.getState().hydrate();
+  assert.deepEqual(useSettings.getState().homeButtons.filter((b) => b.enabled).map((b) => b.key),
+    ['connection', 'search', 'settings']);
+});
+
+test('all five Home buttons can stay hidden across reordering, restart, account changes and backup import', async () => {
+  const original = useSettings.getState().homeButtons;
+  const hidden = [...original].reverse().map((button) => ({ ...button, enabled: false }));
+  for (const { key } of original) useSettings.getState().setHomeButton(key, false);
+  assert.deepEqual(useSettings.getState().homeButtons, [...hidden].reverse());
+  useSettings.getState().setHomeButtons([...useSettings.getState().homeButtons].reverse());
+  const backup = exportedSettings();
+  assert.deepEqual(backup.homeButtons, hidden);
+  await useSettings.getState().hydrate();
+  assert.deepEqual(useSettings.getState().homeButtons, hidden);
+  storage.profile = 'two';
+  await useSettings.getState().hydrate();
+  assert.deepEqual(useSettings.getState().homeButtons, original);
+  useSettings.getState().importSettings(backup);
+  assert.deepEqual(useSettings.getState().homeButtons, hidden);
+  useSettings.getState().setHomeButton('settings', true);
+  useSettings.getState().setHomeButton('connection', true);
+  await useSettings.getState().hydrate();
+  assert.deepEqual(useSettings.getState().homeButtons.filter((b) => b.enabled).map((b) => b.key),
+    ['settings', 'connection']);
+  storage.profile = 'one';
+  await useSettings.getState().hydrate();
+  assert.deepEqual(useSettings.getState().homeButtons, hidden);
+});
+
+test('invalid or duplicate buttons never displace a saved cloud position or re-enable the gear', () => {
+  useSettings.getState().importSettings({ homeButtons: [
+    { key: 'settings', enabled: false }, null, { key: 'invalid' }, { key: 'settings', enabled: true },
+    { key: 'connection', enabled: false }, { key: 'queue', enabled: 'yes' },
+  ] });
+  assert.deepEqual(useSettings.getState().homeButtons, [
+    { key: 'settings', enabled: false }, { key: 'connection', enabled: false },
+    { key: 'queue', enabled: false }, { key: 'search', enabled: true }, { key: 'history', enabled: true },
+  ]);
+});

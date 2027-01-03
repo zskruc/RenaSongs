@@ -20,6 +20,11 @@ class CastMediaModule : Module() {
 
     Events("command")
 
+    Function("setHeadsetMultiTap") { enabled: Boolean ->
+      val ctx = appContext.reactContext?.applicationContext ?: return@Function
+      ctx.getSharedPreferences("RenaControls", 0).edit().putBoolean("multitap", enabled).apply()
+    }
+
     OnCreate {
       instance = this@CastMediaModule
     }

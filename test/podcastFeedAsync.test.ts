@@ -89,7 +89,7 @@ test('the actual feed refresh cancels while parsing a large response without wri
   const imports: Record<string, unknown> = {
     '@/lib/httpCooldown': { readDiscoveryEndpoint: createEndpointReader() },
     'expo/fetch': { fetch: async () => ({ ok: true, status: 200, headers: { get: () => 'new-etag' }, text: async () => xml }) },
-    './netGate': { isManualOffline: () => false, assertCanRequest() {} },
+    '@/store/networkType': { noNetwork: async () => false }, './netGate': { isManualOffline: () => false, assertCanRequest() {} },
     '@/store/auth': { profileScopeId: () => auth.getState().auth.username, useAuthStore: auth },
     '@/store/podcastDownloads': {}, '@/store/player': {}, '@/lib/podcastProgress': {}, '@/lib/episodeResume': {},
     '@/lib/localLibrary': { hashKey: (value: string) => value }, '@/lib/query': { queryClient: { invalidateQueries() {} } },
@@ -97,7 +97,7 @@ test('the actual feed refresh cancels while parsing a large response without wri
     '@/lib/podcastStorageLease': podcastStorageLease,
     '@/lib/podcastFeedStream': { createPodcastFeedPreview },
     '@/lib/podcastDb': { getChannel: async () => undefined,
-      listAllEpisodes: async () => { previousEpisodeReads++; return []; },
+      listEpisodeIdentities: async () => { previousEpisodeReads++; return []; },
       saveChannel: async () => { writes++; }, replaceEpisodes: async () => { writes++; },
       saveFeedSnapshot: async () => { writes++; } },
   };

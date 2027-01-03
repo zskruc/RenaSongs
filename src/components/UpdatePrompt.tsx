@@ -61,6 +61,7 @@ const TICK_MS = 30 * 60 * 1000;
 
 export function UpdatePrompt() {
   const t = useT();
+  const channel = useSettings((s) => s.updateChannel);
   const enabled = useSettings((s) => s.updateCheck);
   const hydrated = useSettings((s) => s.hydrated);
   const connected = useNetworkType((s) => s.connected);
@@ -111,7 +112,7 @@ export function UpdatePrompt() {
       sub.remove();
       clearInterval(timer);
     };
-  }, [hydrated, enabled, connected, byChoice, waiting, check]);
+  }, [hydrated, enabled, connected, byChoice, waiting, check, channel]);
 
   // The answer to «install unknown apps» is not returned to us: the system
   // screen is another app, and coming back is the only news we get.

@@ -14,7 +14,8 @@ const plain = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
 
 // Execute the production component and bus. Only the React/native boundaries
 // are substituted; focus commits and UI style reads advance independently.
-function harness() {
+function harness(androidVersion = 35) {
+  let routes: { key: string; name: string }[] = [];
   const scopes = new Map<string, Scope>();
   let current!: Scope;
   function slot<T>(create: () => T): T { return current.slots[current.cursor++] ??= create(); }
@@ -47,10 +48,11 @@ function harness() {
   const dependencies: Record<string, unknown> = {
     react: { useLayoutEffect: effect, useMemo: memo,
       useRef: (value: unknown) => slot(() => ({ current: value })) },
-    'react/jsx-runtime': { jsx, jsxs: jsx },
+    'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'Fragment' },
+    'expo-router/react-navigation': { useNavigationState: (select: (value: unknown) => boolean) => select({ routes, index: routes.length - 1 }) },
     'expo-router': { useIsFocused: () => current.focused },
     'react-native-reanimated': animated,
-    'react-native': { StyleSheet: { create: (styles: unknown) => styles } },
+    'react-native': { View: 'View', Platform: { OS: 'android', Version: androidVersion }, StyleSheet: { create: (styles: unknown) => styles } },
   };
   function load(path: string) {
     const compiled = ts.transpileModule(readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8'), {
@@ -72,6 +74,7 @@ function harness() {
   }
   return {
     bus,
+    stack(...keys: string[]) { routes = keys.map(key => ({ key, name: key })); },
     render(key: string, props: Props, focused: boolean, commitNow = true): Element {
       if (!scopes.has(key)) scopes.set(key, { slots: [], cursor: 0, focused, effects: [], cleanups: new Set() });
       current = scopes.get(key)!; current.cursor = 0; current.focused = focused;
@@ -88,10 +91,14 @@ function harness() {
   };
 }
 
+function page(tree: Element): Element {
+  return tree.type === 'Fragment' ? tree.props.children[1] : tree;
+}
+
 function style(tree: Element): Record<string, any> {
   const flatten = (value: any): Record<string, any> => Array.isArray(value)
     ? Object.assign({}, ...value.map(flatten)) : value?.read ? value.read() : value ?? {};
-  return plain(flatten(tree.props.style));
+  return plain(flatten(page(tree).props.style));
 }
 
 function publishFrame(bus: Record<string, any>, routeKey: string, progress = 1) {
@@ -179,7 +186,7 @@ test('null and stale frames explicitly reset transform, clipping and radius with
 test('an excluded modal ignores even a matching frame and the wrapper preserves pointer-through native content without images', () => {
   const h = harness();
   const child = [jsx('NativeList', { scrollOffset: 300 }), jsx('Overlay', { visible: true })];
-  const tree = h.render('modal', { routeKey: 'player-1', routeName: 'player', children: child }, true);
+  const tree = page(h.render('modal', { routeKey: 'player-1', routeName: 'player', children: child }, true));
   publishFrame(h.bus, 'player-1');
   assertIdentity(tree);
   assert.equal(h.bus.playerUnderlayRouteKey.get(), null);
@@ -188,4 +195,24 @@ test('an excluded modal ignores even a matching frame and the wrapper preserves 
   assert.equal(tree.props.collapsable, false);
   assert.equal(style(tree).flex, 1);
   assert.equal(tree.props.children, child, 'existing screen instances pass through unchanged; no copied artwork or extra content layer');
+});
+
+test('only the immediate page under comments is softened, and closing or replacing the sheet clears it', () => {
+  for (const version of [30, 35]) {
+    const h = harness(version);
+    const render = (routeKey: string) => style(h.render(routeKey, { routeKey, routeName: routeKey, children: null }, false));
+    h.stack('(tabs)', 'player', 'song-comments');
+    assert.equal(render('(tabs)').filter, undefined);
+    assert.equal(render('song-comments').filter, undefined);
+    assert.deepEqual(render('player').filter, version >= 31 ? [{ blur: 10 }] : undefined);
+    const underlay = () => h.render('player', { routeKey: 'player', routeName: 'player', children: null }, false);
+    if (version >= 31) assert.equal(underlay().props.children[0].props.pointerEvents, 'none');
+    h.stack('(tabs)', 'player', 'settings/comments');
+    if (version >= 31) assert.equal(underlay().props.children[0], false);
+    assert.equal(render('player').filter, undefined);
+    h.stack('(tabs)', 'song-comments');
+    assert.deepEqual(render('(tabs)').filter, version >= 31 ? [{ blur: 10 }] : undefined);
+    h.stack('(tabs)');
+    assert.equal(render('(tabs)').filter, undefined);
+  }
 });

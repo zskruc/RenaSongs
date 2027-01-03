@@ -10,6 +10,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import * as SQLite from 'expo-sqlite';
 
 import type { Song } from '@/api/subsonic';
+import { musicFileOwned } from './downloadFiles';
 
 const SCHEMA = `
 PRAGMA journal_mode = WAL;
@@ -23,6 +24,16 @@ CREATE TABLE IF NOT EXISTS songs (
   played_at INTEGER NOT NULL,
   data TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS cache_reclaim (uri TEXT PRIMARY KEY NOT NULL);
+CREATE INDEX IF NOT EXISTS cache_paths ON songs(local_uri);
+CREATE TRIGGER IF NOT EXISTS cache_removed AFTER DELETE ON songs
+BEGIN INSERT OR IGNORE INTO cache_reclaim(uri) VALUES(old.local_uri); END;
+CREATE TRIGGER IF NOT EXISTS cache_replaced AFTER UPDATE OF local_uri ON songs WHEN old.local_uri<>new.local_uri
+BEGIN INSERT OR IGNORE INTO cache_reclaim(uri) VALUES(old.local_uri); END;
+CREATE TRIGGER IF NOT EXISTS cache_inserted AFTER INSERT ON songs
+BEGIN DELETE FROM cache_reclaim WHERE uri=new.local_uri; END;
+CREATE TRIGGER IF NOT EXISTS cache_stored AFTER UPDATE OF local_uri ON songs
+BEGIN DELETE FROM cache_reclaim WHERE uri=new.local_uri; END;
 `;
 
 /** What playback needs to know about a cached song, without the song. */
@@ -42,10 +53,14 @@ export interface CachedSong extends CacheRow {
 }
 
 const open = new Map<string, Promise<SQLite.SQLiteDatabase>>();
+export const openedSongCacheDb = (dir: string) => open.get(dir);
 
 async function openDb(dir: string): Promise<SQLite.SQLiteDatabase> {
   await FileSystem.makeDirectoryAsync(dir, { intermediates: true }).catch(() => {});
   const db = await SQLite.openDatabaseAsync('cache.db', {}, dir.replace(/^file:\/\//, ''));
+  if (await db.getFirstAsync('SELECT 1 FROM sqlite_master LIMIT 1') === null) {
+    await db.execAsync('PRAGMA auto_vacuum=INCREMENTAL');
+  }
   await db.execAsync(SCHEMA);
   return db;
 }
@@ -120,8 +135,10 @@ export async function insert(
 ): Promise<void> {
   const db = await cacheDb(dir);
   await db.runAsync(
-    `INSERT OR REPLACE INTO songs (id, local_uri, bytes, bit_rate, cached_at, played_at, data)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO songs (id, local_uri, bytes, bit_rate, cached_at, played_at, data)
+     VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET
+       local_uri=excluded.local_uri, bytes=excluded.bytes, bit_rate=excluded.bit_rate,
+       cached_at=excluded.cached_at, played_at=excluded.played_at, data=excluded.data`,
     [
       row.id,
       row.uri,
@@ -139,15 +156,48 @@ export async function touch(dir: string, id: string, at: number): Promise<void> 
   await db.runAsync('UPDATE songs SET played_at = ? WHERE id = ?', [at, id]);
 }
 
-export async function remove(dir: string, ids: string[]): Promise<void> {
-  if (ids.length === 0) return;
+/** A new file has a unique name. Before any bytes are written it is a
+ * recoverable draft. The insert trigger adopts it in the same commit. */
+export async function beginDraft(dir: string, uri: string) {
+  if (!musicFileOwned(dir, uri)) throw new Error('Invalid song cache location');
   const db = await cacheDb(dir);
-  // SQLite caps the number of parameters per statement.
-  for (let i = 0; i < ids.length; i += 500) {
-    const chunk = ids.slice(i, i + 500);
+  await db.runAsync('INSERT INTO cache_reclaim(uri) VALUES (?)', [uri]);
+}
+
+export async function remove(dir: string, rows: { id: string; uri: string }[], current: () => boolean) {
+  if (!rows.length) return;
+  const db = await cacheDb(dir);
+  for (let i = 0; i < rows.length; i += 200) {
+    if (!current()) throw new Error('Song cache owner changed');
+    const chunk = rows.slice(i, i + 200);
     await db.runAsync(
-      `DELETE FROM songs WHERE id IN (${chunk.map(() => '?').join(',')})`,
-      chunk,
+      `DELETE FROM songs WHERE (id,local_uri) IN (VALUES ${chunk.map(() => '(?,?)').join(',')})`,
+      chunk.flatMap(({ id, uri }) => [id, uri]),
     );
   }
+}
+
+/** A failed unlink remains pending after a restart. No directory walk or
+ * speculative deletes: even a stale journal cannot reach another account. */
+export async function reclaim(dir: string, allowed: (uri: string) => boolean, max = 64) {
+  const db = await open.get(dir);
+  if (!db) return 0;
+  let after = '', failures = 0;
+  while (max > 0) {
+    const rows: { uri: string }[] = await db.getAllAsync<{ uri: string }>(
+      `SELECT uri FROM cache_reclaim WHERE uri>? AND NOT EXISTS
+       (SELECT 1 FROM songs WHERE local_uri=cache_reclaim.uri) ORDER BY uri LIMIT ?`, [after, Math.min(64, max)]);
+    if (!rows.length) break;
+    const done: string[] = [];
+    for (const { uri } of rows) {
+      after = uri;
+      if (!allowed(uri)) continue;
+      if (!musicFileOwned(dir, uri)) { failures++; continue; }
+      try { await FileSystem.deleteAsync(uri, { idempotent: true }); done.push(uri); }
+      catch { failures++; }
+    }
+    if (done.length) await db.runAsync(`DELETE FROM cache_reclaim WHERE uri IN (${done.map(() => '?')})`, done);
+    max -= rows.length;
+  }
+  return failures;
 }

@@ -1,6 +1,6 @@
 /** Read-only, resumable enumeration for App-local metadata jobs. No server writes. */
 import * as FileSystem from 'expo-file-system/legacy';
-import { coverArtUrl, getAlbum, getAlbumList, getArtists, getCatalogSongPage, getPlaylist, getPlaylists, getSong } from '@/api/data';
+import { coverArtUrl, getAlbum, getAlbumList, getArtists, getCatalogSongPage, getLocalMusicDirectorySongs, getPlaylist, getPlaylists, getSong } from '@/api/data';
 import { getSong as getServerSong } from '@/api/backend';
 import type { Song } from '@/api/subsonic';
 import { profileScopeId, useAuthStore } from '@/store/auth';
@@ -18,7 +18,7 @@ import { readMetadataRecord } from './repository';
 import { metadataCheck, SCRAPE_FIELDS, type MetadataArtwork, type ScrapeField, type ScrapeOperation } from './models';
 
 export type BulkMetadataScope = { kind: 'all' } | { kind: 'missing' } | { kind: 'selected'; songIds: string[] }
-  | { kind: 'album' | 'artist' | 'playlist'; id: string; title?: string };
+  | { kind: 'album' | 'artist' | 'playlist' | 'folder'; id: string; title?: string };
 export interface UnavailableMetadataSong { id: string; issue: string; }
 export interface MetadataCatalogPage { songs: Song[]; nextCursor?: string; scanned: number; done: boolean; unavailable?: UnavailableMetadataSong[]; }
 export interface MetadataCatalogOptions { search?: string; fields?: readonly ScrapeField[]; }
@@ -36,9 +36,10 @@ function fieldsOf(fields: readonly ScrapeField[] = SCRAPE_FIELDS): ScrapeField[]
   return SCRAPE_FIELDS.filter((field) => fields.includes(field));
 }
 function checkScope(scope: BulkMetadataScope) {
-  if (!scope || !['all', 'missing', 'selected', 'album', 'artist', 'playlist'].includes(scope.kind)) throw new Error('Invalid metadata scope');
+  if (!scope || !['all', 'missing', 'selected', 'album', 'artist', 'playlist', 'folder'].includes(scope.kind)) throw new Error('Invalid metadata scope');
   if (scope.kind === 'selected') { if (!Array.isArray(scope.songIds) || scope.songIds.some((id) => !validId(id))) throw new Error('Invalid selected songs'); }
   else if ((scope.kind === 'album' || scope.kind === 'artist' || scope.kind === 'playlist') && !validId(scope.id)) throw new Error('Invalid metadata container');
+  else if (scope.kind === 'folder' && scope.id !== '' && !validId(scope.id)) throw new Error('Invalid metadata folder');
 }
 /** Guard each await, including a folder filter or local-source change mid-read. */
 function guarded(operation: ScrapeOperation): ScrapeOperation {
@@ -180,6 +181,13 @@ export async function readMetadataCatalogPage(scope: BulkMetadataScope, cursorTe
   options: MetadataCatalogOptions = {}): Promise<MetadataCatalogPage> {
   checkScope(scope);
   const owner = guarded(operation), cursor = readCursor(cursorText, identity(scope, options, owner));
+  if (scope.kind === 'folder') {
+    const state = useAuthStore.getState();
+    if (state.auth || !state.offline) throw new Error('This task needs a local music folder');
+    const page = await checked(owner, () => getLocalMusicDirectorySongs(scope.id, { count: PAGE, offset: cursor.offset }));
+    cursor.offset += page.length;
+    return finish(await filterSongs(page, scope, options, owner), page.length, page.length < PAGE, cursor);
+  }
   if (scope.kind === 'album' || scope.kind === 'playlist') {
     const detail = await checked<{ songs: Song[] }>(owner, () => scope.kind === 'album' ? getAlbum(scope.id) : getPlaylist(scope.id));
     validateSongs(detail.songs);

@@ -115,11 +115,11 @@ export async function exportPlayHistory(current: () => boolean = () => true): Pr
   await flushPlayHistory(); if (!current() || !owns() || key !== currentKey) throw new Error('History profile changed');
   return mergeHistoryEntries(usePlayHistory.getState().entries);
 }
-export async function importPlayHistory(entries: HistoryEntry[], current: () => boolean): Promise<void> {
+export async function importPlayHistory(entries: HistoryEntry[], current: () => boolean, replace = false): Promise<void> {
   const incoming = mergeHistoryEntries(entries), key = storageKey(), owns = captureLyricOwner();
   if (!ready || currentKey !== key) await usePlayHistory.getState().hydrate();
   if (!ready || key !== currentKey || !current() || !owns()) throw new Error('History is unavailable');
-  const merged = mergeHistoryEntries(usePlayHistory.getState().entries, incoming); schedule(key, merged); usePlayHistory.setState({ entries: merged });
+  const merged = replace ? incoming : mergeHistoryEntries(usePlayHistory.getState().entries, incoming); schedule(key, merged); usePlayHistory.setState({ entries: merged });
   await flushPlayHistory(); if (!current() || !owns()) throw new Error('History profile changed');
 }
 export async function clearPlayHistoryProfile(profile: string, auth?: SubsonicAuth) {

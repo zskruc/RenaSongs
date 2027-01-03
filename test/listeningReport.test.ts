@@ -44,8 +44,8 @@ function harness() {
   runInNewContext(ts.transpileModule(readFileSync(new URL('../src/lib/listeningDb.ts', import.meta.url), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText, { exports: module, require(name: string) { assert.ok(name in imports, name); return imports[name]; }, setTimeout, clearTimeout });
-  const credit = (song: Song, seconds: number, plays: number, day = '2026-11-11', profile = 'A') => {
-    module.queueListeningCredit({ profile, day, song, seconds, plays, at: new Date(`${day}T12:00:00`).getTime() });
+  const credit = (song: Song, seconds: number, plays: number, day = '2026-11-11', profile = 'A', hour?: number) => {
+    module.queueListeningCredit({ profile, day, song, seconds, plays, at: new Date(`${day}T12:00:00`).getTime(), hour });
   };
   const legacyCredit = (song: Song, seconds: number, plays: number, day = '2026-11-11', profile = 'A') => {
     sqlite.prepare('INSERT INTO listening_days VALUES(?,?,?,?,?,?,?)')
@@ -65,6 +65,42 @@ function harness() {
 const song = (id: string, patch: Partial<Song> = {}): Song => ({ id, title: id, artist: 'Artist', album: 'Album', ...patch });
 const plain = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
 
+test('hour and genre detail stays profile and content scoped and never synthesizes historical detail', async () => {
+  const h = harness();
+  try {
+    await h.module.listeningPreferences('A');
+    const track = song('same', { genre: ' Soul ' });
+    h.legacyCredit(track, 500, 2);
+    h.credit(track, 12, 0, '2026-11-11', 'A', 9);
+    h.credit(track, 18, 1, '2026-11-11', 'A', 10);
+    h.credit(song('two', { genres: [{ name: 'soul' }] }), 8, 0, '2026-11-11', 'A', 10);
+    h.credit(song('untagged'), 7, 0, '2026-11-11', 'A', 10);
+    h.credit(song('talk', { mediaKind: 'podcast', genre: 'Music' }), 3, 0, '2026-11-11', 'A', 11);
+    h.credit(track, 50, 1, '2026-11-11', 'B', 12);
+    const current = await h.module.listeningReport('A', '2026-11-01', '2026-12-01');
+    assert.equal(current.seconds, 545);
+    assert.deepEqual(plain(current.details), {
+      hourly: [{ hour: 9, seconds: 12 }, { hour: 10, seconds: 33 }],
+      genres: [{ genre: 'Soul', seconds: 38 }], taggedSeconds: 38,
+    });
+    const podcast = await h.module.listeningReport('A', '2026-11-01', '2026-12-01', 'podcast');
+    assert.deepEqual(plain(podcast.details), { hourly: [{ hour: 11, seconds: 3 }], genres: [], taggedSeconds: 0 });
+
+    const backup = plain(await h.module.exportListeningLedger('A'));
+    await h.module.importListeningLedger('C', backup, () => true);
+    await h.module.importListeningLedger('C', backup, () => true);
+    assert.deepEqual(plain((await h.module.listeningReport('C', '2026-11-01', '2026-12-01')).details), plain(current.details));
+    delete backup.details;
+    await h.module.importListeningLedger('D', backup, () => true);
+    const legacy = await h.module.listeningReport('D', '2026-11-01', '2026-12-01');
+    assert.equal(legacy.seconds, current.seconds);
+    assert.equal(legacy.details, undefined);
+    await h.module.clearMusicToolsProfile('A');
+    assert.equal((await h.module.listeningReport('A', '2026-11-01', '2026-12-01')).details, undefined);
+    assert.equal((await h.module.listeningReport('B', '2026-11-01', '2026-12-01')).details.hourly[0].seconds, 50);
+  } finally { h.sqlite.close(); }
+});
+
 test('artist radio seeds use local ranked music and snapshots stay within the owning profile', async () => {
   const h = harness();
   try {
@@ -83,6 +119,27 @@ test('artist radio seeds use local ranked music and snapshots stay within the ow
     await h.module.clearMusicToolsProfile('A');
     assert.equal((await h.module.readArtistRadio('A', 'id:a', () => true)).tracks.length, 0);
     assert.equal((await h.module.readArtistRadio('B', 'id:a', () => true)).tracks[0].id, 'other-account');
+  } finally { h.sqlite.close(); }
+});
+
+test('Home artist ranking pages by play count and only include that profile’s music and representative albums', async () => {
+  const h = harness();
+  try {
+    h.credit(song('a-first', { artistId: 'a', artist: 'A', albumId: 'a1', coverArt: 'cover-a1' }), 20, 2);
+    h.credit(song('a-second', { artistId: 'a', artist: 'A', albumId: 'a2' }), 9, 6);
+    h.credit(song('a-duplicate-album', { artistId: 'a', artist: 'A', albumId: 'a2' }), 10, 1);
+    h.credit(song('b-first', { artistId: 'b', artist: 'B', albumId: 'b1' }), 800, 4);
+    h.credit(song('unresolved', { artist: 'No artist ID' }), 20, 1);
+    h.credit(song('podcast', { artist: 'Podcast', artistId: 'p', mediaKind: 'podcast' }), 1000, 100);
+    h.credit(song('other-profile', { artist: 'Other profile', artistId: 'x' }), 1000, 100, '2026-11-11', 'B');
+    assert.deepEqual(plain(await h.module.homeArtistRankPage('A', 0, 1, () => true)), [
+      { key: 'id:a', id: 'a', name: 'A', plays: 9, albumCovers: ['a2', 'cover-a1'] },
+    ]);
+    assert.deepEqual(plain(await h.module.homeArtistRankPage('A', 1, 5, () => true)), [
+      { key: 'id:b', id: 'b', name: 'B', plays: 4, albumCovers: ['b1'] },
+      { key: 'name:No artist ID', name: 'No artist ID', plays: 1, albumCovers: [] },
+    ]);
+    await assert.rejects(h.module.homeArtistRankPage('A', 0, 1, () => false), /Listening profile changed/);
   } finally { h.sqlite.close(); }
 });
 
@@ -291,4 +348,36 @@ test('daily insights merge real days, ignore invalid/out-of-range samples and co
   assert.equal(report.dailyAverageSeconds, 90); assert.deepEqual(report.busiestDay, { day: '2026-03-08', seconds: 180, plays: 3 });
   assert.equal(listeningInsights(rows, 'bad', '2026-03-12').dailyAverageSeconds, 0);
   assert.equal(listeningInsights([], '1970-01-01', '2026-03-12').dailyAverageSeconds, 0);
+});
+
+test('home totals include recent buffered music once per day and song, isolated from other profiles and podcasts', async () => {
+  const h = harness();
+  try {
+    h.credit(song('a'), 20, 1);
+    h.credit(song('a'), 7, 1, '2026-11-12');
+    h.credit(song('b'), 5, 1);
+    h.credit(song('p', { mediaKind: 'podcast' }), 100, 1);
+    h.credit(song('x'), 500, 3, '2026-11-12', 'B');
+    assert.deepEqual(plain(await h.module.homeListeningTotals('A')), { seconds: 32, songs: 2, activeDays: 2 });
+    assert.deepEqual(plain(await h.module.homeListeningTotals('C')), { seconds: 0, songs: 0, activeDays: 0 });
+  } finally { h.sqlite.close(); }
+});
+
+test('undo replaces the imported ledger, rolls back a mid-write abort and isolates the other library', async () => {
+  const h = harness();
+  try {
+    h.credit(song('A0'), 8, 1, '2026-11-11', 'A', 9);
+    h.credit(song('B0'), 90, 2, '2026-11-12', 'B', 10);
+    const before = plain(await h.module.exportListeningLedger('A'));
+    const other = plain(await h.module.exportListeningLedger('B'));
+    await h.module.importListeningLedger('A', other, () => true);
+    const merged = plain(await h.module.exportListeningLedger('A'));
+    assert.equal(merged.rows.length, 2);
+    let calls = 0;
+    await assert.rejects(h.module.importListeningLedger('A', before, () => ++calls < 4, true), /Library changed/);
+    assert.deepEqual(plain(await h.module.exportListeningLedger('A')), merged);
+    await h.module.importListeningLedger('A', before, () => true, true);
+    assert.deepEqual(plain(await h.module.exportListeningLedger('A')), before);
+    assert.deepEqual(plain(await h.module.exportListeningLedger('B')), other);
+  } finally { h.sqlite.close(); }
 });

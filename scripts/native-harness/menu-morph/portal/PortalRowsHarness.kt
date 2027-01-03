@@ -45,6 +45,15 @@ fun main() {
     "Changing hidden geometry/blur still visited RN rows or recreated their effects")
   verify(body.dirtyReads == 0 && sources == 121, "Invisible rows scanned native dirty flags or stopped the source track")
 
+  val parent = RenderNode.instances.last { it.name == "ResonusMenu.foreground" }
+  verify(parent.recordings == 1, "Stable grouped parent re-recorded the same child reference")
+  verify(portal.texture.updates == 121, "Grouped field was not prepared exactly once per frame")
+  frame.sourceOpacity = 0f
+  update()
+  verify(portal.texture.updates == 122, "Material lost the field when both glyph sets were hidden")
+  frame.sourceOpacity = 1f
+  parent.discardDisplayList()
+
   // A reversal/reveal is a new real update. Current—not last hidden—blur and
   // geometry must be applied before the composite can include the rows node.
   frame.rowsOpacity = .4f
@@ -54,6 +63,7 @@ fun main() {
   draw()
   verify(bodies == 1 && rows().recordings == 1 && rows().effectUpdates == 1,
     "Reverse/reveal did not re-record current rows and reconcile their current Gaussian")
+  verify(parent.hasDisplayList() && parent.recordings == 2, "Evicted grouped parent was not restored")
   verify(rows().alphaValue == .4f && composite().currentCanvas.replayed.contains("ResonusMenu.rows"),
     "Revealed rows retained hidden opacity or were omitted from the source composite")
   val effect = checkNotNull(rows().effect)

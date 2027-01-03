@@ -1,3 +1,5 @@
+import { displayedCount } from '@/lib/catalog/playlistCounts';
+import { usePlaylistDisplayCounts } from '@/store/libraryMirror';
 import { ownsPlaylist } from '@/lib/playlistMembership';
 /** Library: lists (with fixed access to Favorites) and artists. Settings. */
 import { GlassBackdrop, GlassPressable } from '@/components/glass';
@@ -61,6 +63,7 @@ import { usePressFeedback } from '@/hooks/usePressFeedback';
 import { Dialog } from '@/components/Dialog';
 import { EmptyState } from '@/components/EmptyState';
 import { FavoritesArt } from '@/components/FavoritesArt';
+import { LibraryCategoryIcon } from '@/components/LibraryCategoryIcon';
 import { Message } from '@/components/Message';
 import { MenuGlassCardFrame, MenuGlassCardHeader } from '@/components/MenuGlassCard';
 import { OfflineIndicator } from '@/components/OfflineIndicator';
@@ -274,6 +277,7 @@ function PlaylistsTab({
   owner?: Owner | null;
   favoriteIds?: ReadonlySet<string>;
 }) {
+  const star = useSettings((s) => s.likeSymbolStyle === 'star');
   const listRef = useRef<FlatList<Playlist>>(null);
   useScrollTopOnReselect('library', listRef);
   const dockScroll = useLiquidDockScrollHandler();
@@ -285,6 +289,7 @@ function PlaylistsTab({
   const times = useLastPlayed((s) => s.times);
   const pins = usePins((s) => s.pins);
   const openMenu = useMediaMenu((s) => s.open);
+  const counts = usePlaylistDisplayCounts();
   const completePlaylists = useDownloadedPlaylists();
   const hideUnavailable = useSettings((s) => s.hideUnavailableOffline);
   const grid = useSettings((s) => s.libraryLayout) === 'grid';
@@ -347,6 +352,7 @@ function PlaylistsTab({
       {...listPerf}
       // With the filter box open, a tap opens the row instead of only closing the keyboard.
       keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
       {...gridListProps(grid, bottomPad, columns, listPad)}
       data={listData}
       keyExtractor={(item) => item.id}
@@ -364,7 +370,7 @@ function PlaylistsTab({
         query ? (
           <NoResults query={query} />
         ) : favoriteIds ? (
-          <EmptyState icon="heart-outline" title={t('No favorites yet')} />
+          <EmptyState icon={star ? 'star-outline' : 'heart-outline'} title={t('No favorites yet')} />
         ) : (
           <EmptyState
             icon="list-outline"
@@ -382,7 +388,7 @@ function PlaylistsTab({
             href={`/playlist/${item.id}`}
             uri={coverArtUrl(item.coverArt ?? item.id, COVER.card)}
             title={item.name}
-            subtitle={songsLabel(item.songCount ?? 0, lang)}
+            subtitle={songsLabel(displayedCount(item, counts) ?? 0, lang)}
             badge={completePlaylists?.has(item.id)}
             pinned={!!pins[`playlist:${item.id}`]}
             dimmed={item.availableOffline === false}
@@ -404,7 +410,7 @@ function PlaylistsTab({
                   {pins[`playlist:${item.id}`] ? (
                     <Icon name="pin" size={13} color={colors.accent} />
                   ) : null}
-                  <Text style={styles.rowSub}>{songsLabel(item.songCount ?? 0, lang)}</Text>
+                  <Text style={styles.rowSub}>{songsLabel(displayedCount(item, counts) ?? 0, lang)}</Text>
                 </View>
               </View>
             </Pressable>
@@ -466,6 +472,7 @@ function ArtistsTab({ query, favoritesOnly }: { query: string; favoritesOnly: bo
       key={grid ? `grid-${columns}` : 'list'}
       {...listPerf}
       keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
       {...gridListProps(grid, bottomPad, columns, listPad)}
       data={artists}
       keyExtractor={(item) => item.id}
@@ -603,6 +610,7 @@ function AlbumsTab({ query, favoritesOnly }: { query: string; favoritesOnly: boo
       key={grid ? `grid-${columns}` : 'list'}
       {...listPerf}
       keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
       {...gridListProps(grid, bottomPad, columns, listPad)}
       data={albums}
       onEndReached={browsesCatalog && catalog.hasNextPage && !catalog.isFetching
@@ -810,6 +818,7 @@ function AllTab({ query, onNew, favoritesOnly = false }: { query: string; onNew?
       key={grid ? `grid-${columns}` : 'list'}
       {...listPerf}
       keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
       {...gridListProps(grid, bottomPad, columns, listPad)}
       data={data}
       keyExtractor={(item) => `${item.kind}:${item.id}`}
@@ -1018,6 +1027,7 @@ export default function LibraryScreen() {
    */
   const [chosenSegment, setSegment] = useState<Segment | null>(null);
   const chipPrefs = useSettings((state) => state.libraryChips);
+  const showChipIcons = useSettings((s) => s.libraryIconStyle !== 'default');
   const visibleSegments = chipPrefs.flatMap((chip) => chip.enabled ? SEGMENTS.filter((item) => item.key === chip.key) : []);
   const segment = visibleSegments.some((item) => item.key === chosenSegment) ? chosenSegment : null;
   const [appleFavorites, setAppleFavorites] = useState(false);
@@ -1169,6 +1179,7 @@ export default function LibraryScreen() {
           key={s.key}
           style={[
             styles.segment,
+            showChipIcons && styles.segmentWithIcon,
             active && { backgroundColor: accent },
             shownOwner ? styles.segmentJoinFirst : null,
           ]}
@@ -1176,6 +1187,7 @@ export default function LibraryScreen() {
           accessibilityState={{ selected: active }}
           onPress={() => (active ? clearSegment() : setSegment(s.key))}
         >
+          {showChipIcons ? <LibraryCategoryIcon category={s.key} compact active={active} /> : null}
           <Text style={[styles.segmentText, active && styles.segmentTextActive]}>{t(s.label)}</Text>
         </GlassPressable>
       );
@@ -1418,6 +1430,7 @@ const styles = themed((colors) => ({
     borderRadius: radius.pill,
     backgroundColor: colors.surfaceHighlight,
   },
+  segmentWithIcon: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   segmentText: { color: colors.textSecondary, fontSize: fontSize.sm, fontWeight: '500' },
   // A circle, the height of the chips beside it (`chipHeight`): with padding of
   // its own it would be an oval, and an aspect ratio squares it the wrong way

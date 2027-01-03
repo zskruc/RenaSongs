@@ -69,6 +69,7 @@ interface LastPlayedState {
    * not be handed to this.
    */
   forgetMissing: (kind: string, ids: Iterable<string>) => void;
+  forget: (href: string) => Promise<void>;
   hydrate: () => Promise<void>;
 }
 
@@ -129,6 +130,18 @@ export const useLastPlayed = create<LastPlayedState>((set, get) => ({
     }
     set(snapshot);
     scheduleSave(snapshot.times, snapshot.names);
+  },
+
+  forget: async (href) => {
+    const key = storageKey();
+    if (!scope.owns(key)) await get().hydrate();
+    if (key !== storageKey() || !scope.owns(key) || !Object.hasOwn(get().times, href)) return;
+    const times = { ...get().times }, names = { ...get().names };
+    delete times[href];
+    delete names[href];
+    set({ times, names });
+    scheduleSave(times, names);
+    await flushSave();
   },
 
   forgetMissing: (kind, ids) => {

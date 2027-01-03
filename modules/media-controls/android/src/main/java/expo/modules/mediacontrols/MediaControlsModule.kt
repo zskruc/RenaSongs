@@ -22,7 +22,7 @@ import expo.modules.kotlin.modules.ModuleDefinition
 class MediaControlsModule : Module() {
   private val main = Handler(Looper.getMainLooper())
   private var observing = false
-  private var foreground = true
+  @Volatile private var foreground = true
   private var registeredContext: Context? = null
   private var output: SystemAudioOutput? = null
   private var observerRegistered = false
@@ -49,6 +49,16 @@ class MediaControlsModule : Module() {
     }
     OnDestroy {
       main.post { observing = false; stopObserving() }
+    }
+    // A one-shot read immediately before automatic playback. Never request
+    // audio focus to find out whether another app already owns the output.
+    Function("canAutoplayOnLaunch") {
+      runCatching {
+        val audio = audioManager()
+        val activity = appContext.currentActivity
+        foreground && activity != null && !activity.isFinishing && !activity.isDestroyed &&
+          audio != null && audio.mode == AudioManager.MODE_NORMAL && !audio.isMusicActive
+      }.getOrDefault(false)
     }
     AsyncFunction("getState") { readState() }.runOnQueue(Queues.MAIN)
     AsyncFunction("setMusicVolume") { level: Int, expectedRouteId: String, expectedMinimum: Int, expectedMaximum: Int ->

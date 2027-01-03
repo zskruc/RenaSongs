@@ -1,3 +1,9 @@
+import { updateHeroCards } from '@/lib/homeHero';
+import { HomeHeroOptions } from '@/components/HomeHeroOptions';
+import { useHomeLayouts } from '@/hooks/useHomeLayouts';
+import { updateHomeLayout, type HomeLayout } from '@/lib/discoveryPreferences';
+import { useToast } from '@/store/toast';
+import { HomePartPreview } from '@/components/HomeFeed';
 /**
  * Settings › Appearance › Quick grid: what feeds the shortcut card grid on
  * Home and how many tiles to show. The grid is dynamic (sorts by last play),
@@ -18,8 +24,7 @@ export default function QuickGridSettings() {
   // mounted while you are on another one, out of reach of anything else.
   useTheme();
   const t = useT();
-  const showQuickGrid = useSettings((s) => s.showQuickGrid);
-  const setShowQuickGrid = useSettings((s) => s.setShowQuickGrid);
+  const legacyGrid = useSettings((s) => s.showQuickGrid);
   const withFavorites = useSettings((s) => s.quickGridFavorites);
   const setWithFavorites = useSettings((s) => s.setQuickGridFavorites);
   const withAlbums = useSettings((s) => s.quickGridAlbums);
@@ -29,6 +34,13 @@ export default function QuickGridSettings() {
   const size = useSettings((s) => s.quickGridSize);
   const setSize = useSettings((s) => s.setQuickGridSize);
 
+  const { layout, loaded, change } = useHomeLayouts();
+  const toast = useToast(s => s.show);
+  const showQuickGrid = layout.heroVisible ?? legacyGrid;
+  async function configure(patch: Pick<HomeLayout, 'heroVisible' | 'heroStyle' | 'heroBackdrop'>) {
+    if (!await change(current => current.activeId === layout.id
+      ? updateHomeLayout(current, row => ({ ...row, ...patch })) : current)) toast(t("Couldn't save changes"));
+  }
   const sources = [
     {
       label: t('Pin favorites'),
@@ -60,7 +72,8 @@ export default function QuickGridSettings() {
             {
               label: t('Show quick grid'),
               value: showQuickGrid,
-              onChange: setShowQuickGrid,
+              disabled: !loaded,
+              onChange: heroVisible => void configure({ heroVisible }),
             },
           ]}
         />
@@ -68,7 +81,17 @@ export default function QuickGridSettings() {
         {/* Sources and size only make sense with the grid active. */}
         {showQuickGrid ? (
           <>
+            {loaded ? <>
+              <HomeHeroOptions layout={layout} enabled onStyle={heroStyle => void configure({ heroStyle })}
+                onBackdrop={heroBackdrop => void configure({ heroBackdrop })} />
+              <HomePartPreview part="hero" layout={layout} onCardChange={(key, patch) => {
+                void change(current => current.activeId === layout.id ? updateHomeLayout(current, row => ({
+                  ...row, heroCards: updateHeroCards(row.heroCards, key, patch),
+                })) : current).then(ok => { if (!ok) toast(t("Couldn't save changes")); });
+              }} />
+            </> : null}
             <Text style={settingsStyles.sectionTitle}>{t('Sources')}</Text>
+            <Text style={settingsStyles.sectionDescription}>{t('Sources and item count apply to all layouts.')}</Text>
             <SwitchList options={sources} />
 
             <Text style={settingsStyles.sectionTitle}>{t('Size')}</Text>

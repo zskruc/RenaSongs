@@ -26,6 +26,7 @@ test('actual local podcast page groups files, queues the current sort from a mem
   const model = load('lib/localPodcasts.ts', { './contentKind': { songContentKind, isLocalPodcastSong }, './localLibrary': { hashKey: (v: string) => v }, './smartRules': { songAddedAt } });
   const FlatList = (props: any) => React.createElement('List', props, props.ListHeaderComponent, ...props.data.map((item: any, index: number) => React.createElement(React.Fragment, { key: item.id }, props.renderItem({ item, index }))));
   const Row = React.memo((props: any) => React.createElement('Track', props), (a, b) => a.song === b.song);
+  Row.displayName = 'TestTrackRow';
   const state: any = { queue: [], index: 0, playQueue: async (queue: any[], index: number) => { calls.push({ kind: 'play', ids: queue.map((s) => s.id), index }); state.queue = queue; state.index = index; if (hold) await hold; }, seekTo: (position: number) => calls.push({ kind: 'seek', position }) };
   const page = load('app/local-podcasts.tsx', {
     react: React, 'react/jsx-runtime': require('react/jsx-runtime'), 'react-native': { ActivityIndicator: 'Spinner', FlatList, Text: 'Text', View: 'View' }, 'react-native-reanimated': { __esModule: true, default: { createAnimatedComponent: (c: any) => c } },

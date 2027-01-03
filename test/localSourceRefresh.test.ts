@@ -4,9 +4,11 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
+import { hashKey } from '../src/lib/hashKey';
 import { createCoverIndex } from '../src/lib/coverIndex';
 import { decodeUri } from '../src/lib/localPaths';
 import { songNeedsReread } from '../src/lib/songReread';
+import * as plan from '../src/lib/localScanPlan';
 import { sharedAlbumEdition } from '../src/lib/albumEdition';
 import { isFlac, isMp4, readFlacTags, readMp4Tags } from '../src/lib/containerTags';
 import { base64ToUint8, parseID3 } from '../src/lib/id3';
@@ -24,10 +26,21 @@ function harness(openLocalTagFile: (uri: string) => Promise<LocalTagFile | null>
   let fastListing = false;
   let copyFails = false; let blocked: Promise<void> | undefined, failDir: string | undefined, saves = 0;
   const clone = (value: any) => value ? structuredClone(value) : null;
+  const upgrades = new Set<string>();
+  const sizes = new Map<string, number>();
+  const partial = new Map<string, { stamp: string; song: plan.ScanSong }>();
+  let interrupt = false;
   const Db = {
-    saveCatalog: async (_dir: string, name: string, value: any) => { catalogs.set(name, clone(value)); saves++; },
+    saveCatalog: async (_dir: string, name: string, value: any) => { catalogs.set(name, clone(value)); partial.clear(); saves++; },
+    checkpointTags: async (_src: unknown, rows: { stamp: string; song: plan.ScanSong }[]) => {
+      for (const row of rows) partial.set(row.song.id, { stamp: row.stamp, song: plan.checkpointSong(row.song) });
+      if (interrupt) { interrupt = false; throw new Error('process restarts'); }
+    },
+    resumeTags: async (_src: unknown, expected: Map<string, string>) => new Map(
+      [...partial].flatMap(([id, row]) => row.stamp === expected.get(id) ? [[id, row.song] as const] : [])),
     loadCatalog: async (_dir: string, name: string) => clone(catalogs.get(name)),
-    songStamps: async (src: any) => new Map((catalogs.get(src.name)?.songs ?? []).map((song: any) => [song.id, song.addedAt ?? 0])),
+    songsForTagUpgrade: async () => upgrades,
+    songStamps: async (src: any) => new Map((catalogs.get(src.name)?.songs ?? []).map((song: any) => [song.id, song])),
     hasSongs: async (src: any) => !!catalogs.get(src.name)?.songs.length,
     backfillColumn: async () => {},
     coverRows: async (src: any, table: string) => clone(catalogs.get(src.name)?.[table] ?? []),
@@ -51,19 +64,20 @@ function harness(openLocalTagFile: (uri: string) => Promise<LocalTagFile | null>
       if (uri === failDir) throw new Error('permission');
       return (files.get(uri) ?? []).map((entry) => ({
         uri: entry, name: decodeURIComponent(entry).split('/').at(-1),
-        directory: files.has(entry), modifiedMs: stamps.get(entry), size: 10,
+        directory: files.has(entry), modifiedMs: stamps.get(entry), size: sizes.get(entry) ?? 10,
       }));
     } },
     '@/lib/perfLog': { bump: () => {}, timed: (phase: string, operation: () => Promise<unknown>) => { phases.push(phase); return operation(); } },
     '@/store/scanProgress': { useScanProgress: { getState: () => ({ begin() {}, tick() {}, start() {}, startCovers() {}, done() {} }) } },
     './containerTags': { isFlac, isMp4, readFlacTags, readMp4Tags }, './id3': { base64ToUint8, parseID3 },
     './localDb': Db, './storage': { getItem: async (key: string) => storage.get(key) ?? null, setItem: async (key: string, value: string) => { storage.set(key, value); } },
-    './coverIndex': { createCoverIndex }, './localPaths': { decodeUri }, './songReread': { songNeedsReread }, './albumEdition': { sharedAlbumEdition },
+    './hashKey': { hashKey }, './coverIndex': { createCoverIndex }, './localPaths': { decodeUri }, './songReread': { songNeedsReread }, './albumEdition': { sharedAlbumEdition }, './localScanPlan': plan,
   };
   const exports: any = {};
   const code = ts.transpileModule(readFileSync(new URL('../src/lib/localLibrary.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   runInNewContext(code, { exports, require: (id: string) => { if (id in mocks) return mocks[id]; throw new Error(`Unexpected ${id}`); }, Uint8Array, Map, Set, Promise, console });
-  return { api: exports, TREE, album, a, b, doc, files, stamps, reads, copies, deletions, catalogs, stats, tagContents,
+  return { api: exports, upgrades, storage, TREE, album, a, b, doc, files, stamps, reads, copies, deletions, catalogs, stats, tagContents,
+    sizes, partial, interruptScan: () => { interrupt = true; },
     nativeListings, legacyListings, phases, enableFastListing: () => { fastListing = true; },
     failCopies: () => { copyFails = true; }, saves: () => saves,
     fail: (dir?: string) => { failDir = dir; }, block: (gate?: Promise<void>) => { blocked = gate; } };
@@ -238,4 +252,79 @@ test('an unavailable native child directory does not fall through to a false emp
   assert.equal(h.saves(), saved);
   assert.deepEqual(h.legacyListings, []);
   assert.equal(h.catalogs.get(first.src.name).songs.length, 1);
+});
+
+test('changing only a sidecar timestamp replaces the live cover and a changed size invalidates just one song', async () => {
+  const h = harness(); h.enableFastListing();
+  const art = h.doc('Album/cover.jpg'), face = h.doc('Album/artist.jpg');
+  h.files.set(h.album, [h.a, h.b, art, face]); h.stamps.set(art, 55); h.stamps.set(face, 65);
+  const { src } = await h.api.ensureScanned('folder', [h.TREE]);
+  await h.api.refreshSource('folder', [h.TREE]);
+  h.copies.length = 0; h.reads.length = 0;
+  const before = h.catalogs.get(src.name).albums[0];
+  h.stamps.set(art, 77);
+  assert.equal(await h.api.refreshSource('folder', [h.TREE]), true);
+  const after = h.catalogs.get(src.name).albums[0];
+  assert.deepEqual(h.copies, [art]);
+  assert.notEqual(after.coverUri, before.coverUri);
+  assert.equal(h.api.localCoverUrl(after.id), after.coverUri);
+  assert.equal(h.reads.length, 0);
+  h.sizes.set(h.a, 64);
+  assert.equal(await h.api.refreshSource('folder', [h.TREE]), true);
+  assert.equal(h.reads.includes(h.b), false);
+  assert.equal(h.reads.includes(h.a), true);
+  assert.deepEqual(h.copies, [art]);
+  assert.equal(await h.api.refreshSource('folder', [h.TREE]), false);
+});
+
+test('overlapping SAF grants show a single track and a subsequent reversed listing remains a no-op', async () => {
+  const h = harness(); h.enableFastListing();
+  const sub = 'content://provider/tree/primary%3AMusic%2FAlbum';
+  const second = h.a.replace(h.TREE, sub);
+  h.files.set(sub, [second]); h.stamps.set(second, 1000);
+  const { src } = await h.api.ensureScanned('folder', [h.TREE, sub]);
+  const rows = h.catalogs.get(src.name).songs;
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].id, 'local:' + h.a);
+  assert.equal(await h.api.refreshSource('folder', [sub, h.TREE]), false);
+});
+
+test('interruption resumes valid batches only and reopens any files edited while the app was away', async () => {
+  const h = harness(); h.enableFastListing();
+  const tags = taggedFlac();
+  const files = Array.from({ length: 140 }, (_, i) => h.doc('Album/' + i + '.flac'));
+  h.files.set(h.album, files);
+  for (const file of files) {
+    h.sizes.set(file, tags.length); h.stamps.set(file, 1000); h.tagContents.set(file, tags);
+  }
+  h.interruptScan();
+  await assert.rejects(h.api.ensureScanned('folder', [h.TREE]), /process restarts/);
+  assert.equal(h.saves(), 0);
+  assert.equal(h.partial.size, 128);
+  h.api.clearLocalCatalog();
+  h.reads.length = 0;
+  h.stamps.set(files[0], 2000);
+  const { src } = await h.api.ensureScanned('folder', [h.TREE]);
+  assert.equal(h.catalogs.get(src.name).songs.length, 140);
+  assert.equal(h.partial.size, 0);
+  assert.deepEqual(new Set(h.reads), new Set([files[0], ...files.slice(128)]));
+});
+
+test('first refresh after a reader upgrade repairs only the targeted legacy rows once, even without an mtime change', async () => {
+  const h = harness();
+  h.files.set(h.album, [h.a, h.b]);
+  const { src } = await h.api.ensureScanned('folder', [h.TREE]);
+  const old = h.catalogs.get(src.name).songs.find((song: any) => song.localUri === h.a);
+  h.upgrades.add(old.id); h.storage.delete('resonus.localTags.v22Discs.' + src.name);
+  const frames = Buffer.concat([['TT2', 'Recovered title'], ['TP1', 'Artist'], ['TPA', '2/2']].map(([key, text]) =>
+    Buffer.concat([Buffer.from(key), Buffer.from([0, 0, text.length + 1, 0]), Buffer.from(text)])));
+  h.tagContents.set(h.a, Buffer.concat([Buffer.from('ID3'), Buffer.from([2, 0, 0, 0, 0, 0, frames.length]), frames]));
+  h.reads.length = 0;
+  assert.equal(await h.api.refreshSource('folder', [h.TREE]), true);
+  assert.ok(h.reads.includes(h.a)); assert.ok(!h.reads.includes(h.b));
+  const result = h.catalogs.get(src.name).songs.find((song: any) => song.id === old.id);
+  assert.equal(result.title, 'Recovered title'); assert.equal(result.artist, 'Artist'); assert.equal(result.discNumber, 2);
+  h.reads.length = 0;
+  assert.equal(await h.api.refreshSource('folder', [h.TREE]), false);
+  assert.equal(h.reads.length, 0);
 });

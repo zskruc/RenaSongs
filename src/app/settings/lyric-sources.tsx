@@ -5,11 +5,13 @@ import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 
 import { getLyricCandidates } from '@/api/lyricSources';
+import { DockScrollView } from '@/components/DockScrollView';
 import { GlassPressable } from '@/components/glass';
-import { SettingRow, SettingsGroup, SettingsPage } from '@/components/SettingsUI';
+import { SettingRow, SettingsGroup, SettingsPage, settingsStyles } from '@/components/SettingsUI';
 import { useLyricToolSong } from '@/hooks/useLyricToolSong';
 import { useLyricDisplayMode } from '@/hooks/useLyricDisplay';
 import { useLyrics } from '@/hooks/useLyrics';
+import { useScreenBottomPadding } from '@/hooks/useScreenBottomPadding';
 import { useT } from '@/i18n';
 import { hashKey } from '@/lib/localLibrary';
 import { captureLyricOwner } from '@/lib/lyricOwner';
@@ -32,6 +34,7 @@ export default function LyricSourcesSettings() {
   const { song, profile } = useLyricToolSong();
   const offline = useAuthStore((state) => state.offline), automaticOffline = useAuthStore((state) => state.autoOffline);
   const mode = useLyricDisplayMode();
+  const bottomPadding = useScreenBottomPadding();
   const ready = useLyricDisplay((state) => state.profile === profile && state.ready);
   const displayError = useLyricDisplay((state) => state.profile === profile && state.error);
   const { data: lyrics, localEdit } = useLyrics(song ?? undefined);
@@ -91,12 +94,14 @@ export default function LyricSourcesSettings() {
     const saved = await useLyricDisplay.getState().save(profile, next, () => current() && owns());
     if (current() && owns()) { setWorking(false); if (!saved) setError(true); }
   };
-  const header = <View style={styles.header}>
+  const header = <>
     {song ? <>
-      <Text style={styles.song}>{song.title}</Text><Text style={styles.note}>{song.artist}</Text>
-      <Text style={styles.note}>{t('Preview a source, then use it for this song. Saved choices work offline and do not change lyric files.')}</Text>
-      {localEdit ? <Text style={styles.note}>{t('A local lyric edit is active. Restore the original source in the editor to use another source.')}</Text> : null}
-      <SettingsGroup>
+      <View style={settingsStyles.intro}>
+        <Text style={settingsStyles.introTitle}>{song.title}</Text>
+        <Text style={settingsStyles.introDescription}>{song.artist}</Text>
+      </View>
+      {localEdit ? <Text style={settingsStyles.groupSectionDescription}>{t('A local lyric edit is active. Restore the original source in the editor to use another source.')}</Text> : null}
+      <SettingsGroup description={t('Preview a source, then use it for this song. Saved choices work offline and do not change lyric files.')}>
         <SettingRow label={t('Automatic lyrics')} right={chosen === null ? '✓' : ''}
           description={t('Follow the source preference in Lyrics settings.')} onPress={() => { void choose(null); }} />
         {(candidates.data ?? []).map((candidate) => <SettingRow key={candidate.id}
@@ -104,54 +109,59 @@ export default function LyricSourcesSettings() {
           description={candidate.label || t(candidate.lyrics.synced ? 'Synchronized lyrics' : 'Plain lyrics')}
           onPress={() => setPreview(candidate)} />)}
       </SettingsGroup>
-      {candidates.isFetching || working ? <ActivityIndicator color={colors.text} style={styles.busy} /> : null}
+      {candidates.isFetching || working ? <ActivityIndicator color={colors.accent} style={styles.busy} /> : null}
       <SettingsGroup>
-        <SettingRow label={t('Refresh local and server sources')} onPress={() => { if (!offline) void refresh(false); else void candidates.refetch(); }} />
-        <SettingRow label={t('Find LRCLIB candidates')} description={t('Sends this song’s artist and title to LRCLIB only when you tap.')} onPress={() => { void refresh(true); }} />
+        <SettingRow label={t('Refresh local and server sources')} icon="refresh-outline" onPress={() => { if (!offline) void refresh(false); else void candidates.refetch(); }} />
+        <SettingRow label={t('Find LRCLIB candidates')} icon="search-outline" description={t('Sends this song’s artist and title to LRCLIB only when you tap.')} onPress={() => { void refresh(true); }} />
       </SettingsGroup>
-      {offline && !automaticOffline ? <Text style={styles.note}>{t('Offline: saved and local sources are available. Online lookup is disabled.')}</Text> : null}
-      {!candidates.isFetching && !candidates.data?.length ? <Text style={styles.note}>{t('No cached lyric candidates yet. Refresh sources or search LRCLIB.')}</Text> : null}
-      <Text style={styles.heading}>{t('Companion lyrics')}</Text>
-      <Text style={styles.note}>{t('Show translation and romanization already supplied by the file or server. No automatic translation is performed.')}</Text>
-      <SettingsGroup>{LYRIC_DISPLAY_MODES.map((next) => <SettingRow key={next} label={t(MODES[next])} right={mode === next ? '✓' : ''}
-        onPress={() => { void saveDisplay(next); }} />)}</SettingsGroup>
+      {offline && !automaticOffline ? <Text style={settingsStyles.groupSectionDescription}>{t('Offline: saved and local sources are available. Online lookup is disabled.')}</Text> : null}
+      {!candidates.isFetching && !candidates.data?.length ? <Text style={settingsStyles.groupSectionDescription}>{t('No cached lyric candidates yet. Refresh sources or search LRCLIB.')}</Text> : null}
+      <SettingsGroup title={t('Companion lyrics')}
+        description={t('Show translation and romanization already supplied by the file or server. No automatic translation is performed.')}>
+        {LYRIC_DISPLAY_MODES.map((next) => <SettingRow key={next} label={t(MODES[next])} right={mode === next ? '✓' : ''}
+          onPress={() => { void saveDisplay(next); }} />)}
+      </SettingsGroup>
       {displayError ? <SettingRow label={t('Retry')} onPress={() => { void useLyricDisplay.getState().hydrate(profile, current); }} /> : null}
       {error || candidates.isError ? <SettingRow label={t('Retry')} description={t('Could not load or save lyric sources. Your previous choice has been kept.')}
         onPress={() => { setError(false); void candidates.refetch(); }} /> : null}
-    </> : <Text style={styles.note}>{t('Choose a song first to use lyrics tools.')}</Text>}
-  </View>;
+    </> : <Text style={settingsStyles.groupSectionDescription}>{t('Choose a song first to use lyrics tools.')}</Text>}
+  </>;
 
   const shownPreview = song ? preview : null;
   return <SettingsPage title={shownPreview ? t('Preview lyrics') : t('Lyric sources')}>
     {shownPreview ? <>
       <View style={styles.previewHeader}>
-        <Text style={styles.heading}>{t(LABELS[shownPreview.kind])}</Text>
-        {shownPreview.label ? <Text style={styles.note}>{shownPreview.label}</Text> : null}
+        <Text accessibilityRole="header" style={[settingsStyles.groupSectionTitle, settingsStyles.groupedSectionTitle]}>{t(LABELS[shownPreview.kind])}</Text>
+        {shownPreview.label ? <Text style={settingsStyles.groupSectionDescription}>{shownPreview.label}</Text> : null}
         <View style={styles.actions}>
-          <GlassPressable variant="regular" style={styles.button} disabled={working} onPress={() => setPreview(null)}>
+          <GlassPressable variant="regular" style={[settingsStyles.groupedPanel, styles.button]} disabled={working} onPress={() => setPreview(null)}>
             <Text style={styles.actionText}>{t('Back')}</Text></GlassPressable>
           <GlassPressable style={[styles.button, { backgroundColor: colors.accent }]} disabled={working} onPress={() => { void choose(shownPreview); }}>
             <Text style={[styles.actionText, { color: colors.onAccent }]}>{t('Use these lyrics')}</Text></GlassPressable>
         </View>
-        {error ? <Text style={styles.note}>{t('Could not load or save lyric sources. Your previous choice has been kept.')}</Text> : null}
+        {error ? <Text accessibilityRole="alert" style={[settingsStyles.groupSectionDescription, { color: colors.danger }]}>{t('Could not load or save lyric sources. Your previous choice has been kept.')}</Text> : null}
       </View>
       <FlatList data={shownPreview.lyrics.lines} keyExtractor={(_, index) => String(index)} initialNumToRender={12} maxToRenderPerBatch={12} windowSize={5}
-        contentContainerStyle={styles.preview} renderItem={({ item }) => <View style={styles.previewLine}>
+        contentContainerStyle={[styles.preview, { paddingBottom: bottomPadding }]} renderItem={({ item }) => <View style={styles.previewLine}>
           <Text style={styles.original}>{item.value || '♪'}</Text>
           {lyricCompanions(item, mode).map((value, index) => <Text key={index} style={styles.companion}>{value}</Text>)}
         </View>} />
-    </> : <FlatList data={[]} renderItem={() => null} ListHeaderComponent={header} contentContainerStyle={styles.content}
-      ListFooterComponent={<GlassPressable variant="subtle" style={styles.button} onPress={() => router.back()}><Text style={styles.actionText}>{t('Done')}</Text></GlassPressable>} />}
+    </> : <DockScrollView contentContainerStyle={settingsStyles.content}>
+      {header}
+      <GlassPressable variant="subtle" style={[settingsStyles.groupedPanel, styles.button]} onPress={() => router.back()}>
+        <Text style={styles.actionText}>{t('Done')}</Text>
+      </GlassPressable>
+    </DockScrollView>}
   </SettingsPage>;
 }
 
 const styles = themed((palette) => ({
-  content: { padding: spacing.lg, paddingBottom: 180 }, header: { gap: spacing.sm }, song: { color: palette.text, fontSize: fontSize.lg, fontWeight: '600' },
-  heading: { color: palette.text, fontSize: fontSize.md, fontWeight: '600', marginTop: spacing.md },
-  note: { color: palette.textSecondary, fontSize: fontSize.sm, lineHeight: 21, marginBottom: spacing.sm },
-  busy: { padding: spacing.md }, previewHeader: { padding: spacing.lg }, actions: { flexDirection: 'row', gap: spacing.md },
-  button: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md, borderRadius: radius.pill, alignItems: 'center' },
-  actionText: { color: palette.text, fontSize: fontSize.md, fontWeight: '600' }, preview: { padding: spacing.lg, paddingBottom: 180 },
+  busy: { padding: spacing.md },
+  previewHeader: { padding: spacing.lg, gap: spacing.sm },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
+  button: { minHeight: 44, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
+  actionText: { color: palette.accent, fontSize: fontSize.md, fontWeight: '600', textAlign: 'center' },
+  preview: { paddingHorizontal: spacing.lg },
   previewLine: { paddingVertical: spacing.sm }, original: { color: palette.text, fontSize: fontSize.lg, lineHeight: 28, fontWeight: '500' },
   companion: { color: palette.textSecondary, fontSize: fontSize.md, lineHeight: 24, marginTop: 3 },
 }));

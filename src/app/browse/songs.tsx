@@ -16,6 +16,8 @@
  */
 import { GlassBackdrop, GlassPressable } from '@/components/glass';
 import Icon from '@/components/Icon';
+import { useHiddenCopies } from '@/hooks/useHiddenCopies';
+import { isHiddenSong } from '@/lib/duplicateSelection';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams } from 'expo-router';
 import { useScrollTopOnReselect } from '@/hooks/useScrollTopOnReselect';
@@ -242,8 +244,22 @@ export function SongsBrowser({ embedded, actionRef, searchOpen, downloaded, favo
       : sort === 'frequent' ? sortArtistSongs(eligible, { field: 'plays', dir: 'desc' }) : eligible;
     return offline ? markUnplayableOffline(ordered) : ordered;
   }, [favorites, starred.data, debounced, downloaded, files, sort, history, offline]);
-  const songs = useMemo(() => favorites ? favoriteSongs : isSearch ? (results ?? []) : (data?.pages.flat() ?? []),
-    [favorites, favoriteSongs, isSearch, results, data]);
+  // Reversible duplicate cleanup only changes the normal Songs browser.
+  // Keep favorites, downloaded items, playlists, album order and playback intact.
+  const filterCopies = !favorites && !downloaded;
+  const hidden = useHiddenCopies(filterCopies);
+  const exclusions = filterCopies ? hidden.data : undefined;
+  const songs = useMemo(() => {
+    if (favorites) return favoriteSongs;
+    const page = isSearch ? (results ?? []) : (data?.pages.flat() ?? []);
+    return exclusions?.size ? page.filter(song => !isHiddenSong(song, exclusions)) : page;
+  }, [favorites, favoriteSongs, isSearch, results, data, exclusions]);
+  // A complete page could be hidden. Keep offsets based on unfiltered data.
+  useEffect(() => {
+    if (!exclusions?.size || isSearch || isError || !hasNextPage || isFetching) return;
+    const last = data?.pages.at(-1);
+    if (songs.length < 16 || (last?.length && last.every(song => isHiddenSong(song, exclusions)))) void fetchNextPage();
+  }, [exclusions, isSearch, isError, hasNextPage, isFetching, songs.length, fetchNextPage, data]);
   // While the debounce hasn't fired the query is still off, so it's not
   // "loading" but there are also no results: without this «No results» would
   // flash between keystrokes.
@@ -254,14 +270,14 @@ export function SongsBrowser({ embedded, actionRef, searchOpen, downloaded, favo
   // Null means selection mode is closed; an empty map keeps it open.
   const [selectedIds, setSelectedIds] = useState<Map<string, Song> | null>(null);
   // A changed catalogue drops the old selection while leaving its search box mounted.
-  const filterKey = JSON.stringify([profile, offline, !!downloaded, !!favorites]);
+  const filterKey = JSON.stringify([profile, offline, !!downloaded, !!favorites, exclusions?.size ?? 0]);
   const [selectionFilter, setSelectionFilter] = useState(filterKey);
   if (selectionFilter !== filterKey) {
     setSelectionFilter(filterKey);
     setSelectedIds(null);
   }
   const selecting = selectedIds !== null;
-  const loading = favorites ? starred.isLoading || !filesReady || debounced !== query.trim() : isSearch ? searchPending : isLoading;
+  const loading = favorites ? starred.isLoading || !filesReady || debounced !== query.trim() : (filterCopies && hidden.isPending && canFetch) || (isSearch ? searchPending : isLoading);
   const failed = favorites ? starred.isError && !starred.data : isSearch ? searchError && !results : isError && !data;
   const currentIndex = useCurrentTrackIndex(songs, sourceHref, !loading && !failed);
   const { list: listRef, bindList, rows } = useSongResultsList(songs);

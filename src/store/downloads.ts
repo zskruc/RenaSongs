@@ -28,7 +28,6 @@ import {
   streamUrl,
   type Album,
   type Artist,
-  type Playlist,
   type Song,
   type SongLyrics,
   type SubsonicAuth,
@@ -47,6 +46,7 @@ import { serializeLrc } from '@/lib/lrc';
 import { saveLyricCandidate, indexSongLyrics } from '@/lib/lyricLibraryDb';
 import { siblingLrcUri } from '@/lib/localLyrics';
 import * as Db from '@/lib/downloadsDb';
+import { acceptsRange, audioExtension, audioPart, finalAudioPath, inspectCheckpoint, reconcileMusicFiles, type Checkpoint } from '@/lib/downloadFiles';
 import type { DlAlbum } from '@/lib/downloadsDb';
 import { netTally, note, timed } from '@/lib/perfLog';
 import { createDownloadFailureReporter } from '@/lib/downloadFailure';
@@ -56,9 +56,13 @@ import { useAuthStore } from './auth';
 import { useLibraryMirror } from './libraryMirror';
 import { useSettings } from './settings';
 import { useToast } from './toast';
-import { createDownloadQueue, DownloadInterrupted, type DownloadContext, type DownloadQueueItem, type DownloadQueueActivity } from '@/lib/downloadQueue';
+import { createDownloadQueue, DownloadInterrupted, type DownloadContext, type DownloadQueueActivity } from '@/lib/downloadQueue';
 import { acquireBackgroundWork, type BackgroundWorkLease, type BackgroundWorkProgress } from '@/lib/backgroundWork';
 import { useNetworkType } from './networkType';
+import type { DownloadsCatalog, DownloadsState, GroupProgress } from '@/lib/downloads/types';
+import { toLocalSong, toLocalAlbum } from '@/lib/downloads/catalogRows';
+
+export type { DownloadsCatalog } from '@/lib/downloads/types';
 export type { DownloadQueueItem } from '@/lib/downloadQueue';
 
 const ROOT_DIR = FileSystem.documentDirectory + 'downloads/';
@@ -94,21 +98,6 @@ class TransferError extends Error {
     super(message);
   }
 }
-
-interface GroupProgress {
-  done: number;
-  total: number;
-  /** Sum of real partial fractions across the group's unfinished songs. */
-  fraction: number;
-}
-
-/** Mergeable view by the local profile (artists derived from albums). */
-export interface DownloadsCatalog {
-  songs: Song[];
-  albums: DlAlbum[];
-  artists: (Artist & { coverUri?: string })[];
-}
-
 export function serverDir(auth: SubsonicAuth): string {
   // PRIMARY URL, not the active one: when switching networks the active one
   // changes, and with it this directory, hiding downloads. The primary
@@ -127,15 +116,7 @@ function locked<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
-/** All server directories with downloads. */
-async function serverDirs(): Promise<string[]> {
-  try {
-    const entries = await FileSystem.readDirectoryAsync(ROOT_DIR);
-    return entries.map((e) => `${ROOT_DIR}${e}/`);
-  } catch {
-    return []; // ROOT_DIR does not exist yet
-  }
-}
+const clearing = new Set<string>();
 
 // ── Active account's catalog, cached in memory ───────────────────────────
 
@@ -247,7 +228,14 @@ export async function getDownloadsCatalog(): Promise<DownloadsCatalog> {
   if (!cachedFull || cachedFull.albums !== shelf.albums || cachedFull.artists !== shelf.artists || cachedFull.songs !== songs) {
     cachedFull = { ...shelf, songs };
   }
-  return cachedFull;
+  const answer = cachedFull;
+  // A read already in flight can finish after the background event.
+  if (AppState.currentState === 'background') {
+    cachedSongs = null;
+    cachedSongsDir = null;
+    cachedFull = null;
+  }
+  return answer;
 }
 
 /**
@@ -440,11 +428,11 @@ async function sweepTrackCovers(): Promise<void> {
     let changed = false;
     for (const [albumId, songs] of byAlbum) {
       // Left for the next start rather than half done without a connection.
-      if (useAuthStore.getState().offline) return;
+      if (useAuthStore.getState().auth !== auth || useAuthStore.getState().offline || clearing.has(dir)) return;
       changed = (await keepTrackCovers(auth, dir, albumId, songs)) || changed;
     }
     if (changed) resetCatalogCache();
-    await FileSystem.writeAsStringAsync(mark, '');
+    if (useAuthStore.getState().auth === auth && !clearing.has(dir)) await FileSystem.writeAsStringAsync(mark, '');
   } catch {
     // Tried again on the next start.
   } finally {
@@ -830,18 +818,48 @@ async function isTranscodeRefusal(response: FileSystem.FileSystemDownloadResult,
 // the same (expo-audio detects by content) and only the label would vary.
 const FORMAT_EXT: Record<string, string> = { '': 'mp3', mp3: 'mp3', opus: 'opus', aac: 'aac' };
 
-function songFileUrl(
-  auth: SubsonicAuth,
-  song: Song,
-): { url: string; ext: string; bitRate?: number } {
+function downloadTarget(song: Song) {
   const s = useSettings.getState();
-  const { bitRate, format } = transcodeTarget(
+  return transcodeTarget(
     song,
     s.downloadBitRate,
     s.downloadFormat,
     s.downloadLosslessOnly,
   );
+}
+
+function songFileUrl(auth: SubsonicAuth, song: Song) {
+  const { bitRate, format } = downloadTarget(song);
   return fileUrlFor(auth, song, bitRate, format);
+}
+
+type StagedProgress = Map<string, { bytesWritten: number; bytesTotal: number }>;
+
+/** Only read files for actual interrupted originals. Thousands of waiting
+ * songs need neither individual SQL queries nor a directory scan. The result
+ * is for display only: the worker still revalidates the file at resume. */
+async function pausedProgress(dir: string, jobs: { songs: Song[] }[], files: Record<string, string>, current: () => boolean) {
+  const progress: StagedProgress = new Map();
+  if (Platform.OS !== 'android' || !jobs.length) return progress;
+  const parts = await Db.resumableParts(dir);
+  const batch: Promise<void>[] = [];
+  for (const job of jobs) for (const song of job.songs) {
+    if (!parts.size) break;
+    const name = parts.get(song.id);
+    if (!name || files[song.id] || song.podcastChannelId) continue;
+    parts.delete(song.id);
+    if (downloadTarget(song).bitRate > 0) continue;
+    if (!current()) return progress;
+    batch.push(inspectCheckpoint(FileSystem, dir, hashKey(song.id), song.suffix || 'mp3', name).then((checkpoint) => {
+      if (checkpoint) progress.set(song.id, { bytesWritten: checkpoint.offset, bytesTotal: checkpoint.total });
+    }));
+    if (batch.length === 4) {
+      await Promise.all(batch);
+      batch.length = 0;
+    }
+  }
+  await Promise.all(batch);
+  return progress;
 }
 
 /** Where to fetch a song's file from at this quality, and what it will be. */
@@ -858,65 +876,7 @@ export function fileUrlFor(
       bitRate: bitrate,
     };
   }
-  return { url: downloadUrl(auth, song.id), ext: song.suffix || 'mp3' };
-}
-
-/** Song as it enters the local catalog: server id + local file. */
-function toLocalSong(
-  song: Song,
-  fileUri: string,
-  dlBitRate?: number,
-  dlBytes?: number,
-  /**
-   * Where this track's own cover was saved, when it had one of its own and it
-   * came down (see `downloadTrackArt`). A file URI rather than the server's id
-   * on purpose: `localCoverUrl` already answers one of those directly, the way
-   * it does for a playlist's uploaded picture, so nothing has to be registered
-   * at startup and nothing has to be read off disk to find out it is there.
-   */
-  coverUri?: string,
-): Song {
-  return {
-    ...song,
-    localUri: fileUri,
-    // Written down now, while the file is right here: adding these up is what
-    // Storage used reads, instead of asking the file system once per file.
-    dlBytes,
-    // Transcode bitrate at download time (if any): the file on disk doesn't
-    // carry it, so the quality label can show it offline.
-    dlBitRate,
-    // Local artist id (by name) to merge with artists from scanning.
-    artistId: normKey(song.artist || UNKNOWN_ARTIST),
-    // Server ids don't work offline: we re-peg each artist by name.
-    artists: song.artists?.map((a) => ({ id: normKey(a.name), name: a.name })),
-    // Server ids, and no offline page to open.
-    contributors: undefined,
-    // Its own picture when this phone has it, the album's otherwise, which is
-    // what every track used to get and what the ones with no cover of their
-    // own still get (#214).
-    coverArt: coverUri ?? song.albumId,
-    addedAt: Date.now(),
-    // Server favorites don't apply to the local profile (uses local favorites).
-    starred: undefined,
-  };
-}
-
-function toLocalAlbum(
-  album: Album,
-  coverUri?: string,
-  dlBytes?: number,
-  trackCovers?: Record<string, string>,
-): DlAlbum {
-  return {
-    ...album,
-    artistId: normKey(album.artist || UNKNOWN_ARTIST),
-    artists: album.artists?.map((a) => ({ id: normKey(a.name), name: a.name })),
-    coverArt: album.id,
-    coverUri,
-    dlBytes,
-    trackCovers,
-    addedAt: Date.now(),
-  };
+  return { url: downloadUrl(auth, song.id), ext: audioExtension(song.suffix || 'mp3') };
 }
 
 /**
@@ -1191,77 +1151,8 @@ async function downloadArt(
   }
 }
 
-interface DownloadsState {
-  /** Song id (server) → uri of the downloaded file. */
-  files: Record<string, string>;
-  /**
-   * Song id → bitrate (kbps) at which it was transcoded on download, if
-   * transcoded. Queried by id (not by song object) because offline the player
-   * may show the song from the server mirror, not the catalog. Only new
-   * transcoded downloads have this.
-   */
-  dlBitRates: Record<string, number>;
-  /** Progress per ongoing group: `album:<id>` / `playlist:<id>` / `artist:<id>`. */
-  active: Record<string, GroupProgress>;
-  queue: DownloadQueueItem[];
-  queuePaused: boolean;
-  backgroundError?: 'Background downloads could not start' | 'Background downloads stopped';
-  pauseAll: () => Promise<void>;
-  resumeAll: () => Promise<void>;
-  cancelAll: () => Promise<void>;
-  /**
-   * `files` has been read from disk. Until then it is empty, which reads the
-   * same as "nothing is downloaded" — and whoever decides something by that
-   * (see the library mirror) would decide it wrong.
-   */
-  hydrated: boolean;
-  hydrate: () => Promise<void>;
-  downloadAlbum: (album: Album, songs: Song[]) => Promise<void>;
-  downloadPlaylist: (playlist: Playlist, songs: Song[]) => Promise<void>;
-  /**
-   * Downloads an artist's discography (group `artist:<id>`). Receives songs
-   * and albums already: the artist screen only has the album list, so
-   * the caller is the one who already fetched them.
-   */
-  downloadArtist: (artistId: string, songs: Song[], albums: Album[]) => Promise<void>;
-  /** Downloads all favorite songs (group 'favorites'). */
-  /** Every song of a genre, gathered by the screen that asks (see the genre page). */
-  downloadGenre: (genre: string, songs: Song[]) => Promise<void>;
-  downloadFavorites: (songs: Song[]) => Promise<void>;
-  downloadSong: (song: Song) => Promise<void>;
-  /** Downloads a loose batch of songs (multiple selection). */
-  downloadSongs: (songs: Song[]) => Promise<void>;
-  /** RSS audio uses the same queue, limit, controls and native work lease.
-   * Its metadata/files remain in the podcast database, outside music albums. */
-  enqueueExternal: (song: Song, group: string, run: (context: DownloadContext) => Promise<void>,
-    cleanup?: () => Promise<void>, permitted?: (groups: readonly string[]) => boolean) => Promise<'completed' | 'failed' | 'cancelled'>;
-  forgetExternal: (ids: string[]) => Promise<void>;
-  cancelExternal: (group: string, ownerScope?: string) => void;
-  syncExternal: () => void;
-  /** Stops an ongoing group download (already downloaded items are kept). */
-  cancelDownload: (groupKey: string) => void;
-  /** Deletes files for those songs and removes them from the catalog. */
-  deleteSongs: (songIds: string[]) => Promise<number>;
-  /**
-   * Forgets a download whose file is not on the disk any more, and says whether
-   * it did.
-   *
-   * The catalog is what the app goes by: a row here is a badge on the row, a
-   * song that counts as playable offline and a file handed to the player
-   * instead of the stream. A row whose file has gone is all three of those
-   * promises broken at once, and the player is where it shows: it is the one
-   * that gets handed the path (see `onPlaybackError`). An empty file counts as
-   * gone: a download interrupted where nothing noticed is the same nothing to
-   * play.
-   *
-   * Only when the file system answers. Not being able to look is not an answer,
-   * and deleting somebody's download on the strength of it would be worse than
-   * the failure it is trying to explain.
-   */
-  forgetIfMissing: (songId: string) => Promise<boolean>;
-  clearAll: () => Promise<void>;
-  usageBytes: () => Promise<number>;
-}
+export const LIBRARY_DISK_RESERVE = 512 * 1024 * 1024;
+const LIBRARY_GROUP = 'whole-library';
 
 /**
  * Is anything downloaded at all? A selector, not a count.
@@ -1306,6 +1197,7 @@ export const useDownloads = create<DownloadsState>((set, get) => {
   const restoredOwners = new WeakSet<SubsonicAuth>();
   const restoring = new WeakMap<SubsonicAuth, Promise<void>>();
   let jobsEpoch = 0;
+  let libraryWorker: object | undefined;
   type Preflight = { auth: SubsonicAuth; epoch: number; songs: Song[]; cancelled(): boolean };
   type Protection = { auth: SubsonicAuth; epoch: number; work?: Promise<BackgroundWorkLease>;
     lease?: BackgroundWorkLease; pending?: AbortController };
@@ -1344,7 +1236,8 @@ export const useDownloads = create<DownloadsState>((set, get) => {
   const reconcileProtection = (activity: DownloadQueueActivity) => {
     const own = protection;
     if (!own) return;
-    const hasPreflight = currentPreflights().length > 0;
+    const hasPreflight = currentPreflights().length > 0
+      || !!libraryWorker && !activity.queuePaused && get().libraryTask?.status === 'active';
     const keep = own.lease ? activity.active || hasPreflight
       : !activity.queuePaused && activity.queued + activity.downloading > 0 || hasPreflight;
     // Pausing/cancelling invalidates admission, not an already-promoted CPU
@@ -1420,9 +1313,19 @@ export const useDownloads = create<DownloadsState>((set, get) => {
   useAuthStore.subscribe((state, previous) => {
     if ((state.auth ? serverDir(state.auth) : null) !== (previous.auth ? serverDir(previous.auth) : null)) {
       hydrateRun++;
-      set({ files: {}, dlBitRates: {}, hydrated: false });
+      set({ files: {}, dlBitRates: {}, hydrated: false, catalogReady: false });
     }
-    if (state.auth !== previous.auth) removalEpoch++;
+    if (state.auth !== previous.auth) {
+      removalEpoch++;
+      libraryWorker = undefined;
+      set({ libraryTask: undefined });
+      if (previous.auth) {
+        restoredOwners.delete(previous.auth);
+        const previousScope = scope(previous.auth);
+        groupRuns.get(`${previousScope}|${LIBRARY_GROUP}`)?.cancel();
+        queue.cancelGroup(LIBRARY_GROUP, previousScope);
+      }
+    }
     if (state.auth !== previous.auth || state.offline !== previous.offline) {
       protectionEpoch++; void releaseProtection();
       set({ backgroundError: undefined });
@@ -1443,7 +1346,17 @@ export const useDownloads = create<DownloadsState>((set, get) => {
     if (state.downloadConcurrency !== previous.downloadConcurrency || state.downloadWifiOnly !== previous.downloadWifiOnly) queue.sync();
   });
   AppState.addEventListener('change', () => queue.sync());
-  AppState.addEventListener('change', (state) => { if (state === 'active') void restoreDownloads(); });
+  AppState.addEventListener('change', (state) => {
+    if (state === 'background') {
+      // Retain the small album/artist shelf, never pin the full song array.
+      cachedSongs = null;
+      cachedSongsDir = null;
+      cachedFull = null;
+    } else if (state === 'active') {
+      if (get().hydrated && !get().catalogReady && activeServerDir()) void get().hydrate();
+      else void restoreDownloads();
+    }
+  });
   useNetworkType.subscribe(() => { void restoreDownloads(); });
   useAuthStore.subscribe((state, before) => {
     if (state.auth !== before.auth) jobsEpoch++;
@@ -1452,7 +1365,7 @@ export const useDownloads = create<DownloadsState>((set, get) => {
 
   async function restoreDownloads(force = false, epoch = jobsEpoch): Promise<void> {
     const owner = useAuthStore.getState().auth;
-    if (!owner || AppState.currentState !== 'active' || !get().hydrated || !policyAllowed()) return;
+    if (!owner || AppState.currentState !== 'active' || !get().catalogReady || clearing.has(serverDir(owner)) || !policyAllowed()) return;
     if (!force && restoredOwners.has(owner)) return;
     const existing = restoring.get(owner);
     if (existing) {
@@ -1464,12 +1377,29 @@ export const useDownloads = create<DownloadsState>((set, get) => {
     const current = () => jobsEpoch === epoch && useAuthStore.getState().auth === owner
       && AppState.currentState === 'active' && policyAllowed();
     const work = (async () => {
-      const { jobs, paused } = await Db.pendingDownloads(dir);
+      const { jobs, paused, library } = await Db.pendingDownloads(dir);
+      if (!current()) return;
+      const stage = paused && !force;
+      const page = stage && library ? await Db.nextLibraryPage(dir, library.token).catch(() => undefined) : undefined;
+      if (!current()) return;
+      const files = get().files;
+      const staged = stage ? await pausedProgress(dir, page ? [...jobs, page] : jobs, files, current)
+        .catch((): StagedProgress => new Map()) : undefined;
       if (!current()) return;
       restoredOwners.add(owner);
+      if (library) {
+        if (staged) {
+          set({ libraryTask: { ...library, status: 'paused' } });
+          if (page?.songs.some((song) => !get().files[song.id])) void runLibrary(owner, library, { page, staged });
+          else void queue.pauseAll();
+        } else {
+          set({ libraryTask: { ...library, status: 'active' } });
+          void runLibrary(owner, library);
+        }
+      }
       for (const job of jobs) {
         if (!current()) break;
-        void downloadGroup(job.key, job.songs, job.albums, { record: job, staged: paused && !force });
+        void downloadGroup(job.key, job.songs, job.albums, { record: job, staged });
       }
     })().catch(() => {}).finally(() => { restoring.delete(owner); });
     restoring.set(owner, work);
@@ -1486,9 +1416,69 @@ export const useDownloads = create<DownloadsState>((set, get) => {
     }
   }
 
+  // The persisted manifest owns the whole selection, the normal queue only
+  // owns one window. Pause, notification controls and concurrency remain shared.
+  async function runLibrary(owner: SubsonicAuth, initial: Db.LibraryDownload,
+    paused?: { page: { seq: number; songs: Song[] }; staged: StagedProgress },
+  ) {
+    if (libraryWorker) return;
+    const worker = {};
+    libraryWorker = worker;
+    const dir = serverDir(owner);
+    let plan = initial, after = -1;
+    const current = () => libraryWorker === worker && useAuthStore.getState().auth === owner;
+    const running = () => current() && get().libraryTask?.status === 'active' && policyAllowed();
+    try {
+      // Reconstruct just the current paused window. downloadGroup blocks here
+      // until Start all admits the same rows through the normal service gate.
+      if (!paused && !await ensureProtection(owner, running)) return;
+      while (paused || running()) {
+        const page = paused?.page ?? await Db.nextLibraryPage(dir, plan.token, after);
+        if (!page || !paused && !running()) return;
+        const { seq, songs } = page;
+        const albums = [...new Map(songs.map((song) => {
+          const album = albumFromSong(song);
+          return [album.id, album] as const;
+        })).values()];
+        await downloadGroup(LIBRARY_GROUP, songs, albums, { record: { key: LIBRARY_GROUP, songs, albums }, staged: paused?.staged });
+        paused = undefined;
+        if (!current()) return;
+        const files = get().files;
+        const retry = songs.filter((s) => !files[s.id]);
+        // Keep failed IDs for Start all, but do not let an unavailable song
+        // block subsequent pages. A denied preflight must not spin through them.
+        if (retry.length && !get().queue.some((entry) => entry.groups.includes(LIBRARY_GROUP)
+          && entry.status === 'failed' && retry.some((s) => s.id === entry.song.id))) return;
+        plan = { ...plan, completed: plan.completed + songs.length - retry.length };
+        await Db.finishLibraryPage(dir, plan, seq, current, retry);
+        after = seq;
+        if (!current()) return;
+        queue.compactCompleted(LIBRARY_GROUP);
+        if (plan.completed === plan.total) {
+          set({ libraryTask: undefined });
+          useToast.getState().show(tg('{n} songs downloaded', { n: plan.total }));
+          return;
+        }
+        set({ libraryTask: { ...plan, status: get().libraryTask?.status ?? 'active' } });
+      }
+    } catch {
+      // Retain the current window for a later explicit retry.
+    } finally {
+      if (current()) {
+        libraryWorker = undefined;
+        const task = get().libraryTask;
+        if (task?.status === 'active') {
+          if (!policyAllowed() || AppState.currentState !== 'active') restoredOwners.delete(owner);
+          set({ libraryTask: { ...task, status: 'retry' } });
+        }
+        reconcileProtection(queue.getActivity());
+      }
+    }
+  }
+
   /** Existing group entry points all feed one per-account, per-song queue. */
   async function downloadGroup(groupKey: string, songs: Song[], albums: Album[],
-    options?: { record?: Db.PendingDownload; staged?: boolean; playlist?: Db.PendingDownload['playlist'] },
+    options?: { record?: Db.PendingDownload; staged?: StagedProgress; playlist?: Db.PendingDownload['playlist'] },
   ): Promise<void> {
     const intent = useAuthStore.getState().auth;
     if (!intent || !policyAllowed()) {
@@ -1499,6 +1489,7 @@ export const useDownloads = create<DownloadsState>((set, get) => {
     const groupId = `${scope(intent)}|${groupKey}`;
     if (groupRuns.has(groupId)) return;
     const dir = serverDir(intent);
+    if (clearing.has(dir)) return;
     const seen = new Set<string>();
     const pending = songs.filter((song) => {
       if (get().files[song.id] || song.url || song.localUri || seen.has(song.id)) return false;
@@ -1525,9 +1516,13 @@ export const useDownloads = create<DownloadsState>((set, get) => {
     // Wi-Fi preflight can finish after the phone has already locked.
     if (!options?.record) {
       const job: Db.PendingDownload = { key: groupKey, songs: journalSongs, albums, playlist };
-      const saved = Db.savePendingDownload(dir, job, ownsJob).catch(() => {});
-      const [ready] = await Promise.all([ensureProtection(intent, current), saved]);
-      if (!ready) return;
+      const saved = Db.savePendingDownload(dir, job, ownsJob).then(() => true, () => false);
+      const [ready, persisted] = await Promise.all([ensureProtection(intent, current), saved]);
+      if (!persisted && current()) {
+        note('download queue: could not persist request');
+        useToast.getState().show(tg("Couldn't complete the action"));
+      }
+      if (!ready || !persisted) return;
     } else if (!options.staged && !await ensureProtection(intent, current)) return;
     if (!current()) return;
     if (!options?.staged && useSettings.getState().downloadWifiOnly && await onMobileData()) {
@@ -1606,15 +1601,26 @@ export const useDownloads = create<DownloadsState>((set, get) => {
     };
     const reportFailure = createDownloadFailureReporter(note);
     const promises = pending.map((song) => {
-      const suffix = ++sequence;
+      const suffix = String(Date.now()) + String(++sequence);
       let transfer: ReturnType<typeof FileSystem.createDownloadResumable> | undefined;
       let transferAuth: SubsonicAuth | undefined, transferUrl = '', resume = false, offset = 0;
       let originalFallback: SubsonicAuth | undefined;
       let response: FileSystem.FileSystemDownloadResult | undefined;
       let part = '', final = '', dlBitRate: number | undefined, moved = false, committed = false, ownsFinal = false, expectedTotal = 0;
+      let checkpoint: Checkpoint | undefined;
+      let publishing: Promise<void> | undefined;
       let diagnosticTarget: { ext: string; bitRate?: number } | undefined;
       const cleanup = async () => {
-        if (part) await FileSystem.deleteAsync(part, { idempotent: true }).catch(() => {});
+        await publishing?.catch(() => {});
+        if (part) {
+          await FileSystem.deleteAsync(part, { idempotent: true }).catch(() => {});
+          await FileSystem.deleteAsync(part + '.resume', { idempotent: true }).catch(() => {});
+          if (!committed) await Db.forgetPart(dir, song.id, part).catch(() => {});
+        }
+        checkpoint = undefined;
+        transfer = undefined;
+        resume = false;
+        offset = 0;
         const lrc = part ? siblingLrcUri(part) : null;
         if (lrc) await FileSystem.deleteAsync(lrc, { idempotent: true }).catch(() => {});
         if (moved && ownsFinal && !committed) {
@@ -1624,36 +1630,74 @@ export const useDownloads = create<DownloadsState>((set, get) => {
           moved = false; ownsFinal = false; response = undefined; transfer = undefined; resume = false; offset = 0; expectedTotal = 0;
         }
       };
+      const initial = options?.staged?.get(song.id);
       return queue.add(song, groupKey, async (context) => {
         try {
           context.check();
+          if (groupKey === LIBRARY_GROUP) {
+            const free = await FileSystem.getFreeDiskStorageAsync();
+            context.check();
+            if (!(free >= LIBRARY_DISK_RESERVE)) {
+              const task = get().libraryTask;
+              if (task) set({ libraryTask: { ...task, status: 'space' } });
+              void get().pauseAll().catch(() => {});
+              throw new DownloadInterrupted('Low disk space');
+            }
+          }
           await FileSystem.makeDirectoryAsync(`${dir}files/`, { intermediates: true }); context.check();
           await ensureAlbum(song, context); context.check();
           for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
             try {
               const source = originalFallback === context.auth ? fileUrlFor(context.auth, song, 0, '') : songFileUrl(context.auth, song);
               diagnosticTarget = { ext: source.ext, bitRate: source.bitRate };
-              const destination = `${dir}files/${hashKey(song.id)}.${source.ext}`;
-              if (!part) { final = destination; part = `${dir}files/${hashKey(song.id)}.queue-${suffix}.${source.ext}`; dlBitRate = source.bitRate; }
               if (!response) {
-                // A changed source/codec cannot be appended to an old partial.
+                // A stale native transfer is never reused across accounts or codecs.
                 if (transfer && (source.url !== transferUrl || transferAuth !== context.auth)) {
-                  transfer = undefined; resume = false; offset = 0; await cleanup(); context.check();
-                  final = destination; part = `${dir}files/${hashKey(song.id)}.queue-${suffix}.${source.ext}`; dlBitRate = source.bitRate;
+                  await cleanup(); context.check();
+                }
+                // Android always appends on resume. A file can be replaced
+                // without changing size during even a brief pause. Revalidate
+                // the durable marker just like a cold resume, never rely on
+                // the old native object's byte count or request headers.
+                if (transfer && resume && Platform.OS === 'android') {
+                  const marker = source.bitRate == null
+                    ? await inspectCheckpoint(FileSystem, dir, hashKey(song.id), source.ext, part.slice(dir.length + 6))
+                    : undefined;
+                  context.check();
+                  if (!marker || marker.part !== part || (checkpoint &&
+                    (checkpoint.tag !== marker.tag || checkpoint.total !== marker.total))) {
+                    await cleanup(); context.check();
+                  } else {
+                    checkpoint = marker;
+                    transfer = undefined;
+                  }
                 }
                 if (!transfer) {
+                  const key = hashKey(song.id);
+                  if (!checkpoint && Platform.OS === 'android' && source.bitRate == null && attempt === 1) {
+                    const previous = await Db.savedPart(dir, song.id);
+                    context.check();
+                    if (previous) checkpoint = await inspectCheckpoint(FileSystem, dir, key, source.ext, previous);
+                    context.check();
+                  }
+                  part = checkpoint?.part ?? audioPart(dir, key, suffix, source.ext);
+                  final = finalAudioPath(part);
+                  dlBitRate = source.bitRate;
+                  await Db.rememberPart(dir, song.id, part, dlBitRate == null, context.current);
+                  context.check();
                   transferUrl = source.url; transferAuth = context.auth;
-                  transfer = FileSystem.createDownloadResumable(source.url, part, {}, (progress) => {
-                    context.progress(progress.totalBytesWritten, progress.totalBytesExpectedToWrite);
-                  });
+                  resume = !!checkpoint;
+                  offset = checkpoint?.offset ?? 0;
+                  if (checkpoint || initial) context.progress(offset, checkpoint?.total ?? 0);
+                  transfer = FileSystem.createDownloadResumable(source.url, part,
+                    checkpoint ? { headers: { 'If-Range': checkpoint.tag, 'Accept-Encoding': 'identity' } } : {},
+                    (progress) => context.progress(progress.totalBytesWritten, progress.totalBytesExpectedToWrite),
+                    checkpoint ? String(offset) : undefined);
                 }
                 // Recreate the callback on resume: the old callback belongs to
                 // the previous run's owner, and must remain inert after pause.
                 else if (resume) {
                   const saved = transfer.savable();
-                  // Native pause returns before its last IO callback settles.
-                  // This run starts only after the old run ended, so its real
-                  // file length is now the authoritative Android Range offset.
                   if (/^\d+$/.test(saved.resumeData ?? '')) { offset = await fileSize(part); saved.resumeData = String(offset); context.check(); }
                   transfer = FileSystem.createDownloadResumable(source.url, part, saved.options, (progress) => {
                     context.progress(progress.totalBytesWritten, progress.totalBytesExpectedToWrite);
@@ -1676,14 +1720,13 @@ export const useDownloads = create<DownloadsState>((set, get) => {
                 // full audio files and register corrupt offline media.
                 if (wasResume && response) {
                   const range = header(response.headers, 'content-range');
-                  const start = /^bytes (\d+)-(\d+)\/(\d+)$/i.exec(range ?? '');
-                  if (response.status !== 206 || !start || Number(start[1]) !== offset || Number(start[2]) !== Number(start[3]) - 1) {
+                  expectedTotal = acceptsRange(offset, range, header(response.headers, 'etag'), checkpoint);
+                  if (response.status !== 206 || !expectedTotal || header(response.headers, 'content-encoding')) {
                     response = undefined; transfer = undefined; resume = false; offset = 0;
                     await cleanup(); context.check();
                     if (attempt === ATTEMPTS) throw new TransferError('Invalid resumed response', 416);
                     continue;
                   }
-                  expectedTotal = Number(start[3]);
                 } else if (response) {
                   if (response.status === 206) throw new TransferError('Unexpected partial response', 416);
                   expectedTotal = header(response.headers, 'content-encoding') ? 0 : Number(header(response.headers, 'content-length')) || 0;
@@ -1701,8 +1744,11 @@ export const useDownloads = create<DownloadsState>((set, get) => {
               netTally('stream.view (download)', bytes);
               context.progress(bytes, bytes);
               await cacheLyricsForDownload(context.auth, song, moved ? final : part, context.current); context.check();
+              const local = toLocalSong(song, final, dlBitRate, bytes, song.coverArt ? trackArt.get(song.coverArt) : undefined);
               if (!moved) {
                 ownsFinal = !(await FileSystem.getInfoAsync(final)).exists; context.check();
+                if (!ownsFinal) throw new TransferError('Download destination occupied', 409);
+                await Db.prepareAudioPublish(dir, part, local); context.check();
                 await FileSystem.moveAsync({ from: part, to: final }); moved = true; context.check();
               }
               const sourceLrc = siblingLrcUri(part), targetLrc = siblingLrcUri(final);
@@ -1710,8 +1756,12 @@ export const useDownloads = create<DownloadsState>((set, get) => {
                 context.check(); await FileSystem.moveAsync({ from: sourceLrc, to: targetLrc }); context.check();
               }
               context.check();
-              await Db.addToCatalog(dir, { songs: [toLocalSong(song, final, dlBitRate, bytes,
-                song.coverArt ? trackArt.get(song.coverArt) : undefined)] }); committed = true; context.check();
+              if (!committed) {
+                publishing = Db.addToCatalog(dir, { songs: [local], publishedPart: part }).then(() => { committed = true; });
+                await publishing;
+                await FileSystem.deleteAsync(part + '.resume', { idempotent: true }).catch(() => {});
+              }
+              context.check();
               set((state) => {
                 const dlBitRates = { ...state.dlBitRates };
                 if (dlBitRate == null) delete dlBitRates[song.id];
@@ -1747,7 +1797,7 @@ export const useDownloads = create<DownloadsState>((set, get) => {
           if (context.current() || context.cancelled()) await cleanup();
           throw error;
         }
-      }, true, cleanup);
+      }, true, cleanup, undefined, initial);
     });
     admitted = true;
     preflights.delete(preflight);
@@ -1766,7 +1816,7 @@ export const useDownloads = create<DownloadsState>((set, get) => {
         const failed = result.filter((status) => status === 'failed').length;
         if (!useAuthStore.getState().offline && result.some((status) => status === 'completed')) void mirrorAlbumTracklists(intent, pending);
         if (failed) useToast.getState().show(tg("{n} songs couldn't be downloaded", { n: failed }));
-        else if (result.every((status) => status === 'completed')) useToast.getState().show(pending.length === 1
+        else if (groupKey !== LIBRARY_GROUP && result.every((status) => status === 'completed')) useToast.getState().show(pending.length === 1
           ? tg('Song downloaded') : tg('{n} songs downloaded', { n: pending.length }));
       }
     } finally {
@@ -1789,8 +1839,22 @@ export const useDownloads = create<DownloadsState>((set, get) => {
     files: {},
     dlBitRates: {},
     active: {}, queue: [], queuePaused: false, backgroundError: undefined,
+    startLibrary: async (owner, plan) => {
+      const epoch = jobsEpoch;
+      const current = () => epoch === jobsEpoch && useAuthStore.getState().auth === owner && get().hydrated
+        && !get().libraryTask && get().catalogReady && !clearing.has(serverDir(owner)) && policyAllowed();
+      if (!current() || !await Db.confirmLibrary(serverDir(owner), plan, current)) return false;
+      if (current()) {
+        const paused = get().queuePaused;
+        set({ libraryTask: { ...plan, status: paused ? 'paused' : 'active' } });
+        if (!paused) void runLibrary(owner, plan);
+      }
+      return true;
+    },
     pauseAll: async () => {
       jobsEpoch++;
+      const task = get().libraryTask;
+      if (task && task.status !== 'space') set({ libraryTask: { ...task, status: 'paused' } });
       protectionEpoch++;
       set({ backgroundError: undefined });
       const auth = useAuthStore.getState().auth;
@@ -1812,6 +1876,8 @@ export const useDownloads = create<DownloadsState>((set, get) => {
     },
     cancelAll: async () => {
       jobsEpoch++;
+      libraryWorker = undefined;
+      set({ libraryTask: undefined });
       protectionEpoch++;
       set({ backgroundError: undefined });
       const auth = useAuthStore.getState().auth;
@@ -1819,7 +1885,7 @@ export const useDownloads = create<DownloadsState>((set, get) => {
       await Promise.all([queue.cancelAll(), auth && Db.removePendingDownload(serverDir(auth), null)]);
       reconcileProtection(queue.getActivity());
     },
-    hydrated: false,
+    hydrated: false, catalogReady: false,
     enqueueExternal: (song, group, run, cleanup, permitted) => queue.add(song, group, run, false, cleanup, permitted),
     forgetExternal: (ids) => queue.forget(ids),
     cancelExternal: (group, ownerScope) => queue.cancelGroup(group, ownerScope),
@@ -1829,7 +1895,7 @@ export const useDownloads = create<DownloadsState>((set, get) => {
       const run = ++hydrateRun;
       const active = activeServerDir();
       if (!active) {
-        set({ files: {}, dlBitRates: {}, hydrated: true });
+        set({ files: {}, dlBitRates: {}, hydrated: true, catalogReady: false });
         return;
       }
       const owns = () => run === hydrateRun && activeServerDir() === active;
@@ -1851,10 +1917,15 @@ export const useDownloads = create<DownloadsState>((set, get) => {
       if (!files) {
         // Release startup without replacing a previously loaded index with an
         // empty one. A successful read of an empty catalog still sets files.
-        set({ hydrated: true });
+        set({ hydrated: true, catalogReady: false });
         return;
       }
-      set({ files, hydrated: true });
+      set({ files, hydrated: true, catalogReady: true });
+      setTimeout(() => {
+        if (owns() && !Object.keys(get().active).length && !clearing.has(active)) {
+          void Db.retryFileDeletes(active, owns, 128).catch(() => {});
+        }
+      }, 5000);
       setTimeout(() => { if (owns()) void restoreDownloads(); }, 1000);
       // Not on the way in: it may fetch pictures, though only ever once.
       setTimeout(() => { if (owns()) void sweepTrackCovers(); }, 20_000);
@@ -1950,7 +2021,7 @@ export const useDownloads = create<DownloadsState>((set, get) => {
           if (removed.has(claim.songs[index].id)) claim.songs.splice(index, 1);
         }
       }
-      queue.forget(songIds);
+      const drained = queue.forget(songIds);
       // The state goes first, before touching the disk: deleting used to show
       // nothing at all until the files were gone, and behind an ongoing
       // download that could be a very long while — long enough to look broken
@@ -1969,39 +2040,30 @@ export const useDownloads = create<DownloadsState>((set, get) => {
       // screen to re-read here was a full refresh to show the same thing. The
       // one at the end, once the songs are actually gone, is the real one.
       resetCatalogCache();
+      await drained;
       await locked(async () => {
-        if (auth !== useAuthStore.getState().auth || epoch !== removalEpoch) throw new Error('Download owner changed');
-        // The rows go first and tell us what they pointed at, so the files
-        // are deleted knowing the catalog no longer claims to have them.
+        const current = () => auth === useAuthStore.getState().auth && epoch === removalEpoch;
+        if (!current()) throw new Error('Download owner changed');
         const preparingAlbums = new Set<string>();
         for (const { dir, ids } of albumsInProgress.values()) {
           if (dir === active) for (const id of ids) preparingAlbums.add(id);
         }
-        const gone = await Db.removeFromCatalog(active, songIds, preparingAlbums);
-        for (const s of gone.songs) {
-          removedEntries.add(s.id);
-          if (!s.localUri) continue;
-          await FileSystem.deleteAsync(s.localUri, { idempotent: true }).catch(() => {});
-          // Also the cached lyrics alongside the file, if any.
-          const lrc = siblingLrcUri(s.localUri);
-          if (lrc) await FileSystem.deleteAsync(lrc, { idempotent: true }).catch(() => {});
-        }
-        // Albums left with nothing: their cover goes too.
-        for (const a of gone.albums) {
-          if (a.coverUri) await FileSystem.deleteAsync(a.coverUri, { idempotent: true }).catch(() => {});
-          for (const [id, uri] of Object.entries(a.trackCovers ?? {})) {
-            if (epoch === removalEpoch) forgetCover(id);
-            await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
+        try {
+          const gone = await Db.removeFromCatalog(active, songIds, preparingAlbums, known);
+          for (const s of gone.songs) removedEntries.add(s.id);
+          for (const a of gone.albums) {
+            if (current()) for (const id of Object.keys(a.trackCovers ?? {})) forgetCover(id);
           }
-        }
-        // And artists left without a single record, picture and all.
-        for (const a of await Db.dropEmptyArtists(active)) {
-          if (a.coverUri) await FileSystem.deleteAsync(a.coverUri, { idempotent: true }).catch(() => {});
+          if (await Db.retryFileDeletes(active, current)) throw new Error('Download cleanup pending');
+        } catch (error) {
+          // A failed transaction did not remove the indexed songs. Recover the
+          // optimistic UI from disk, including the case of a failed unlink.
+          if (current()) await get().hydrate();
+          throw error;
+        } finally {
+          if (current()) invalidate();
         }
       });
-      if (epoch === removalEpoch) invalidate();
-      // Catalog count: filesystem deletion is idempotent, so already missing
-      // audio still removes one obsolete offline record, never extra bytes.
       return removedEntries.size;
     },
 
@@ -2020,55 +2082,99 @@ export const useDownloads = create<DownloadsState>((set, get) => {
       return true;
     },
 
-    clearAll: async () => {
-      jobsEpoch++;
-      protectionEpoch++;
-      artworkRepairEpoch++;
-      set({ backgroundError: undefined });
-      for (const group of groupRuns.values()) group.cancel();
-      groupRuns.clear();
-      await queue.drainAndClear(async () => {
-        // RSS audio shares this queue/control surface, while subscriptions,
-        // hearts, artwork and listening positions remain in their own DBs.
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        await require('@/store/podcastDownloads').usePodcastDownloads.getState().clearAll(true);
-        await locked(async () => {
-        // The databases are closed before their directory goes, or the handles
-        // would outlive the files they are pointing at.
-        await Db.closeCatalogs();
-        await FileSystem.deleteAsync(ROOT_DIR, { idempotent: true }).catch(() => {});
-        });
-      // Local playlists created by downloads no longer resolve songs;
-      // they are removed to avoid leaving empty lists.
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      await require('@/lib/localQueries').deleteLocalPlaylistsByPrefix('dl_');
-      set({ files: {}, dlBitRates: {}, active: {} });
-      invalidate();
-      });
-      await releaseProtection();
+    stopProfile: async (owner) => {
+      // Called under auth's session write lock, after the account goes
+      // inactive and before closing (or deleting) its catalog.
+      const dir = serverDir(owner), profile = scope(owner);
+      if (activeServerDir() === dir || clearing.has(dir)) throw new Error('Download profile is busy');
+      clearing.add(dir);
+      try {
+        for (const [key, group] of groupRuns) if (key.startsWith(profile + '|')) {
+          group.cancel();
+          groupRuns.delete(key);
+        }
+        await queue.removeProfile(profile);
+        await locked(() => Db.flushDownloadWrites());
+        if (activeServerDir() === dir) throw new Error('Download owner changed');
+      } finally {
+        clearing.delete(dir);
+      }
+    },
+
+    clearAll: async (expectedFiles) => {
+      const owner = useAuthStore.getState().auth, epoch = removalEpoch;
+      if (!owner || !get().catalogReady) throw new Error('Download catalog unavailable');
+      if (expectedFiles && get().files !== expectedFiles) throw new Error('Download list changed');
+      const dir = serverDir(owner);
+      if (clearing.has(dir)) throw new Error('Download clear in progress');
+      const current = () => epoch === removalEpoch && useAuthStore.getState().auth === owner;
+      clearing.add(dir);
+      try {
+        artworkRepairEpoch++;
+        jobsEpoch++;
+        libraryWorker = undefined;
+        set({ libraryTask: undefined });
+        for (const [key, group] of groupRuns) if (key.startsWith(scope(owner) + '|')) {
+          group.cancel();
+          groupRuns.delete(key);
+        }
+        // RSS work shares the native service but owns its own files and tasks.
+        const music = get().queue.filter(row => !row.song.podcastChannelId).map(row => row.song.id);
+        await queue.forget(music);
+        if (!current()) throw new Error('Download owner changed');
+        await Db.removePendingDownload(dir, null);
+        const files = await Db.downloadedFiles(dir);
+        if (!current()) throw new Error('Download owner changed');
+        // Never widen a confirmed deletion to a track published while we waited.
+        if (expectedFiles && (get().files !== expectedFiles || Object.keys(files).length !== Object.keys(expectedFiles).length
+          || Object.keys(files).some(id => files[id] !== expectedFiles[id]))) throw new Error('Download list changed');
+        if (!expectedFiles) set({ files });
+        await get().deleteSongs(Object.keys(files));
+        if (!current()) throw new Error('Download owner changed');
+        if (await Db.retryFileDeletes(dir, current)) throw new Error('Download cleanup pending');
+        if (!current()) throw new Error('Download owner changed');
+        const { deleteLocalPlaylistsByPrefix } = await import('@/lib/localQueries');
+        if (current()) await deleteLocalPlaylistsByPrefix('dl_');
+      } finally {
+        clearing.delete(dir);
+        reconcileProtection(queue.getActivity());
+      }
     },
 
     usageBytes: async () => timed('storage used', async () => {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      let total = await require('@/store/podcastDownloads').usePodcastDownloads.getState().usageBytes();
-      // From the catalog, which knows what each file took when it was written.
-      // This used to ask the file system for the size of every single file, one
-      // after another: eleven thousand round trips on a large library, each one
-      // resolving a promise on the JS thread, so opening this screen made the
-      // whole app stutter for as long as it took, and leaving the screen didn't
-      // even stop it (#50).
-      for (const dir of await serverDirs()) {
-        // Added up by the database, which is what a database is for.
-        const { known, missing } = await Db.usageBytes(dir);
-        total += known;
-        // Downloaded before sizes were recorded: measured once, written down,
-        // and never measured again.
-        if (missing.length > 0) total += await measureMissing(dir, missing);
-      }
-      return total;
+      const dir = activeServerDir(), epoch = removalEpoch;
+      if (!dir) return 0;
+      const { known, missing } = await Db.usageBytes(dir);
+      if (epoch !== removalEpoch || activeServerDir() !== dir) throw new Error('Download owner changed');
+      return known + (missing.length ? await measureMissing(dir, missing) : 0);
     }),
   };
 });
+
+export async function stopDownloadProfile(auth: SubsonicAuth): Promise<void> {
+  await useDownloads.getState().stopProfile(auth);
+}
+
+async function examineFiles(clean: boolean, current: () => boolean) {
+  const dir = activeServerDir(), run = hydrateRun;
+  const { files, catalogReady } = useDownloads.getState();
+  if (!dir || !catalogReady) throw new Error('Download catalog unavailable');
+  const owns = () => current() && run === hydrateRun && dir === activeServerDir()
+    && files === useDownloads.getState().files && !clearing.has(dir);
+  return locked(async () => {
+    if (!owns()) throw new Error('Download owner changed');
+    const activity = await Db.fileActivity(dir);
+    return reconcileMusicFiles(FileSystem, dir, files, activity, owns, clean);
+  });
+}
+
+export function inspectDownloadFiles(current = () => true) {
+  return examineFiles(false, current);
+}
+
+export async function cleanDownloadTemporaries(current = () => true) {
+  return (await examineFiles(true, current)).temporary;
+}
 
 /** State of a group's download button (album/playlist header). */
 export function groupDownloadState(

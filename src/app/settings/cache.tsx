@@ -19,6 +19,8 @@ import { useScreenBottomPadding } from '@/hooks/useScreenBottomPadding';
 import { songsLabel, useT } from '@/i18n';
 import { formatBytes } from '@/lib/format';
 import { listPerf } from '@/lib/listPerf';
+import { captureLyricOwner } from '@/lib/lyricOwner';
+import { useAuthStore } from '@/store/auth';
 import type { CachedSong } from '@/lib/songCacheDb';
 import { currentSong, usePlayerStore } from '@/store/player';
 import { useSettings } from '@/store/settings';
@@ -53,7 +55,9 @@ export default function CachedSongsScreen() {
   const playing = usePlayerStore(currentSong);
   const playQueue = usePlayerStore((s) => s.playQueue);
   const [rows, setRows] = useState<CachedSong[] | null>(null);
-  const [confirmClear, setConfirmClear] = useState(false);
+  const auth = useAuthStore((s) => s.auth);
+  const [confirmClear, setConfirmClear] = useState<{ current: () => boolean; entries: typeof entries }>();
+  const canClear = !!auth && confirmClear?.entries === entries && confirmClear.current();
 
   // Read again whenever the cache changes under the screen: a song stored
   // while it is open, one evicted, one deleted from here.
@@ -80,7 +84,7 @@ export default function CachedSongsScreen() {
         style={styles.headerAction}
         accessibilityRole="button"
         accessibilityLabel={t('Clear song cache')}
-        onPress={() => setConfirmClear(true)}
+        onPress={() => setConfirmClear({ current: captureLyricOwner(), entries })}
       >
         <Icon name="trash-outline" size={22} color={colors.textSecondary} />
       </GlassPressable>
@@ -140,7 +144,10 @@ export default function CachedSongsScreen() {
                     hitSlop={10}
                     accessibilityRole="button"
                     accessibilityLabel={t('Remove from cache')}
-                    onPress={() => void useSongCache.getState().remove([item.id])}
+                    onPress={() => {
+                      if (useAuthStore.getState().auth !== auth || useSongCache.getState().entries !== entries) return;
+                      void useSongCache.getState().remove([item.id]).catch(() => toast(t('Some cached songs could not be removed. Try again.')));
+                    }}
                   >
                     <Icon name="close" size={20} color={colors.textSecondary} />
                   </GlassPressable>
@@ -152,16 +159,23 @@ export default function CachedSongsScreen() {
       )}
 
       <Dialog
-        visible={confirmClear}
+        visible={canClear}
         title={t('Clear song cache?')}
-        message={t('Cached songs will be removed from this device. Your downloads stay.')}
+        message={t('Clear {count} cached songs for {name} ({size})? Offline downloads are kept.', {
+          count: Object.keys(entries).length, name: auth?.username ?? '', size: formatBytes(used),
+        })}
         confirmLabel={t('Clear all')}
         destructive
-        onCancel={() => setConfirmClear(false)}
+        onCancel={() => setConfirmClear(undefined)}
         onConfirm={async () => {
-          setConfirmClear(false);
-          await useSongCache.getState().clear();
-          toast(t('Song cache cleared'));
+          setConfirmClear(undefined);
+          if (!canClear || !confirmClear?.current() || useSongCache.getState().entries !== entries) return;
+          try {
+            await useSongCache.getState().clear();
+            if (confirmClear.current()) toast(t('Song cache cleared'));
+          } catch {
+            if (confirmClear.current()) toast(t('Some cached songs could not be removed. Try again.'));
+          }
         }}
       />
     </SettingsPage>

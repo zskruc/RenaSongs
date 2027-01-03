@@ -11,7 +11,7 @@ export interface RouteImageLeaseSnapshot extends RouteImagePlan {
   readonly transitionKeys: ReadonlySet<string>;
 }
 
-const OVERLAYS = new Set(['player', 'lyrics', 'queue']);
+const OVERLAYS = new Set(['player', 'lyrics', 'queue', 'song-comments']);
 const EMPTY_KEYS: ReadonlySet<string> = new Set();
 const EMPTY_PLAN: RouteImagePlan = Object.freeze({ identity: '', ready: false, retainedKeys: EMPTY_KEYS });
 

@@ -1,6 +1,6 @@
 /**
  * ID3 parser for React Native (Hermes).
- * Supports ID3v2 (header) and ID3v1 (end of file, as fallback).
+ * Supports ID3v2.2, 2.3 and 2.4 (header) and ID3v1 (end of file, as fallback).
  * Reads title, artist, album, track number, year and embedded cover art (ID3v2).
  *
  * A word on how strict it is, because that turned out to be the whole of a bug
@@ -221,24 +221,26 @@ function decodeUserText(data: Uint8Array): { name: string; value: string } | und
  * with a byte in front of it is not a JPEG: the cover came whole out of the
  * tag and was then thrown away by everything that tried to draw it.
  */
-function readPicture(data: Uint8Array, tags: ID3Tags): void {
-  if (data.length < 4) return;
+function readPicture(data: Uint8Array, tags: ID3Tags, old = false): boolean {
+  if (data.length < 5) return false;
   const enc = data[0];
-  const mimeEnd = nullTerminatedIndex(data, 1, data.length);
-  const mime = decodeLatin1(data.subarray(1, mimeEnd)).trim() || 'image/jpeg';
-  // The spec lets a frame carry a link to a picture instead of the picture,
-  // spelled with this mime type. There is nothing in it to draw.
-  if (mime === '-->') return;
-  let at = mimeEnd + 2; // past the terminator and the picture type byte
+  // ID3v2.2 PIC has a fixed three-byte image format in place of a MIME string.
+  const typeAt = old ? 4 : nullTerminatedIndex(data, 1, data.length) + 1;
+  if (typeAt >= data.length || (tags.coverBase64 && data[typeAt] !== 3)) return false;
+  const format = decodeLatin1(data.subarray(1, old ? 4 : typeAt - 1)).trim();
+  if (format === '-->') return false; // URL, not embedded artwork.
+  const mime = old ? (format.toUpperCase() === 'PNG' ? 'image/png' : 'image/jpeg') : format || 'image/jpeg';
+  let at = typeAt + 1;
   if (enc === 0x01 || enc === 0x02) {
     while (at + 1 < data.length && (data[at] !== 0 || data[at + 1] !== 0)) at += 2;
     at += 2;
   } else {
     at = nullTerminatedIndex(data, at, data.length) + 1;
   }
-  if (at >= data.length) return;
+  if (at >= data.length) return false;
   tags.coverMime = mime;
   tags.coverBase64 = uint8ToBase64(data.subarray(at));
+  return data[typeAt] === 3;
 }
 
 /**
@@ -268,6 +270,8 @@ export interface ID3Tags {
   album?: string;
   albumVersion?: string;
   track?: number;
+  discNumber?: number;
+  genre?: string;
   year?: number;
   coverMime?: string;
   coverBase64?: string;
@@ -288,6 +292,13 @@ export interface ID3Tags {
    */
   cutFrame?: string;
 }
+
+// Decode old frames directly to avoid duplicating a potentially multi-MB tag.
+const V22_IDS: Record<string, string> = {
+  TT2: 'TIT2', TP1: 'TPE1', TP2: 'TPE2', TAL: 'TALB', TRK: 'TRCK',
+  TPA: 'TPOS', TYE: 'TYER', TCO: 'TCON', COM: 'COMM', ULT: 'USLT',
+  TXX: 'TXXX', PIC: 'APIC',
+};
 
 function parseID3v2(input: Uint8Array): ID3Tags {
   const tags: ID3Tags = {};
@@ -314,6 +325,8 @@ function parseID3v2(input: Uint8Array): ID3Tags {
     tagSize = body.length;
   }
 
+  const old = verMajor === 2;
+  if (old && (flags & 0x40)) return tags; // Undefined whole-tag compression.
   let offset = 10;
   if ((flags & 0x40) && offset + 4 <= buffer.length) {
     // 2.4 writes a synchsafe size that counts the whole extended header; 2.3
@@ -324,21 +337,18 @@ function parseID3v2(input: Uint8Array): ID3Tags {
   }
 
   const tagEnd = Math.min(10 + tagSize, buffer.length);
-  let prevFrameId = '';
-
-  while (offset + 10 <= tagEnd) {
-    const frameId = String.fromCharCode(
-      buffer[offset], buffer[offset + 1], buffer[offset + 2], buffer[offset + 3],
-    );
-    // Where the frames end there is padding, all zeros, which fails this for
-    // the same reason anything else that is not a frame id does.
-    if (!looksLikeFrameId(buffer, offset)) break;
-
-    const frameSize = frameSizeAt(buffer, offset, verMajor, tagEnd);
+  let front = false;
+  const header = old ? 6 : 10;
+  while (offset + header <= tagEnd) {
+    const id = String.fromCharCode(buffer[offset], buffer[offset + 1], buffer[offset + 2]);
+    if (old ? !/^[A-Z0-9]{3}$/.test(id) : !looksLikeFrameId(buffer, offset)) break;
+    const frameId = old ? V22_IDS[id] ?? id : id + String.fromCharCode(buffer[offset + 3]);
+    const frameSize = old
+      ? buffer[offset + 3] * 65536 + buffer[offset + 4] * 256 + buffer[offset + 5]
+      : frameSizeAt(buffer, offset, verMajor, tagEnd);
     if (frameSize < 0 || frameSize > 50_000_000) break;
 
-    const dataStart = offset + 10;
-    if (dataStart >= tagEnd) break;
+    const dataStart = offset + header;
     // The frame doesn't fully fit in what was read. This is normal on the
     // first scan pass, which only requests the tag header to skip the cover
     // art (see `readTags` in localLibrary). Neither a half JPEG nor a half
@@ -366,6 +376,16 @@ function parseID3v2(input: Uint8Array): ID3Tags {
         const raw = decodeText(data, 0, data.length);
         const num = parseInt(raw.split('/')[0], 10);
         if (!isNaN(num)) tags.track = num;
+        break;
+      }
+      case 'TPOS': {
+        const disc = parseInt(decodeText(data, 0, data.length), 10);
+        if (disc > 0) tags.discNumber = disc;
+        break;
+      }
+      case 'TCON': {
+        const genre = decodeText(data, 0, data.length).replace(/^\(\d+\)/, '').trim();
+        if (genre && !/^\d+$/.test(genre)) tags.genre = genre;
         break;
       }
       case 'TYER':
@@ -399,14 +419,12 @@ function parseID3v2(input: Uint8Array): ID3Tags {
         break;
       }
       case 'APIC': {
-        readPicture(data, tags);
+        // Preserve the first valid picture until the first valid front cover.
+        if (!front) front = readPicture(data, tags, old);
         break;
       }
     }
 
-    // Prevents infinite loop if frameSize = 0
-    if (dataEnd === offset && frameId === prevFrameId) break;
-    prevFrameId = frameId;
     offset = dataEnd;
   }
 
@@ -419,7 +437,7 @@ function parseID3v2(input: Uint8Array): ID3Tags {
   //
   // Only tried where the walk left tag behind and no cover with it, so a tag
   // that reads cleanly never comes near it.
-  if (!tags.coverBase64 && !tags.cutFrame && offset + 10 < tagEnd) {
+  if (!old && !tags.coverBase64 && !tags.cutFrame && offset + 10 < tagEnd) {
     const at = findPictureFrame(buffer, offset, tagEnd);
     if (at >= 0) {
       const size = frameSizeAt(buffer, at, verMajor, tagEnd);

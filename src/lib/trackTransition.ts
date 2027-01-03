@@ -47,3 +47,20 @@ export function shuffleAfterManualTracks(queue: Song[], index: number, queuedCou
     queuedCount: pinned.length,
   };
 }
+
+/**
+ * Wall-clock overlap in seconds. Smart mode uses existing BPM tags rather
+ * than decoding audio on the playback thread. Use full four-beat bars when
+ * they fit, otherwise keep the bounded duration. Missing BPM is common.
+ */
+export function smartOverlapSeconds(maximum: number, outgoingSec: number, incomingSec: number | undefined,
+  bpm: number | undefined, rate: number): number {
+  if (!(maximum > 0 && outgoingSec > 0 && rate > 0) || ![maximum, outgoingSec, rate].every(Number.isFinite)) return 0;
+  const shorter = incomingSec && incomingSec > 0 ? Math.min(outgoingSec, incomingSec) : outgoingSec;
+  const limit = Math.min(maximum, shorter / (4 * rate));
+  if (limit < 0.5) return 0;
+  if (!bpm || bpm < 40 || bpm > 240 || !Number.isFinite(bpm)) return limit;
+  const bar = 240 / (bpm * rate);
+  const overlap = Math.floor(limit / bar + 1e-9) * bar;
+  return overlap >= Math.max(0.5, limit * 0.6) ? Math.min(limit, overlap) : limit;
+}

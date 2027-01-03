@@ -10,14 +10,14 @@ import { GITHUB_REPOSITORY, RELEASES_API, RELEASES_PAGE } from '@/lib/project';
 const device = {
   constants: { expoConfig: { version: '0.8.4' } },
   storage: new Map<string, string>(),
-  deletedFiles: 0,
+  deletedFiles: 0, verify: true, checked: [] as unknown[],
   download: null as null | { url: string; signal: AbortSignal },
 };
 Object.assign(globalThis, { __appUpdateTestDevice: device });
 
 const modules: Record<string, string> = {
   'expo-constants': 'export default globalThis.__appUpdateTestDevice.constants;',
-  'expo-modules-core': 'export function requireOptionalNativeModule() { return null; }',
+  'expo-modules-core': 'export function requireOptionalNativeModule() { return {verify: async (...args) => {const d = globalThis.__appUpdateTestDevice; d.checked = args; return d.verify;}}; }',
   'expo-file-system': `
     export const Paths = { cache: 'file:///cache/' };
     export class Directory {
@@ -28,7 +28,7 @@ const modules: Record<string, string> = {
       async downloadFileAsync(url, dir, options) {
         globalThis.__appUpdateTestDevice.download = { url, signal: options.signal };
         options.onProgress({ bytesWritten: 25, totalBytes: 100 });
-        return { uri: 'file:///cache/updates/Resonus-Glass.apk' };
+        return { uri: 'file:///cache/updates/Resonus-Glass.apk', delete() { globalThis.__appUpdateTestDevice.deletedFiles++; } };
       },
     };
   `,
@@ -48,7 +48,8 @@ const { checkForUpdate, compareVersions, currentVersion, downloadApk, installedR
 hook.deregister();
 
 const originalFetch = globalThis.fetch;
-const CHECK_KEY = `update_last_check:${GITHUB_REPOSITORY}`;
+const CHECK_KEY = 'update_last_check.' + GITHUB_REPOSITORY.replace('/', '.');
+const SHA = 'b'.repeat(64);
 const APK_URL = 'https://github.com/zskruc/RenaSongs/releases/download/v0.8.5/Resonus-Glass-v0.8.5-arm64-v8a.apk';
 
 function publishedRelease(version = '0.8.5') {
@@ -58,13 +59,13 @@ function publishedRelease(version = '0.8.5') {
     body: '### Changed\n- Glass fork update.\n\n### Fixed\n- Keep the custom player.',
     assets: [
       { name: 'SHA256SUMS.txt', browser_download_url: 'https://example.invalid/checksums' },
-      { name: `Resonus-Glass-v${version}-arm64-v8a.apk`, browser_download_url: APK_URL, size: 12345 },
+      { name: `Resonus-Glass-v${version}-arm64-v8a.apk`, browser_download_url: APK_URL.replaceAll('0.8.5', version), size: 12345, digest: 'sha256:' + SHA },
     ],
   };
 }
 
 beforeEach(() => {
-  device.storage.clear();
+  device.storage.clear(); device.verify = true; device.checked = [];
   device.deletedFiles = 0;
   device.download = null;
   device.constants.expoConfig.version = '0.8.4';
@@ -97,7 +98,7 @@ describe('updates from the Glass repository', () => {
     assert.deepEqual(release, {
       version: '0.8.5',
       apkUrl: APK_URL,
-      size: 12345,
+      size: 12345, sha256: SHA,
       pageUrl: 'https://github.com/zskruc/RenaSongs/releases/tag/v0.8.5',
       notes: { added: [], changed: ['Glass fork update.'], fixed: ['Keep the custom player.'] },
       body: '### Changed\n- Glass fork update.\n\n### Fixed\n- Keep the custom player.',
@@ -176,5 +177,43 @@ describe('installed release notes and constrained assets', () => {
     assert.equal(release.apkUrl, undefined); assert.equal(release.pageUrl, RELEASES_PAGE);
     await assert.rejects(downloadApk({ ...release, apkUrl: 'https://evil.test/app.apk' }, () => {}, new AbortController().signal), /Untrusted/);
     assert.equal(device.download, null); assert.equal(device.deletedFiles, 0);
+  });
+});
+
+describe('channel selection and the Android install gate', () => {
+  it('keeps stable as the default and checks previews independently even after a stable check', async () => {
+    globalThis.fetch = async (url) => {
+      if (String(url) === RELEASES_API) return Response.json(publishedRelease());
+      assert.equal(String(url), 'https://api.github.com/repos/zskruc/RenaSongs/releases?per_page=30');
+      return Response.json([{ ...publishedRelease('1.1.1'), draft: true }, publishedRelease('0.8.5-beta.11'),
+        publishedRelease('0.8.6-preview.9'), publishedRelease('0.8.6-preview.10'), publishedRelease('0.9.0-jam.1'),
+        { ...publishedRelease('2.0.0'), assets: [] }, publishedRelease('0.8.5')]);
+    };
+    assert.equal((await checkForUpdate())?.version, '0.8.5');
+    assert.equal((await checkForUpdate(false, 'preview'))?.version, '0.8.6-preview.10');
+    assert.equal(await checkForUpdate(false, 'preview'), null);
+    assert.ok([...device.storage.keys()].every(k => /^[a-z0-9._-]+$/i.test(k)));
+    globalThis.fetch = async () => Response.json(publishedRelease('0.9.0-preview.1'));
+    assert.equal(await checkForUpdate(true), null);
+  });
+  it('passes version, expected digest and byte count to Android and rejects an invalid archive', async () => {
+    globalThis.fetch = async () => Response.json(publishedRelease());
+    const release = (await checkForUpdate(true))!;
+    const signal = new AbortController().signal;
+    device.verify = false;
+    await assert.rejects(downloadApk(release, () => {}, signal), { name: 'ApkVerificationError' });
+    assert.deepEqual(device.checked, ['file:///cache/updates/Resonus-Glass.apk', '0.8.5', SHA, 12345]);
+    assert.equal(device.deletedFiles, 2);
+    device.download = null;
+    await assert.rejects(downloadApk({ ...release, sha256: undefined }, () => {}, signal), { name: 'ApkVerificationError' });
+    assert.equal(device.download, null);
+  });
+  it('rejects attachments from another tag and never hands a Jam build to the regular installer', async () => {
+    const other = publishedRelease('0.9.0');
+    globalThis.fetch = async () => Response.json({ ...other, assets: publishedRelease().assets });
+    assert.equal((await checkForUpdate(true))?.apkUrl, undefined);
+    const jam = JSON.parse(JSON.stringify(other).replaceAll('Resonus-Glass', 'RenaSongs-Jam'));
+    globalThis.fetch = async () => Response.json(jam);
+    assert.equal((await checkForUpdate(true))?.apkUrl, undefined);
   });
 });

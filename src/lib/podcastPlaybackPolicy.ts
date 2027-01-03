@@ -18,8 +18,9 @@ export function podcastPlaybackPreferences(value: unknown): PodcastPlaybackPrefe
     outroSec: seconds(input.outroSec),
     continuous: input.continuous !== false,
     ...(typeof input.speed === 'number' && Number.isFinite(input.speed) && input.speed >= 0.5 && input.speed <= 3 ? { speed: input.speed } : {}),
-    ...(input.enhanceVoice === true ? { enhanceVoice: true } : {}),
-    ...(input.shortenSilence === true ? { shortenSilence: true } : {}),
+    // Explicit off overrides a global on. Absence inherits the global setting.
+    ...(typeof input.enhanceVoice === 'boolean' ? { enhanceVoice: input.enhanceVoice } : {}),
+    ...(typeof input.shortenSilence === 'boolean' ? { shortenSilence: input.shortenSilence } : {}),
   };
 }
 export function podcastStartPosition(saved: number, duration: number, preferences: PodcastPlaybackPreferences): number {

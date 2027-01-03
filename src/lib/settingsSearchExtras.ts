@@ -35,6 +35,7 @@ export function withSettingsSearchAliases(entry: SettingsSearchEntry): SettingsS
   const names = normalizeSettingsQuery(`${entry.title}${entry.chinese}${entry.section}${(entry.breadcrumbs ?? []).join('')}`);
   const aliases = SETTINGS_SEARCH_ALIASES.filter((group) => group.terms.some((term) => names.includes(normalizeSettingsQuery(term))))
     .flatMap((group) => group.aliases);
+  if (entry.route === '/settings/player-layout') aliases.push('播放页布局', '播放器布局', '按钮位置', 'Primuse', '歌词页按钮', 'player controls');
   if (names.includes('lyric') && names.includes('blur')) aliases.push('歌词模糊', '模糊歌词', 'gecimohu', 'gcmh');
   return { ...entry, aliases: [...(entry.aliases ?? []), ...aliases] };
 }
