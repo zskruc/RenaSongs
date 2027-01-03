@@ -18,13 +18,13 @@ RenaSongs（原名 Resonus Glass）基于 [juananzzz/resonus](https://github.com
 
 此前发布的安装包仍可能显示旧名称 Resonus Glass；RenaSongs 名称与图标随新版安装包生效，历史附件文件名保留不变。
 
-新功能测试请下载 **[0.8.15.1-preview.2 预发布](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.15.1-preview.2)**，Android 更新编号 `226`。在三星上验证了断网冷启动后恢复网络，从原暂停位置继续播放并保留队列顺序。预发布版从 GitHub 手动下载安装。
+最新预发布版 **[RenaSongs 0.8.16.1-preview.25](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.16.1-preview.25)**（Android 更新编号 `252`）支持在 **设置 → 首页与浏览 → 首页按钮** 中开关和排序全部五个顶栏图标。隐藏齿轮后，点首页标题即可打开设置。
 
 Android 13 及以上支持原生折射和定向高光；Android 12 使用 GPU 模糊；更早版本使用界面回退效果。实际效果与流畅度取决于设备和系统状态。
 
 构建时启用 `RESONUS_GLASS_PREVIEW=1`，应用名为 **RenaSongs**，Android 包名为 `com.zskruc.resonus.glasspreview`，可与原版并存。两者的登录和离线资料互相独立。更名保留已有包名、深链接与数据目录；覆盖更新已有 Glass 安装时，包名和签名必须一致；请勿通过卸载来解决签名不一致，否则会丢失应用内资料。
 
-App 内 **设置 → 关于** 的 GitHub、更新内容和检查更新均指向本仓库；更新摘要读取本仓库 Release 说明，下载安装包也来自同一 Release。检查更新只采用已发布的正式版本，不采用草稿或预发布。
+252 版的 **设置 → 版本与更新 → 更新通道** 默认只检查稳定版。选择 **稳定版和测试版** 即可检查本仓库已发布的预览版本。安装前会校验 APK 摘要和签名证书。
 
 需要自行验证时，可进入 **Actions → Glass ARM64 test APK → Run workflow** 手动构建测试 APK。每次任务使用随机生成的一次性测试签名，不能覆盖当前手机上已有的 Glass 安装，也不能保证与前一次 CI 构建互相覆盖；请使用独立测试设备或模拟器。正式下载以 Releases 中明确标注的安装包为准。
 
@@ -65,7 +65,8 @@ App 内 **设置 → 关于** 的 GitHub、更新内容和检查更新均指向�
 
 | 渠道 | 版本 | Android 更新编号 | 获取方式 |
 | --- | --- | --- | --- |
-| 当前预发布 | `0.8.15.1-preview.2` | `226` | [预发布 APK](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.15.1-preview.2) · [改动与验证](./CHANGELOG.md#08151-preview2---2026-12-27) |
+| 当前预发布 | `0.8.16.1-preview.25` | `252` | [预发布 APK](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.16.1-preview.25) · [改动与验证](./CHANGELOG.md#08161-preview25---2027-01-02) |
+| 先前预发布 | `0.8.15.1-preview.2` | `226` | [预发布 APK](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.15.1-preview.2) · [改动与验证](./CHANGELOG.md#08151-preview2---2026-12-27) |
 | 先前预发布 | `0.8.11.1-preview.2` | `212` | [预发布 APK](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.11.1-preview.2) |
 | 先前预发布 | `0.8.10.1-preview.3` | `208` | [预发布 APK](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.10.1-preview.3) · [改动与验证](./CHANGELOG.md#08101-preview3---2026-12-10) |
 | 先前预发布 | `0.8.8.1-preview.24` | `203` | [预发布 APK](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.8.1-preview.24) · [改动与验证](./CHANGELOG.md#0881-preview24---2026-11-19) |
@@ -110,7 +111,7 @@ App 内 **设置 → 关于** 的 GitHub、更新内容和检查更新均指向�
 
 `.27` 新增参考 [Volta](https://github.com/countervolts/Volta) 的 **Apple Music风格**，可在 **设置 → 外观 → 界面风格** 与 **Spotify风格** 之间切换。首页、资料库、艺人和专辑／歌单详情采用可切换的页面布局，保留现有播放器、玻璃参数及用户资料。范围和验证限制见 [双风格预览说明](./docs/VOLTA-UI-PREVIEW.md)。下方早期版本说明保留为开发历史。
 
-当前正式版为 `v0.8.5.1`。各版本 tag 固定对应各自的发布源码，`glass` 分支包含 `0.8.10.1-preview.3` 的改动。播放页结合 [AMLL](https://github.com/amll-dev/applemusic-like-lyrics) 派生的原生控件与 SVG，以及独立实现的封面／歌词界面和网格流动背景。「设置 → 播放器 → 播放器布局」可切回 Resonus 原有布局；下方「播放器背景」仅影响原有布局。控件与 SVG 的 **AGPL-3.0-only** 来源、保留的原有许可证和实现范围见 [第三方声明](./THIRD_PARTY_NOTICES.md#amll-player-controls-and-artwork-background-reference) 与 [预览说明](./docs/AMLL-PLAYER-PREVIEW.md)。
+当前正式版为 `v0.8.5.1`。各版本 tag 固定对应各自的发布源码，`glass` 分支包含 `0.8.16.1-preview.25` 的改动。播放页结合 [AMLL](https://github.com/amll-dev/applemusic-like-lyrics) 派生的原生控件与 SVG，以及独立实现的封面／歌词界面和网格流动背景。「设置 → 播放器 → 播放器布局」可切回 Resonus 原有布局；下方「播放器背景」仅影响原有布局。控件与 SVG 的 **AGPL-3.0-only** 来源、保留的原有许可证和实现范围见 [第三方声明](./THIRD_PARTY_NOTICES.md#amll-player-controls-and-artwork-background-reference) 与 [预览说明](./docs/AMLL-PLAYER-PREVIEW.md)。
 
 `.15` 保留 `.14` 的五项修改：移除播放／歌词页顶部白条，保留原高度、顶部下拉和封面无障碍关闭；移除随机／循环按钮，仅保留原位置的上一首、播放／暂停、下一首，播放模式仍可在菜单设置；返回时冻结底栏已绘制进度，等来源页面状态恢复就绪后再交接，并保留来源页选中透镜透明度；逐字歌词只预备当前与下一行遮罩，下一行延后 720ms 准备，不改模糊、光学或歌词计时；有完整歌单镜像时先显示保存内容并在后台请求服务器，离线复用元数据避免重复 SQL，本地只查询当前歌单的歌曲 ID。没有缓存的首次打开仍可能等待，不能保证所有歌单立即出现。
 
@@ -183,7 +184,7 @@ bash scripts/build-glass-preview.sh
 
 | 内容 | 链接 |
 | --- | --- |
-| 本次预发布 | [226 版改动与验证](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.15.1-preview.2) |
+| 本次预发布 | [252 版改动与验证](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.16.1-preview.25) |
 | 版本变化与 APK | [更新日志](./CHANGELOG.md) · [Releases](https://github.com/zskruc/RenaSongs/releases) |
 | 功能与验证范围 | [Glass 说明](./docs/LIQUID-GLASS-PREVIEW.md) |
 | 歌单双布局与七项音乐工具 | [入口、用法、边界与后续建议（中英）](./docs/PLAYLIST-MUSIC-TOOLS-PREVIEW-3.md) |

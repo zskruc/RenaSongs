@@ -18,13 +18,13 @@ Download the **RenaSongs APK** from [this repository's latest release](https://g
 
 Previously published APKs may still display the former Resonus Glass name. The RenaSongs name and icon take effect in new builds; historical asset filenames remain unchanged.
 
-To try the latest preview, manually download **[0.8.15.1-preview.2](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.15.1-preview.2)**, Android version code `226`. Samsung testing verified playback from the saved position after reconnecting following an offline cold start, with the queue order preserved.
+**[RenaSongs 0.8.16.1-preview.25](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.16.1-preview.25)** (Android build `252`) lets you hide and reorder all five Home icons in **Settings → Home & browsing → Home buttons**. If you hide the gear, tap the Home title to reopen Settings.
 
 Android 13 and later support native refraction and directional highlights. Android 12 uses GPU blur; earlier versions use a UI fallback. Appearance and smoothness depend on the device and system state.
 
 With `RESONUS_GLASS_PREVIEW=1` enabled at build time, the app is named **RenaSongs** and uses Android package `com.zskruc.resonus.glasspreview`. It can coexist with the original app. Their sign-in state and offline files are separate. The rename preserves existing package identifiers, deep links and data directories. Updating an existing Glass installation requires the same package name and signing key. Do not uninstall the app to work around a signature mismatch: uninstalling removes its local data.
 
-In **Settings → About**, the GitHub link, release notes, and update check all use this repository. The update summary reads its release notes, and the APK comes from the same release. Update checks use published stable releases, excluding drafts and prereleases.
+In build 252, **Settings → Version & updates → Update channel** defaults to stable releases. Choose **Stable and preview releases** to include published previews from this repository. The app checks the APK digest and signing certificate before installation.
 
 For independent testing, open **Actions → Glass ARM64 test APK → Run workflow**. Each run creates a random, disposable test signing key. Its APK cannot update an existing Glass installation and is not guaranteed to update an APK from an earlier CI run. Use a separate test device or emulator. Use explicitly identified APKs in Releases for normal installation.
 
@@ -65,7 +65,8 @@ Choose Primuse, Artist page layout, Volta or Minidisc under **Settings → Appea
 
 | Channel | Version | Android version code | Availability |
 | --- | --- | --- | --- |
-| Current prerelease | `0.8.15.1-preview.2` | `226` | [Prerelease APK](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.15.1-preview.2) · [Changes and validation](./CHANGELOG.md#08151-preview2---2026-12-27) |
+| Current prerelease | `0.8.16.1-preview.25` | `252` | [Prerelease APK](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.16.1-preview.25) · [Changes and validation](./CHANGELOG.md#08161-preview25---2027-01-02) |
+| Earlier prerelease | `0.8.15.1-preview.2` | `226` | [Prerelease APK](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.15.1-preview.2) · [Changes and validation](./CHANGELOG.md#08151-preview2---2026-12-27) |
 | Earlier prerelease | `0.8.11.1-preview.2` | `212` | [Prerelease APK](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.11.1-preview.2) |
 | Earlier prerelease | `0.8.10.1-preview.3` | `208` | [Prerelease APK](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.10.1-preview.3) · [Changes and validation](./CHANGELOG.md#08101-preview3---2026-12-10) |
 | Previous prerelease | `0.8.8.1-preview.24` | `203` | [Prerelease APK](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.8.1-preview.24) · [Changes and validation](./CHANGELOG.md#0881-preview24---2026-11-19) |
@@ -110,7 +111,7 @@ The current preview updates artist navigation transitions and name artwork, Volt
 
 `.27` adds an optional [Volta](https://github.com/countervolts/Volta)-inspired **Apple Music style** under **Settings → Appearance → UI style**, alongside **Spotify style**. Home, Library, artist and album/playlist pages use alternate layouts while retaining the existing player, glass profiles and user data. See the [dual UI preview scope and validation](./docs/VOLTA-UI-PREVIEW.md). Earlier preview notes below remain development history.
 
-The current stable release is `v0.8.5.1`, with each tag preserving its release snapshot. The `glass` branch includes the `0.8.15.1-preview.2` changes. The native player combines [AMLL](https://github.com/amll-dev/applemusic-like-lyrics)-derived controls and SVGs with independently implemented cover/lyric views and a moving artwork-field background. Settings → Player → Player layout restores the previous Resonus layout; the Player background option below applies only to that layout. See the [third-party notices](./THIRD_PARTY_NOTICES.md#amll-player-controls-and-artwork-background-reference) and [preview guide](./docs/AMLL-PLAYER-PREVIEW.md) for the controls/assets’ **AGPL-3.0-only** provenance, retained original licenses and implementation boundaries.
+The current stable release is `v0.8.5.1`, with each tag preserving its release snapshot. The `glass` branch includes the `0.8.16.1-preview.25` changes. The native player combines [AMLL](https://github.com/amll-dev/applemusic-like-lyrics)-derived controls and SVGs with independently implemented cover/lyric views and a moving artwork-field background. Settings → Player → Player layout restores the previous Resonus layout; the Player background option below applies only to that layout. See the [third-party notices](./THIRD_PARTY_NOTICES.md#amll-player-controls-and-artwork-background-reference) and [preview guide](./docs/AMLL-PLAYER-PREVIEW.md) for the controls/assets’ **AGPL-3.0-only** provenance, retained original licenses and implementation boundaries.
 
 `.15` retains five changes from `.14`: remove the player/lyric top handle while retaining header space, pull-down dismissal and accessible closing on the artwork; remove shuffle/repeat buttons while leaving previous/play-pause/next in their original positions, with modes still in More; retain painted dock progress until its origin scope is restored and preserve the origin's selected-lens opacity; prepare word masks only for the current and next lyric rows, delaying next-row preparation by 720ms without changing blur, optics or lyric timing; show a complete saved playlist mirror while refreshing HTTP in the background, reuse offline metadata without duplicate SQL and limit local queries to the current playlist IDs. A first opening without saved data can still wait; instant loading is not guaranteed.
 
@@ -185,7 +186,7 @@ This project provides a complete [Chinese README](./README.md) and [English READ
 
 | Topic | Link |
 | --- | --- |
-| This prerelease | [Build 226 changes and validation](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.15.1-preview.2) |
+| This prerelease | [Build 252 changes and validation](https://github.com/zskruc/RenaSongs/releases/tag/v0.8.16.1-preview.25) |
 | Changes and APKs | [Changelog](./CHANGELOG.md) · [Releases](https://github.com/zskruc/RenaSongs/releases) |
 | Features and validation scope | [Glass guide](./docs/LIQUID-GLASS-PREVIEW.md) |
 | Playlist layouts and seven music tools | [Entry points, use, limits and future candidates (Chinese/English)](./docs/PLAYLIST-MUSIC-TOOLS-PREVIEW-3.md) |

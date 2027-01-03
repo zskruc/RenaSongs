@@ -13,6 +13,40 @@ preserved upstream history.
 Releases before 0.2.1 are only listed on the
 [GitHub releases page](https://github.com/juananzzz/resonus/releases).
 
+## [0.8.16.1-preview.25] - 2027-01-02
+
+Android 预发布 / Android preview · ARM64 · versionCode `252`
+
+### Added
+
+- 在「设置 → 首页与浏览 → 首页按钮」独立开关和拖动排序服务器状态（云朵）、播放队列、搜索、播放历史和设置。隐藏齿轮后，点首页标题或问候语即可重新打开设置。
+- In **Settings → Home & browsing → Home buttons**, toggle and reorder server status (cloud), queue, search, history and settings. If you hide the gear, tap the Home title or greeting to reopen Settings.
+- 首页、播放器和歌词设置支持实时预览。可分别编排播放器与歌词页按钮，配置兼容的评论服务后可在播放时查看热评和最新评论。
+- Preview Home, player and lyrics changes as you edit. Arrange player and lyrics controls separately and read top or recent comments after connecting a compatible comment service.
+- 新增重复歌曲试听与筛选、元数据规则、分类备份与恢复，以及曲库健康检查。
+- Audition and filter duplicate tracks, configure metadata rules, back up or restore selected categories, and check library health.
+
+### Changed
+
+- 默认只检查稳定版。想接收预发布更新，可在「设置 → 版本与更新 → 更新通道」选择「稳定版和测试版」。
+- Updates default to stable releases. To include previews, go to **Settings → Version & updates → Update channel** and select **Stable and preview releases**.
+- 减少玻璃菜单展开与收回时的重复裁剪和纹理上传，保留原有材质与图标回弹。
+- Glass menus reuse textures and avoid redundant clipping during opening and closing while retaining the existing glass finish and icon bounce.
+
+### Fixed
+
+- 改进首页「最新节目」对已订阅播客的刷新，修复重启后歌单曲目数回退的问题。下载续传前会先核对文件版本。
+- Home refreshes stale podcast subscriptions, corrected playlist counts persist across restarts, and interrupted downloads check the file version before resuming.
+
+### Validation
+
+- 2,847 项自动化测试通过。三星从 251 覆盖升级至 252，验证了五个图标全部隐藏后冷启动、从自定义标题进入设置、重新启用和拖动排序。安装包与实测文件的 SHA-256 一致。
+- All 2,847 automated tests passed. On a Samsung phone upgraded from build 251 to 252, all five buttons stayed hidden after a cold start. Tapping the custom title reopened Settings, where the buttons could be restored and reordered. The APK matches the installed build byte for byte.
+
+本版选择性适配了 Resonus 0.8.16 的改动。独立 Jam 实验包不在本次发布范围内。
+
+This preview includes selected Resonus 0.8.16 changes. The standalone Jam experiment is excluded.
+
 ## [0.8.15.1-preview.2] - 2026-12-27
 
 Android 测试版 / Android preview · versionCode `226` · ARM64
