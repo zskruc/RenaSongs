@@ -37,6 +37,9 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: android-actions/setup-android@v3
+        with:
+          # Override setup-android's default, which includes the retired SDK tools package.
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
       - name: Create disposable test signing key
         shell: bash
         run: |
